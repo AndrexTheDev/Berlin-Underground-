@@ -185,6 +185,17 @@ func _spawn_prop(kind: Dictionary, pos: Vector3, parent: Node3D) -> PhysicsProp3
 	return prop
 
 
+const NPC_CULL_DISTANCE: float = 55.0
+
+
+func _apply_npc_culling(actor: Node) -> void:
+	for node in actor.find_children("*", "MeshInstance3D", true, true):
+		var mi := node as MeshInstance3D
+		mi.visibility_range_end = NPC_CULL_DISTANCE
+		mi.visibility_range_end_margin = 8.0
+		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+
+
 func _spawn_npcs() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 0x5A1A
@@ -194,6 +205,13 @@ func _spawn_npcs() -> void:
 		npc.max_health = 100.0
 		npc.health = 100.0
 		npc.body_tint = Color(0.55, 0.50, 0.46).lerp(Color(0.30, 0.34, 0.40), rng.randf())
+		# Distanz-Culling: ein NPC-Koerper besteht aus 26 MeshInstance3D (13
+		# Koerperteile + 13 Stumpf-Kappen). 26 Draw Calls pro Figur x 18 NPCs
+		# = 468 Draw Calls — der groesste Einzelposten im Frame, groesser als
+		# die ganze Stadt (83). Ab 55 m sind die Boxen ohnehin < 20 px, deshalb
+		# schalten wir sie dort ab (visibility_range_end auf jeder Mesh-Instanz;
+		# der Actor selbst ist kein GeometryInstance3D).
+		_apply_npc_culling(npc)
 		actor_root.add_child(npc)
 		var angle: float = rng.randf() * TAU
 		var dist: float = rng.randf_range(20.0, 160.0)

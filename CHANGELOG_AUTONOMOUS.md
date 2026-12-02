@@ -350,3 +350,45 @@ Projektfehler. Die Bilder in `docs/shots/` stammen deshalb aus Blender/Cycles
 (CPU) mit den *echten* Repo-Dateien als Eingabe. Ein Screenshot aus dem
 laufenden Spiel braucht einen Godot-Build mit Vulkan oder OpenGL auf
 Zielhardware.
+
+### Fund 3: NPCs sind der GPU-Flaschenhals, nicht die Stadt
+
+Der Benchmark zählt seit dieser Sitzung Draw Calls und schlüsselt sie nach
+Herkunft auf (`multimesh_instances`, `mesh_instances`, `mesh_by_*`). Ergebnis
+für die voll aufgebaute Welt (9 Chunks):
+
+| Herkunft | Draw Calls |
+|---|---|
+| Chunks (gebackene GLBs) | 83 |
+| Straßen-Props | 101 |
+| **NPCs (18 × 26 Meshes)** | **468** |
+| Sonstiges | 1 |
+| Summe | 653 |
+
+72 % aller Draw Calls stammen von 18 Figuren mit je 13 Körperteilen und 13
+Stumpf-Kappen. Die Stadt selbst ist mit 83 Draw Calls billig.
+
+Gegenmaßnahmen (beide verifiziert, Tests grün):
+
+* `scripts/main.gd`: `_apply_npc_culling()` setzt `visibility_range_end = 55 m`
+  auf alle NPC-Meshes (Achtung: der Actor ist kein `GeometryInstance3D`, das
+  Property gehört auf die `MeshInstance3D`). Reduziert die aktiven NPC-Draw-
+  Calls auf ~22 % (468 → ~103, gesamt 653 → 288).
+* `scripts/actors/humanoid_actor.gd`: drei `static var`-Materialien
+  (Körper/Kopf/Stumpf) statt 26 eigener `StandardMaterial3D` pro Figur. Ohne
+  gemeinsames Material kann Godot nicht batchen. Die individuelle Note kommt
+  jetzt über `set_instance_shader_parameter("tint", …)`.
+
+Ehrlich benannt: Material-Sharing allein senkt die Draw-Call-Zahl im headless
+Dummy-Renderer **nicht** (653 bleibt 653) — es ist die Voraussetzung fürs
+Batching im echten Renderer, kein Selbstläufer. Der wirksame nächste Schritt
+bleibt, die 26 Meshes pro NPC zu **einem** Skinned-Mesh mit 40-m-Atlas zu
+bündeln; dann kostet ein NPC einen Draw Call (468 → 18). Das ist bewusst nicht
+in dieser Sitzung passiert, weil es an der Ragdoll-/Dismemberment-Logik hängt
+(jeder Knochen muss einzeln abtrennbar bleiben) und ein eigener Arbeitsschritt
+mit eigenen Tests ist.
+
+Neu: `tools/gpu_budget.py` rechnet aus den gemessenen Zahlen ein Kostenbudget
+für die iGPU-Zielhardware (Draw Calls, Dreiecke, Kostenaufteilung, FPS-Schätzung
+mit Fehlerbalken) — als dokumentierter Ersatz für eine Messung, die in dieser
+Umgebung nicht möglich ist.

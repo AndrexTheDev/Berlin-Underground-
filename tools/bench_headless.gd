@@ -109,6 +109,37 @@ func _bench_world() -> void:
 	_results["nodes_total"] = _count_nodes(main_node)
 	_results["props"] = get_tree().get_nodes_in_group(&"physics_props").size()
 	_results["humanoids"] = get_tree().get_nodes_in_group(&"humanoids").size()
+	# Render-Kosten-Treiber: jeder MultiMeshInstance3D ist EIN Draw Call pro
+	# Surface, jede einzelne MeshInstance3D ebenfalls. Diese Zahlen fuettern
+	# tools/gpu_budget.py, damit die GPU-Schaetzung nicht geraten ist.
+	var mmi_count := 0
+	var mesh_count := 0
+	for node in main_node.find_children("*", "MultiMeshInstance3D", true, false):
+		mmi_count += 1
+	for node in main_node.find_children("*", "MeshInstance3D", true, false):
+		mesh_count += 1
+	_results["multimesh_instances"] = mmi_count
+	_results["mesh_instances"] = mesh_count
+	_results["draw_calls_estimate"] = mmi_count + mesh_count
+	# Aufschluesselung: woher kommen die Draw Calls?
+	var per_root := {}
+	for node in main_node.find_children("*", "MeshInstance3D", true, false):
+		var top: String = "other"
+		var cursor: Node = node
+		while cursor != null and cursor != main_node:
+			if cursor.name.begins_with("Chunk_") or String(cursor.name).begins_with("chunk"):
+				top = "chunks"
+				break
+			if cursor.is_in_group(&"humanoids"):
+				top = "humanoids"
+				break
+			if cursor.is_in_group(&"physics_props"):
+				top = "props"
+				break
+			cursor = cursor.get_parent()
+		per_root[top] = int(per_root.get(top, 0)) + 1
+	for key in per_root:
+		_results["mesh_by_" + String(key)] = per_root[key]
 
 	# Frame-Kosten über 120 Frames messen (CPU-seitig)
 	var frames: int = 120

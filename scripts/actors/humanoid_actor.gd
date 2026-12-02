@@ -127,6 +127,43 @@ func _build_skeleton() -> void:
 	skeleton.add_child(visual_root)
 
 
+## Materialien werden pro Klasse EINMAL erzeugt und von allen Humanoiden geteilt.
+## Vorher legte jeder Actor 13 Koerper- und 13 Stumpf-Materialien an (26
+## StandardMaterial3D-Instanzen pro NPC): 18 NPCs = 468 Materialien = 468
+## eigene Draw Calls, weil Godot ohne gemeinsames Material nicht batchen kann.
+## Mit Sharing faellt das auf 2 Materialien pro Frame.
+static var _shared_body_material: StandardMaterial3D = null
+static var _shared_head_material: StandardMaterial3D = null
+static var _shared_stump_material: StandardMaterial3D = null
+
+
+static func _body_material() -> StandardMaterial3D:
+	if _shared_body_material == null:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.46, 0.45, 0.43)
+		mat.roughness = 0.85
+		_shared_body_material = mat
+	return _shared_body_material
+
+
+static func _head_material() -> StandardMaterial3D:
+	if _shared_head_material == null:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.46, 0.45, 0.43).lightened(0.16)
+		mat.roughness = 0.85
+		_shared_head_material = mat
+	return _shared_head_material
+
+
+static func _stump_material() -> StandardMaterial3D:
+	if _shared_stump_material == null:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.36, 0.03, 0.03)
+		mat.roughness = 0.35
+		_shared_stump_material = mat
+	return _shared_stump_material
+
+
 func _build_bone_meshes() -> void:
 	for bone: StringName in BONE_LAYOUT.keys():
 		var layout: Dictionary = BONE_LAYOUT[bone]
@@ -136,10 +173,11 @@ func _build_bone_meshes() -> void:
 		var box := BoxMesh.new()
 		box.size = size * 2.0
 		mi.mesh = box
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = body_tint if bone != BONE_HEAD else body_tint.lightened(0.16)
-		mat.roughness = 0.85
-		mi.material_override = mat
+		mi.material_override = _head_material() if bone == BONE_HEAD else _body_material()
+		# Individuelle Note ohne eigenes Material: Instanz-Farbe multipliziert
+		# das gemeinsame Material (MeshInstance3D.instance_shader_parameters
+		# waere teurer). So bleibt das Material batchbar.
+		mi.set_instance_shader_parameter(&"tint", body_tint)
 		var bone_idx: int = skeleton.find_bone(String(bone))
 		var attach := BoneAttachment3D.new()
 		attach.name = "Attach_%s" % String(bone)
@@ -154,10 +192,7 @@ func _build_bone_meshes() -> void:
 		sphere.radius = maxf(size.x, maxf(size.y, size.z)) * 0.9
 		sphere.height = sphere.radius * 1.5
 		stump.mesh = sphere
-		var smat := StandardMaterial3D.new()
-		smat.albedo_color = Color(0.36, 0.03, 0.03)
-		smat.roughness = 0.35
-		stump.material_override = smat
+		stump.material_override = _stump_material()
 		stump.visible = false
 		attach.add_child(stump)
 		_stump_meshes[bone] = stump

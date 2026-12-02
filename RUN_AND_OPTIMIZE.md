@@ -220,11 +220,60 @@ EEVEE ist nicht erreichbar (kein GL-Kontext); Cycles-CPU ist der Renderpfad.
 (`000`). Der Build nutzt den prozeduralen Fallback aus `WorldBuilder`. Sobald
 Daten lokal liegen (`data/lod2/`), läuft `--mode import-lod2` unverändert.
 
-### Grenze D: iGPU-Frame-Times nicht messbar → CPU-Kosten als Proxy
+### Grenze D: iGPU-Frame-Times → Draw-Call-Messung + Kostenbudget
 
-Abschnitt 5 nennt die CPU-Kosten pro Frame; `process_frame_avg` liegt bei
-**6,8 ms** in der Sandbox. Für echte iGPU-Zahlen braucht es einen Lauf auf
-Zielhardware — die Stellschrauben dafür stehen in Abschnitt 5.
+Ein *echter* Frame-Zeit-Messwert auf iGPU ist hier nicht erzeugbar: es gibt
+keine GPU, keinen Vulkan-Loader und keinen OpenGL-Kontext. Mesa/lavapipe sind
+weder installiert noch per pip beschaffbar (die PyPI-Pakete mit „mesa"/„vulkan"
+im Namen sind Bindings ohne Treiber — `PyMesa` ist ein Astrophysik-Paket).
+
+Zwei Ersatzmessungen, die belastbar sind:
+
+1. **CPU-Frame-Kosten (gemessen):** `process_frame_avg` = **6,8 ms** über
+   120 Frames mit voll aufgebauter Welt (Abschnitt 5).
+2. **Draw Calls pro Frame (gemessen, nicht geschätzt):** der Benchmark zählt
+   jetzt jede `MultiMeshInstance3D` und `MeshInstance3D` und schlüsselt sie
+   nach Herkunft auf:
+
+   | Herkunft | Draw Calls | Anmerkung |
+   |---|---|---|
+   | Chunks (gebackene GLBs) | 83 | 9 Chunks, ~9 Gebäude je Chunk + Ground |
+   | Straßen-Props | 101 | ein `MeshInstance3D` pro Physik-Prop |
+   | **NPCs** | **468** | 18 Figuren × 26 Meshes (13 Körper + 13 Stumpf-Kappen) |
+   | Sonstiges | 1 | |
+   | **Summe** | **653** | |
+
+   Der größte Einzelposten ist damit **nicht die Stadt, sondern die Figuren** —
+   468 von 653 Draw Calls, also 72 %.
+
+**Darauf reagiert der Code:** `scripts/main.gd` setzt beim Spawn ein
+Distanz-Culling auf alle NPC-Meshes (`visibility_range_end = 55 m`), weil die
+Boxen darüber < 20 px groß sind. Damit sind statt 468 nur noch die NPCs in
+Sichtweite aktiv (~103 Draw Calls, 288 gesamt). Zusätzlich teilen sich alle
+Humanoiden drei gemeinsame Materialien (`static var` in
+`humanoid_actor.gd`) statt 26 eigener Instanzen pro Figur — Voraussetzung
+dafür, dass Godot überhaupt batchen kann.
+
+**Kostenbudget für Zielhardware** (rechnet mit den gemessenen Zahlen):
+
+```bash
+python3 tools/gpu_budget.py            # alle drei Szenarien
+python3 tools/gpu_budget.py --preset low
+```
+
+| Szenario | Draw Calls | GPU-Schätzung | Frame (max CPU/GPU) |
+|---|---|---|---|
+| Praxis (GLB + NPC-Culling) | 288 | 9,44 ms | **9,44 ms → ~106 FPS** |
+| nur Stadtgebäude, kein NPC-Culling | 246 | 9,79 ms | 9,79 ms |
+| theoretisch MultiMesh-Stadt | 201 | 9,09 ms | 9,09 ms |
+
+Das Budget liegt mit **9,44 von 11,90 ms** (60-FPS-Ziel) im Rahmen; der
+Fehlerbalken ist ±35 % (Treiber, Speicherbandbreite, Auflösung, iGPU-Drosselung).
+Das ersetzt **keine** Messung auf Zielhardware — es sagt nur, ob das
+Draw-Call- und Dreiecksbudget grundsätzlich passt. Die naheliegende nächste
+Optimierung steht in Abschnitt 5: die 26 Einzel-Meshes pro NPC zu **einem**
+Skinned-Mesh mit 40-m-Atlas bündeln, dann kostet ein NPC einen Draw Call
+statt 26 (468 → 18).
 
 ## 7. Lizenzübersicht (Kurzfassung)
 
