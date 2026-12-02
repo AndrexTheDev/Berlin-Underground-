@@ -181,7 +181,22 @@ Frame-Time-Ziel auf dem echten Gerät: Mobile-Renderer, 1280×720,
 
 ---
 
-## 6. Lizenzübersicht (Kurzfassung)
+## 6. Bekannte Grenzen dieses Builds
+
+* Der hier gebaute Godot-Editor ist **headless-only** (`vulkan=no`, `opengl3=no`,
+  `x11=no`), weil in der Sandbox keine GPU/Treiber verfügbar sind. Das Spiel
+  startet headless fehlerfrei (`--quit-after`), aber ein *sichtbares* Fenster
+  braucht einen Godot-Build mit Grafiktreiber (Abschnitt 1, Variante A).
+* Blender ist in der Sandbox nicht installiert. Die bpy-Pipeline
+  (`tools/blender_export.py`) ist vollständig und lauffähig, aber hier nicht
+  ausgeführt; die GLB-Kacheln kommen deshalb aus `tools/build_chunks.py`, das
+  dieselbe Parzellierung erzeugt.
+* Berlin LoD2/OSM sind aus der Sandbox nicht erreichbar (`tools/geo_fetch.py
+  --probe` zeigt es). Der Build nutzt den dokumentierten prozeduralen Fallback.
+* Frame-Times auf echter iGPU-Hardware sind hier **nicht** messbar; Abschnitt 5
+  nennt die CPU-Kosten, die den Ausschlag geben, plus die Stellschrauben.
+
+## 7. Lizenzübersicht (Kurzfassung)
 
 * **Engine:** Godot 4.7.2 (MIT), Gut (MIT).
 * **Alle Assets im Repo:** generiert → **CC0** (eigene Autorenschaft).
