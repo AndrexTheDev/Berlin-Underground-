@@ -188,6 +188,10 @@ aber unsichtbar falsch.
 Brücke steht er auf −1,20 m; Deck durchgehend ohne Lücke (91 Stichproben,
 größte Stufe 0,00 m); `ground_height()` und Kollision weichen < 0,25 m ab.
 
+**Folge für Fussgaenger:** der Umweg am Ufer in `street_point_near()` ist
+entfernt (Test `test_pedestrian_can_cross_the_bridge`, 40 Ziele, alle erlaubt);
+Ziele im offenen Fluss bleiben ausgeschlossen.
+
 **Kosten:** 60 Bodenboxen + 1 Wasser + 2 Decks je Kachel (vorher 1 Bodenbox);
 `draw_calls_estimate` 123 → **128** (+5 Wasser/Deck-Materialien),
 `process_frame_avg` 6,76 → **6,76 ms** (unverändert).

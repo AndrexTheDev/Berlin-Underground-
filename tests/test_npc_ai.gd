@@ -174,15 +174,21 @@ func test_npc_spawn_distance_stays_inside_loaded_area() -> void:
 	await get_tree().process_frame
 
 
-func test_pedestrian_target_never_lands_on_a_bridge() -> void:
-	# An den Strassenkreuzungen ueber den Fluss fehlt die geraeumte Fahrbahn:
-	# ein Buerger, der dort hinlief, fiel 12 m tief (gemessen an (-152, 52)).
-	# Flussmitte bei x = -150 ist z = -390 + sin(-0.27) * 34 ≈ -399,2.
+func test_pedestrian_can_cross_the_bridge() -> void:
+	# Bis 2.2 war die Brueckenkreuzung fuer Fussgaenger gesperrt, weil dort die
+	# Fahrbahn fehlte (angeblich 12 m Fall). Gemessen war die Kollision flach
+	# und die Bruecken selbst fehlten ganz. Seit 2.2 ist das Deck auf
+	# Strassenhoehe begehbar — der Umweg am Ufer ist entfernt.
 	var river_z: float = WorldBuilder.river_center_z(-150.0)
 	var bridge_spot := Vector3(-150.0, 0.0, river_z)
 	assert_true(WorldBuilder.is_on_bridge(bridge_spot.x, bridge_spot.z),
 		"Testpunkt liegt wirklich auf einer Bruecke")
+	var on_bridge: int = 0
 	for i in 40:
 		var target: Vector3 = WorldBuilder.street_point_near(bridge_spot, 6.0, 18.0)
-		assert_false(WorldBuilder.is_on_bridge(target.x, target.z),
-			"Fussgaengerziel liegt nicht auf der Bruecke (%s)" % str(target))
+		if WorldBuilder.is_on_bridge(target.x, target.z):
+			on_bridge += 1
+		assert_false(WorldBuilder.is_river_only(target.x, target.z),
+			"Fussgaengerziel liegt nie im offenen Fluss (%s)" % str(target))
+	assert_gt(on_bridge, 0,
+		"Fussgaenger duerfen die Bruecke als Ziel nutzen (%d von 40)" % on_bridge)

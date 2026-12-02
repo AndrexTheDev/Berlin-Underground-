@@ -61,7 +61,12 @@ ausgespart).
    keine 1,6 m, ein Sprung aus dem Stand schafft 0,81 m. Gemessen blieb der
    Spieler bei z = -430 stehen. Deck jetzt auf Strassenhoehe.
 
-**Stand: 167 Tests / 2878 Asserts**, `mobile` und `gl_compatibility` je
+**Nebenbei:** der Fussgaenger-Umweg am Ufer (`street_point_near`) ist entfernt
+— mit begehbarem Deck ist die Sperre sinnlos. Der Test heisst jetzt
+`test_pedestrian_can_cross_the_bridge` und prueft das Gegenteil: Ziele auf der
+Bruecke sind erlaubt (40 von 40), Ziele im offenen Fluss nicht.
+
+**Stand: 167 Tests / 2879 Asserts**, `mobile` und `gl_compatibility` je
 167/167.
 
 ---
