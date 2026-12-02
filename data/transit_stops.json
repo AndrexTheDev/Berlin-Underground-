@@ -1,0 +1,2988 @@
+{
+ "source": {
+  "name": "Koordinaten der Zugangsmöglichkeiten zu Stationen",
+  "provider": "VBB Verkehrsverbund Berlin-Brandenburg GmbH",
+  "via": "github.com/derhuerst/vbb-entrances (data.json)",
+  "url": "https://daten.berlin.de/datensaetze/koordinaten-der-zugangsmöglichkeiten-zu-stationen",
+  "license": "CC BY 3.0",
+  "license_url": "https://creativecommons.org/licenses/by/3.0/",
+  "attribution_required": true,
+  "note": "Stand 2020, keine Liniennummern im Datensatz (aus dem Namen gelesen), Spalten latitude/longitude sind im Original vertauscht."
+ },
+ "anchor": {
+  "lat": 52.521522,
+  "lon": 13.413537,
+  "x": 12.0,
+  "z": 26.0,
+  "note": "Bahnsteig U5 Alexanderplatz -> Spielstart (12, 26)"
+ },
+ "stats": {
+  "source_entries": 21247,
+  "kept": 329,
+  "skipped_no_coords": 38,
+  "skipped_outside_world": 20880
+ },
+ "stops": [
+  {
+   "id": "300305003",
+   "name": "Bushaltestelle Alexanderstraße hinter Bernhard-Weiß-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 92.87,
+   "z": -156.9
+  },
+  {
+   "id": "300305004",
+   "name": "Bushaltestelle Alexanderstraße hinter Bernhard-Weiß-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 110.76,
+   "z": -173.93
+  },
+  {
+   "id": "300308006",
+   "name": "Bushaltestelle Alexanderstraße hinter Grunerstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 186.69,
+   "z": 197.99
+  },
+  {
+   "id": "300168004",
+   "name": "Bushaltestelle Alexanderstraße hinter Holzmarktstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 336.85,
+   "z": 642.38
+  },
+  {
+   "id": "300305005",
+   "name": "Bushaltestelle Alexanderstraße vor Alexanderplatz",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 80.01,
+   "z": -102.8
+  },
+  {
+   "id": "300304008",
+   "name": "Bushaltestelle Dircksenstraße vor Rosa-Luxemburg-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -281.49,
+   "z": -116.04
+  },
+  {
+   "id": "302398001",
+   "name": "Bushaltestelle Grunerstraße hinter Molkenmarkt",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -237.46,
+   "z": 501.34
+  },
+  {
+   "id": "300308001",
+   "name": "Bushaltestelle Grunerstraße vor Dircksenstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 40.99,
+   "z": 173.72
+  },
+  {
+   "id": "300308005",
+   "name": "Bushaltestelle Grunerstraße vor Dircksenstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 34.96,
+   "z": 177.51
+  },
+  {
+   "id": "302398002",
+   "name": "Bushaltestelle Grunerstraße vor Jüdenstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -200.96,
+   "z": 383.23
+  },
+  {
+   "id": "300168005",
+   "name": "Bushaltestelle Holzmarktstraße hinter Brückenstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 365.84,
+   "z": 737.0
+  },
+  {
+   "id": "300304025",
+   "name": "Bushaltestelle Karl-Liebknecht-Str. hinter Dircksenstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -164.58,
+   "z": -147.1
+  },
+  {
+   "id": "300304148",
+   "name": "Bushaltestelle Karl-Liebknecht-Str. vor Dircksenstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -232.93,
+   "z": -117.16
+  },
+  {
+   "id": "300304163",
+   "name": "Bushaltestelle Karl-Liebknecht-Straße hinter Memhardstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -170.88,
+   "z": -180.5
+  },
+  {
+   "id": "301335004",
+   "name": "Bushaltestelle Karl-Liebknecht-Straße hinter Spandauer Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -513.75,
+   "z": 158.8
+  },
+  {
+   "id": "300392009",
+   "name": "Bushaltestelle Karl-Liebknecht-Straße hinter Torstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 92.33,
+   "z": -524.92
+  },
+  {
+   "id": "300392010",
+   "name": "Bushaltestelle Karl-Liebknecht-Straße hinter Torstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 112.65,
+   "z": -554.98
+  },
+  {
+   "id": "300392013",
+   "name": "Bushaltestelle Karl-Liebknecht-Straße hinter Torstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 64.02,
+   "z": -482.51
+  },
+  {
+   "id": "301335005",
+   "name": "Bushaltestelle Karl-Liebknecht-Straße vor Spandauer Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -488.15,
+   "z": 101.03
+  },
+  {
+   "id": "300077007",
+   "name": "Bushaltestelle Karl-Marx-Allee hinter Berolinastraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 504.77,
+   "z": 102.03
+  },
+  {
+   "id": "300077006",
+   "name": "Bushaltestelle Karl-Marx-Allee hinter Schillingstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 509.71,
+   "z": 92.01
+  },
+  {
+   "id": "301833001",
+   "name": "Bushaltestelle Memhardstraße hinter Karl-Liebknecht-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -160.72,
+   "z": -256.08
+  },
+  {
+   "id": "301833007",
+   "name": "Bushaltestelle Memhardstraße vor Karl-Liebknecht-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -159.71,
+   "z": -230.26
+  },
+  {
+   "id": "300392006",
+   "name": "Bushaltestelle Mollstraße hinter Karl-Liebknecht-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 234.57,
+   "z": -493.42
+  },
+  {
+   "id": "300396013",
+   "name": "Bushaltestelle Mollstraße vor Mendelssohnstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 334.21,
+   "z": -483.62
+  },
+  {
+   "id": "300396012",
+   "name": "Bushaltestelle Mollstraße vor Otto-Braun-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 386.98,
+   "z": -395.79
+  },
+  {
+   "id": "300392005",
+   "name": "Bushaltestelle Mollstraße vor Prenzlauer Allee",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 259.43,
+   "z": -537.5
+  },
+  {
+   "id": "300116005",
+   "name": "Bushaltestelle Neue Schönhauser Straße vor Münzstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -501.49,
+   "z": -337.24
+  },
+  {
+   "id": "300396008",
+   "name": "Bushaltestelle Otto-Braun-Straße hinter Mollstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 530.1,
+   "z": -466.26
+  },
+  {
+   "id": "300396007",
+   "name": "Bushaltestelle Otto-Braun-Straße vor Mollstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 488.1,
+   "z": -480.17
+  },
+  {
+   "id": "300212006",
+   "name": "Bushaltestelle Position 1 An der Spandauer Brücke",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -602.42,
+   "z": -52.26
+  },
+  {
+   "id": "300212007",
+   "name": "Bushaltestelle Position 2 An der Spandauer Brücke",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -611.97,
+   "z": -73.07
+  },
+  {
+   "id": "300212008",
+   "name": "Bushaltestelle Position 3 An der Spandauer Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -623.41,
+   "z": -95.9
+  },
+  {
+   "id": "300212011",
+   "name": "Bushaltestelle Position 5 An der Spandauer Brücke",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -629.31,
+   "z": -78.08
+  },
+  {
+   "id": "300212012",
+   "name": "Bushaltestelle Position 6 An der Spandauer Brücke",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -620.1,
+   "z": -58.71
+  },
+  {
+   "id": "300212013",
+   "name": "Bushaltestelle Position 7 An der Spandauer Brücke",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -610.0,
+   "z": -38.79
+  },
+  {
+   "id": "300392014",
+   "name": "Bushaltestelle Prenzlauer Allee vor Torstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 187.5,
+   "z": -677.32
+  },
+  {
+   "id": "300081007",
+   "name": "Bushaltestelle Rosa-Luxemburg-Straße hinter Torstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -212.13,
+   "z": -689.12
+  },
+  {
+   "id": "300081010",
+   "name": "Bushaltestelle Rosa-Luxemburg-Straße vor Linienstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -179.15,
+   "z": -636.24
+  },
+  {
+   "id": "300081006",
+   "name": "Bushaltestelle Rosa-Luxemburg-Straße vor Torstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -201.5,
+   "z": -713.28
+  },
+  {
+   "id": "300116017",
+   "name": "Bushaltestelle Rosenthaler Straße hinter Gipsstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -677.33,
+   "z": -383.55
+  },
+  {
+   "id": "300328017",
+   "name": "Bushaltestelle Rosenthaler Straße hinter Gipsstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -677.26,
+   "z": -383.66
+  },
+  {
+   "id": "300328015",
+   "name": "Bushaltestelle Rosenthaler Straße vor Weinmeisterstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -663.24,
+   "z": -395.35
+  },
+  {
+   "id": "301335003",
+   "name": "Bushaltestelle Spandauer Straße hinter Karl-Liebknecht-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -604.04,
+   "z": 139.21
+  },
+  {
+   "id": "300915005",
+   "name": "Bushaltestelle Spandauer Straße hinter Rathausstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -451.98,
+   "z": 321.89
+  },
+  {
+   "id": "301335006",
+   "name": "Bushaltestelle Spandauer Straße vor Karl-Liebknecht-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -615.22,
+   "z": 168.71
+  },
+  {
+   "id": "300915004",
+   "name": "Bushaltestelle Spandauer Straße vor Rathausstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -473.65,
+   "z": 322.89
+  },
+  {
+   "id": "300168009",
+   "name": "Bushaltestelle Stralauer Straße hinter Alexanderstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 286.59,
+   "z": 663.86
+  },
+  {
+   "id": "300168008",
+   "name": "Bushaltestelle Stralauer Straße vor Brückenstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 282.06,
+   "z": 694.25
+  },
+  {
+   "id": "300081005",
+   "name": "Bushaltestelle Torstraße hinter Rosa-Luxemburg-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -161.33,
+   "z": -739.33
+  },
+  {
+   "id": "300328018",
+   "name": "Bushaltestelle U Weinmeisterstr.",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -663.24,
+   "z": -395.35
+  },
+  {
+   "id": "300003023",
+   "name": "Bushaltestelle, Dircksenstraße vor Karl-Liebknecht-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -291.65,
+   "z": -117.94
+  },
+  {
+   "id": "300003024",
+   "name": "Bushaltestelle, Karl-Liebknecht-Str. hinter Rosa-Luxemburg-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -358.64,
+   "z": -8.18
+  },
+  {
+   "id": "300308004",
+   "name": "Ersatzhaltestelle Alexanderstraße hinter Grunerstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 156.41,
+   "z": 84.11
+  },
+  {
+   "id": "300305007",
+   "name": "Ersatzhaltestelle Alexanderstraße vor Alexanderplatz",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 51.01,
+   "z": -123.73
+  },
+  {
+   "id": "300305011",
+   "name": "Ersatzhaltestelle Alexanderstraße vor Alexanderplatz",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 75.06,
+   "z": -105.8
+  },
+  {
+   "id": "300305012",
+   "name": "Ersatzhaltestelle Alexanderstraße vor Alexanderplatz",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 59.01,
+   "z": -117.71
+  },
+  {
+   "id": "300212035",
+   "name": "Ersatzhaltestelle An der Spandauer Brücke vor Dircksenstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -639.33,
+   "z": -128.4
+  },
+  {
+   "id": "300212009",
+   "name": "Ersatzhaltestelle An der Spandauer Brücke vor Rosenthaler Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -715.13,
+   "z": -195.19
+  },
+  {
+   "id": "301833004",
+   "name": "Ersatzhaltestelle Karl-Liebknecht-Straße hinter Alexanderstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -34.6,
+   "z": -296.05
+  },
+  {
+   "id": "301833003",
+   "name": "Ersatzhaltestelle Karl-Liebknecht-Straße hinter Memhardstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -156.59,
+   "z": -197.09
+  },
+  {
+   "id": "301833002",
+   "name": "Ersatzhaltestelle Karl-Liebknecht-Straße vor Memhardstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -81.13,
+   "z": -283.91
+  },
+  {
+   "id": "300081015",
+   "name": "Ersatzhaltestelle Linienstraße vor Rosa-Luxemburg-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -172.17,
+   "z": -691.23
+  },
+  {
+   "id": "300396010",
+   "name": "Ersatzhaltestelle Mollstraße hinter Otto-Braun-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 477.54,
+   "z": -335.01
+  },
+  {
+   "id": "300396011",
+   "name": "Ersatzhaltestelle Mollstraße hinter Otto-Braun-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 407.43,
+   "z": -431.86
+  },
+  {
+   "id": "300396009",
+   "name": "Ersatzhaltestelle Mollstraße vor Otto-Braun-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 492.37,
+   "z": -375.09
+  },
+  {
+   "id": "300392007",
+   "name": "Ersatzhaltestelle Mollstraße vor Prenzlauer Allee",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 239.38,
+   "z": -551.42
+  },
+  {
+   "id": "300899006",
+   "name": "Ersatzhaltestelle Otto-Braun-Straße hinter Prenzlauer Berg",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 664.01,
+   "z": -695.58
+  },
+  {
+   "id": "300392012",
+   "name": "Ersatzhaltestelle Prenzlauer Allee hinter Mollstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 203.21,
+   "z": -637.36
+  },
+  {
+   "id": "300392011",
+   "name": "Ersatzhaltestelle Prenzlauer Allee vor Torstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 176.26,
+   "z": -646.26
+  },
+  {
+   "id": "300081009",
+   "name": "Ersatzhaltestelle Rosa-Luxemburg-Straße hinter Almstadtstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -186.94,
+   "z": -620.21
+  },
+  {
+   "id": "300212028",
+   "name": "Ersatzhaltestelle Rosenthaler Straße vor Oranienburger Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -728.54,
+   "z": -251.74
+  },
+  {
+   "id": "300915003",
+   "name": "Ersatzhaltestelle Spandauer Straße vor Gustav-Böß-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -324.37,
+   "z": 473.62
+  },
+  {
+   "id": "301335007",
+   "name": "Ersatzhaltestelle Spandauer Straße vor Karl-Liebknecht-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -616.78,
+   "z": 167.04
+  },
+  {
+   "id": "300392008",
+   "name": "Ersatzhaltestelle Torstraße hinter Prenzlauer Allee",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 108.39,
+   "z": -644.04
+  },
+  {
+   "id": "300116006",
+   "name": "Tramhaltestelle Rosenthaler Straße vor Weinmeisterstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -653.35,
+   "z": -443.21
+  },
+  {
+   "id": "300081012",
+   "name": "Tramhaltestelle Torstraße vor Zolastraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -127.4,
+   "z": -733.43
+  },
+  {
+   "id": "300212015",
+   "name": "Tramsteig  Litfaß Platz",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -682.34,
+   "z": -89.55
+  },
+  {
+   "id": "300305001",
+   "name": "Tramsteig Alexanderplatz hinter Alexanderstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 87.18,
+   "z": -38.79
+  },
+  {
+   "id": "300305002",
+   "name": "Tramsteig Alexanderplatz vor Alexanderstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 118.07,
+   "z": -66.84
+  },
+  {
+   "id": "300116018",
+   "name": "Tramsteig Alte Schönhauser Straße hinter Weinmeisterstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -441.82,
+   "z": -409.6
+  },
+  {
+   "id": "300116019",
+   "name": "Tramsteig Alte Schönhauser Straße vor Weinmeisterstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -467.29,
+   "z": -376.98
+  },
+  {
+   "id": "300307151",
+   "name": "Tramsteig Dircksenstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -94.61,
+   "z": 28.56
+  },
+  {
+   "id": "300212014",
+   "name": "Tramsteig Garnisonkirchplatz",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -728.2,
+   "z": 13.98
+  },
+  {
+   "id": "300306026",
+   "name": "Tramsteig Gontardstraße hinter Rathausstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -158.01,
+   "z": 51.94
+  },
+  {
+   "id": "300306027",
+   "name": "Tramsteig Gontardstraße vor Rathausstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -117.91,
+   "z": 108.93
+  },
+  {
+   "id": "301833005",
+   "name": "Tramsteig Karl-Liebknecht-Straße hinter Memhardstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -146.57,
+   "z": -187.73
+  },
+  {
+   "id": "301833006",
+   "name": "Tramsteig Karl-Liebknecht-Straße vor Alexanderstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -126.31,
+   "z": -199.87
+  },
+  {
+   "id": "301335001",
+   "name": "Tramsteig Karl-Liebknecht-Straße vor Spandauer Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -528.79,
+   "z": 147.0
+  },
+  {
+   "id": "300392002",
+   "name": "Tramsteig Mollstraße hinter Karl-Liebknecht-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 257.47,
+   "z": -509.45
+  },
+  {
+   "id": "300396001",
+   "name": "Tramsteig Mollstraße vor Otto-Braun-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 489.46,
+   "z": -357.05
+  },
+  {
+   "id": "300396004",
+   "name": "Tramsteig Mollstraße vor Otto-Braun-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 403.5,
+   "z": -407.81
+  },
+  {
+   "id": "300396005",
+   "name": "Tramsteig Mollstraße vor Otto-Braun-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 487.49,
+   "z": -354.05
+  },
+  {
+   "id": "300396006",
+   "name": "Tramsteig Mollstraße vor Otto-Braun-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 465.34,
+   "z": -420.06
+  },
+  {
+   "id": "300392001",
+   "name": "Tramsteig Mollstraße vor Prenzlauer Allee",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 184.45,
+   "z": -571.23
+  },
+  {
+   "id": "300396002",
+   "name": "Tramsteig Otto-Braun-Straße vor Mollstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 410.68,
+   "z": -336.79
+  },
+  {
+   "id": "300396003",
+   "name": "Tramsteig Otto-Braun-Straße vor Mollstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 414.68,
+   "z": -333.9
+  },
+  {
+   "id": "300212010",
+   "name": "Tramsteig Position 4 Rosenthaler Straße vor Oranienburger Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -729.49,
+   "z": -231.82
+  },
+  {
+   "id": "300392003",
+   "name": "Tramsteig Prenzlauer Allee hinter Mollstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 216.08,
+   "z": -678.43
+  },
+  {
+   "id": "300392004",
+   "name": "Tramsteig Prenzlauer Allee vor Torstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": 187.3,
+   "z": -631.34
+  },
+  {
+   "id": "300328006",
+   "name": "Tramsteig Rosenthaler Straße vor Weinmeisterstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -653.28,
+   "z": -443.44
+  },
+  {
+   "id": "301335002",
+   "name": "Tramsteig Spandauer Straße vor Karl-Liebknecht-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -625.38,
+   "z": 137.88
+  },
+  {
+   "id": "300003018",
+   "name": "Zugang (Empfangshalle) Dircksen-/Karl-Liebknecht-Straße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -176.1,
+   "z": -31.55
+  },
+  {
+   "id": "300003141",
+   "name": "Zugang (Empfangshalle) Dircksen-/Rathausstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -101.12,
+   "z": 47.37
+  },
+  {
+   "id": "300003019",
+   "name": "Zugang (Empfangshalle) Dircksenstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -129.63,
+   "z": 15.98
+  },
+  {
+   "id": "300003017",
+   "name": "Zugang (Empfangshalle) Gontard-/Panoramastraße/Fernsehturm",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -204.48,
+   "z": -3.72
+  },
+  {
+   "id": "300003016",
+   "name": "Zugang (Empfangshalle) Gontardstraße/Fernsehturm",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -159.57,
+   "z": 41.36
+  },
+  {
+   "id": "300003015",
+   "name": "Zugang (Empfangshalle) Gontardstraße/Tram",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -129.84,
+   "z": 72.42
+  },
+  {
+   "id": "300003020",
+   "name": "Zugang (Empfangshalle) Rathausstraße",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -86.21,
+   "z": 88.56
+  },
+  {
+   "id": "300212004",
+   "name": "Zugang Hackescher Markt",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -683.7,
+   "z": -134.52
+  },
+  {
+   "id": "300212002",
+   "name": "Zugang Straße an der Spandauer Brücke",
+   "kind": "access",
+   "level": 0,
+   "line": "",
+   "x": -671.17,
+   "z": -108.25
+  },
+  {
+   "id": "300003030",
+   "name": "Bahnsteig (Rolltreppe Bahnsteig -Anfang zur Empfangshalle)",
+   "kind": "escalator",
+   "level": 1,
+   "line": "",
+   "x": -150.77,
+   "z": 35.02
+  },
+  {
+   "id": "300003032",
+   "name": "Bahnsteig (Rolltreppe Bahnsteig -Ende zur Empfangshalle)",
+   "kind": "escalator",
+   "level": 1,
+   "line": "",
+   "x": -186.8,
+   "z": -1.05
+  },
+  {
+   "id": "300003054",
+   "name": "Empfangshalle (Rolltreppe Nähe Dircksenstraße zum UG Empfangshalle )",
+   "kind": "escalator",
+   "level": 0,
+   "line": "",
+   "x": -119.4,
+   "z": 43.7
+  },
+  {
+   "id": "300003053",
+   "name": "Empfangshalle (Rolltreppe Nähe Gontardstraße zum UG Empfangshalle )",
+   "kind": "escalator",
+   "level": 0,
+   "line": "",
+   "x": -132.27,
+   "z": 54.94
+  },
+  {
+   "id": "300003044",
+   "name": "Empfangshalle (Rolltreppe zum  Bahnsteig -Ende)",
+   "kind": "escalator",
+   "level": 0,
+   "line": "",
+   "x": -196.62,
+   "z": -10.29
+  },
+  {
+   "id": "300003042",
+   "name": "Empfangshalle (Rolltreppe zum Bahnsteig -Anfang)",
+   "kind": "escalator",
+   "level": 0,
+   "line": "",
+   "x": -141.89,
+   "z": 45.48
+  },
+  {
+   "id": "300168075",
+   "name": "Treppenabsatz Holzmarktstraße (Rolltreppe zum Zugang Holzmarktstraße)",
+   "kind": "escalator",
+   "level": -3,
+   "line": "",
+   "x": 337.33,
+   "z": 731.1
+  },
+  {
+   "id": "300003057",
+   "name": "Untergeschoss Empfangshalle (Rolltreppe Empfangshalle Nähe Gontardstraße)",
+   "kind": "escalator",
+   "level": -1,
+   "line": "",
+   "x": -112.9,
+   "z": 71.53
+  },
+  {
+   "id": "300003058",
+   "name": "Untergeschoss Empfangshalle (Rolltreppe zur Empfangshalle Nähe Dircksenstraße)",
+   "kind": "escalator",
+   "level": -1,
+   "line": "",
+   "x": -101.05,
+   "z": 61.62
+  },
+  {
+   "id": "300168033",
+   "name": "Zugang (Rolltreppe) Holzmarktstraße",
+   "kind": "escalator",
+   "level": 0,
+   "line": "",
+   "x": 344.51,
+   "z": 735.89
+  },
+  {
+   "id": "300003035",
+   "name": "Bahnsteig S5/7/75/3 (Rolltreppe Bahnsteig -Anfang zur Empfangshalle)",
+   "kind": "escalator",
+   "level": 1,
+   "line": "S5",
+   "x": -121.5,
+   "z": 40.03
+  },
+  {
+   "id": "300003038",
+   "name": "Bahnsteig S5/7/75/3 (Rolltreppe Bahnsteig -Ende zur Empfangshalle)",
+   "kind": "escalator",
+   "level": 1,
+   "line": "S5",
+   "x": -176.03,
+   "z": -12.41
+  },
+  {
+   "id": "300003036",
+   "name": "Bahnsteig S5/7/75/3 (Rolltreppe Bahnsteig -Mitte zur Empfangshalle)",
+   "kind": "escalator",
+   "level": 1,
+   "line": "S5",
+   "x": -162.55,
+   "z": -0.94
+  },
+  {
+   "id": "300003047",
+   "name": "Empfangshalle (Rolltreppe zum Bahnsteig -Anfang S5/7/75/3)",
+   "kind": "escalator",
+   "level": 0,
+   "line": "S5",
+   "x": -110.06,
+   "z": 53.72
+  },
+  {
+   "id": "300003050",
+   "name": "Empfangshalle (Rolltreppe zum Bahnsteig -Ende S5/S7/S75/S3)",
+   "kind": "escalator",
+   "level": 0,
+   "line": "S5",
+   "x": -184.02,
+   "z": -22.65
+  },
+  {
+   "id": "300003048",
+   "name": "Empfangshalle (Rolltreppe zur Bahnsteigmitte S5/S7/S75/S3)",
+   "kind": "escalator",
+   "level": 0,
+   "line": "S5",
+   "x": -149.41,
+   "z": 8.97
+  },
+  {
+   "id": "300003115",
+   "name": "Bahnsteig U5 Hönow (Rolltreppe zum Verteiler)",
+   "kind": "escalator",
+   "level": -5,
+   "line": "U5",
+   "x": -5.81,
+   "z": 64.52
+  },
+  {
+   "id": "300003199",
+   "name": "Bahnsteig U5 Hönow (Rolltreppe zum Verteiler)",
+   "kind": "escalator",
+   "level": -5,
+   "line": "U5",
+   "x": 69.3,
+   "z": 4.74
+  },
+  {
+   "id": "300003106",
+   "name": "Bahnsteig U5 S+U Alexanderplatz Bhf. (Rolltreppe zum Verteiler)",
+   "kind": "escalator",
+   "level": -5,
+   "line": "U5",
+   "x": -21.19,
+   "z": 49.6
+  },
+  {
+   "id": "300003112",
+   "name": "Bahnsteig U5 S+U Alexanderplatz Bhf. (Rolltreppe zum Zwischengeschoss Unterführung)",
+   "kind": "escalator",
+   "level": -5,
+   "line": "U5",
+   "x": 47.63,
+   "z": -14.41
+  },
+  {
+   "id": "300003133",
+   "name": "Verteiler (Rolltreppe zum Bahnsteig U5 Hönow)",
+   "kind": "escalator",
+   "level": -1,
+   "line": "U5",
+   "x": -13.6,
+   "z": 68.75
+  },
+  {
+   "id": "300003074",
+   "name": "Zwischengeschoss U5/U2 (Rolltreppe zum Zwischengeschoss Unterführung)",
+   "kind": "escalator",
+   "level": -3,
+   "line": "U5",
+   "x": 64.29,
+   "z": -3.61
+  },
+  {
+   "id": "300003078",
+   "name": "Zwischengeschoss Unterführung (Rolltreppe zum Bahnsteig U5 S+U Alexanderplatz Bhf.)",
+   "kind": "escalator",
+   "level": -1,
+   "line": "U5",
+   "x": 55.15,
+   "z": -21.2
+  },
+  {
+   "id": "300003076",
+   "name": "Zwischengeschoss Unterführung (Rolltreppe zum Zwischengeschoss U5/U2)",
+   "kind": "escalator",
+   "level": -1,
+   "line": "U5",
+   "x": 69.84,
+   "z": -8.62
+  },
+  {
+   "id": "300168081",
+   "name": "Bahnsteig U8 (Rolltreppe zum Treppenabsatz Holzmarktstraße)",
+   "kind": "escalator",
+   "level": -4,
+   "line": "U8",
+   "x": 326.08,
+   "z": 702.83
+  },
+  {
+   "id": "300168073",
+   "name": "Treppenabsatz Holzmarktstraße (Rolltreppe zum Bahnsteig U8)",
+   "kind": "escalator",
+   "level": -3,
+   "line": "U8",
+   "x": 325.54,
+   "z": 711.29
+  },
+  {
+   "id": "300003028",
+   "name": "Bahnsteig Gleis 1/2 (Aufzug)",
+   "kind": "lift",
+   "level": 1,
+   "line": "",
+   "x": -94.48,
+   "z": 93.13
+  },
+  {
+   "id": "300003040",
+   "name": "Empfangshalle (Aufzug zum Bahnsteig und UG Empfangshalle)",
+   "kind": "lift",
+   "level": 0,
+   "line": "",
+   "x": -94.48,
+   "z": 93.01
+  },
+  {
+   "id": "300003055",
+   "name": "Untergeschoss Empfangshalle (Aufzug zur Empfangshalle und zum Bahnsteig)",
+   "kind": "lift",
+   "level": -1,
+   "line": "",
+   "x": -95.49,
+   "z": 88.34
+  },
+  {
+   "id": "300168034",
+   "name": "Zugang (Aufzug) Alexanderstraße vor Holzmarktstraße III/2",
+   "kind": "lift",
+   "level": 0,
+   "line": "",
+   "x": 324.19,
+   "z": 745.02
+  },
+  {
+   "id": "300003033",
+   "name": "Bahnsteig S5/7/75/3 (Aufzug zur Empfangshalle)",
+   "kind": "lift",
+   "level": 1,
+   "line": "S5",
+   "x": -83.71,
+   "z": 82.77
+  },
+  {
+   "id": "300003045",
+   "name": "Empfangshalle (Aufzug zum Bahnsteig S5/7/75/3)",
+   "kind": "lift",
+   "level": 0,
+   "line": "S5",
+   "x": -83.78,
+   "z": 82.44
+  },
+  {
+   "id": "300003062",
+   "name": "Bahnsteig U2 (Aufzug  Zwischengeschoss U5/U2,Bahnsteig U5 Hönow und Zugang)",
+   "kind": "lift",
+   "level": -1,
+   "line": "U2",
+   "x": 58.4,
+   "z": 14.09
+  },
+  {
+   "id": "300003061",
+   "name": "Bahnsteig U2 (Aufzug zum Zwischengeschoss U5/U2 und Bahnsteig U5 S+U Alexanderplatz Bhf.)",
+   "kind": "lift",
+   "level": -1,
+   "line": "U2",
+   "x": 41.06,
+   "z": -2.5
+  },
+  {
+   "id": "300077017",
+   "name": "Bahnsteig U5 (Aufzug zur Karl-Marx-Allee)",
+   "kind": "lift",
+   "level": -3,
+   "line": "U5",
+   "x": 517.77,
+   "z": 104.59
+  },
+  {
+   "id": "300003119",
+   "name": "Bahnsteig U5 Hönow (Aufzug zum Bahnsteig U2 und Zwischengeschoss U5/U2 und Zugang)",
+   "kind": "lift",
+   "level": -5,
+   "line": "U5",
+   "x": 57.86,
+   "z": 10.75
+  },
+  {
+   "id": "300003114",
+   "name": "Bahnsteig U5 Hönow (Aufzug zum Bahnsteig U8 und Verteiler)",
+   "kind": "lift",
+   "level": -5,
+   "line": "U5",
+   "x": -39.21,
+   "z": 87.23
+  },
+  {
+   "id": "300003110",
+   "name": "Bahnsteig U5 S+U Alexanderplatz Bhf. (Aufzug zum Bahnsteig U2 und Zwischengeschoss U5/U2)",
+   "kind": "lift",
+   "level": -5,
+   "line": "U5",
+   "x": 41.46,
+   "z": -2.28
+  },
+  {
+   "id": "300003105",
+   "name": "Bahnsteig U5 S+U Alexanderplatz Bhf. (Aufzug zum Bahnsteig U8,Verteiler und Zugang)",
+   "kind": "lift",
+   "level": -5,
+   "line": "U5",
+   "x": -49.3,
+   "z": 75.09
+  },
+  {
+   "id": "300003129",
+   "name": "Verteiler (Aufzug zum Bahnsteig U5 und Bahnsteig U8)",
+   "kind": "lift",
+   "level": -1,
+   "line": "U5",
+   "x": -40.09,
+   "z": 85.33
+  },
+  {
+   "id": "300003128",
+   "name": "Verteiler (Aufzug zum Bahnsteig U5,Bahnsteig U8 und Zugang)",
+   "kind": "lift",
+   "level": -1,
+   "line": "U5",
+   "x": -48.35,
+   "z": 75.43
+  },
+  {
+   "id": "300077016",
+   "name": "Zugang (Aufzug  zum Bahnsteig U5)",
+   "kind": "lift",
+   "level": 0,
+   "line": "U5",
+   "x": 517.7,
+   "z": 104.48
+  },
+  {
+   "id": "300305022",
+   "name": "Zugang (Aufzug) U5/U2",
+   "kind": "lift",
+   "level": 0,
+   "line": "U5",
+   "x": 58.67,
+   "z": 10.53
+  },
+  {
+   "id": "300003022",
+   "name": "Zugang (Aufzug) U5/U2  III/4",
+   "kind": "lift",
+   "level": 0,
+   "line": "U5",
+   "x": 58.67,
+   "z": 10.53
+  },
+  {
+   "id": "300003021",
+   "name": "Zugang (Aufzug) U5/U8  II/1",
+   "kind": "lift",
+   "level": 0,
+   "line": "U5",
+   "x": -53.36,
+   "z": 79.21
+  },
+  {
+   "id": "300003065",
+   "name": "Zwischengeschoss U5/U2 (Aufzug zum Bahnsteig U2 und Bahnsteig U5 S+U Alexanderplatz Bhf.)",
+   "kind": "lift",
+   "level": -3,
+   "line": "U5",
+   "x": 42.41,
+   "z": -1.72
+  },
+  {
+   "id": "300003067",
+   "name": "Zwischengeschoss U5/U2 (Aufzug zum Bahnsteig U2,Bahnsteig U5 Hönow und Zugang)",
+   "kind": "lift",
+   "level": -3,
+   "line": "U5",
+   "x": 57.31,
+   "z": 12.42
+  },
+  {
+   "id": "300003096",
+   "name": "Bahnsteig U8 (Aufzug zum Bahnsteig U5 Alexanderplatz,Verteiler und Zugang)",
+   "kind": "lift",
+   "level": -3,
+   "line": "U8",
+   "x": -52.21,
+   "z": 78.65
+  },
+  {
+   "id": "300003097",
+   "name": "Bahnsteig U8 (Aufzug zum Bahnsteig U5 Hönow und zum Verteiler)",
+   "kind": "lift",
+   "level": -3,
+   "line": "U8",
+   "x": -43.47,
+   "z": 86.45
+  },
+  {
+   "id": "300168083",
+   "name": "Bahnsteig U8 (Aufzug zur Alexanderstraße vor Holzmarktstraße)",
+   "kind": "lift",
+   "level": -4,
+   "line": "U8",
+   "x": 324.19,
+   "z": 745.02
+  },
+  {
+   "id": "300003006",
+   "name": "Bahnsteig Gleis 1",
+   "kind": "platform",
+   "level": 1,
+   "line": "",
+   "x": -158.76,
+   "z": 29.9
+  },
+  {
+   "id": "300003009",
+   "name": "Bahnsteig Gleis 2",
+   "kind": "platform",
+   "level": 1,
+   "line": "",
+   "x": -154.76,
+   "z": 26.67
+  },
+  {
+   "id": "300212001",
+   "name": "Bahnsteig Gleis 3",
+   "kind": "platform",
+   "level": 1,
+   "line": "",
+   "x": -738.16,
+   "z": -102.13
+  },
+  {
+   "id": "300003007",
+   "name": "Bahnsteig Gleis 3",
+   "kind": "platform",
+   "level": 1,
+   "line": "",
+   "x": -144.94,
+   "z": 23.44
+  },
+  {
+   "id": "300212030",
+   "name": "Bahnsteig Gleis 4",
+   "kind": "platform",
+   "level": 1,
+   "line": "",
+   "x": -740.39,
+   "z": -108.03
+  },
+  {
+   "id": "300003005",
+   "name": "Bahnsteig Gleis 4",
+   "kind": "platform",
+   "level": 1,
+   "line": "",
+   "x": -138.78,
+   "z": 17.43
+  },
+  {
+   "id": "300003011",
+   "name": "Bahnsteig Gleis 1 U2",
+   "kind": "platform",
+   "level": -1,
+   "line": "U2",
+   "x": 41.33,
+   "z": 16.32
+  },
+  {
+   "id": "300003001",
+   "name": "Bahnsteig Gleis 2 U2",
+   "kind": "platform",
+   "level": -1,
+   "line": "U2",
+   "x": 54.74,
+   "z": 4.52
+  },
+  {
+   "id": "300082001",
+   "name": "Bahnsteig U2",
+   "kind": "platform",
+   "level": -2,
+   "line": "U2",
+   "x": -63.18,
+   "z": 503.12
+  },
+  {
+   "id": "300081001",
+   "name": "Bahnsteig U2",
+   "kind": "platform",
+   "level": -1,
+   "line": "U2",
+   "x": -195.13,
+   "z": -664.3
+  },
+  {
+   "id": "300003003",
+   "name": "Bahnsteig Gleis 1+3 U5 Richtung S+U Alexanderplatz",
+   "kind": "platform",
+   "level": -5,
+   "line": "U5",
+   "x": 12.0,
+   "z": 26.0
+  },
+  {
+   "id": "300003004",
+   "name": "Bahnsteig Gleis 2+4 U5 Richtung Hönow",
+   "kind": "platform",
+   "level": -5,
+   "line": "U5",
+   "x": 24.19,
+   "z": 37.02
+  },
+  {
+   "id": "300077001",
+   "name": "Bahnsteig U5",
+   "kind": "platform",
+   "level": -3,
+   "line": "U5",
+   "x": 504.29,
+   "z": 97.02
+  },
+  {
+   "id": "300003132",
+   "name": "Verteiler (Fahrtreppe zum Bahnsteig U5 S+U Alexanderplatz Bhf.)",
+   "kind": "platform",
+   "level": -1,
+   "line": "U5",
+   "x": -26.27,
+   "z": 57.28
+  },
+  {
+   "id": "300003002",
+   "name": "Bahnsteig Gleis 1 U8",
+   "kind": "platform",
+   "level": -3,
+   "line": "U8",
+   "x": -53.91,
+   "z": 89.23
+  },
+  {
+   "id": "300003010",
+   "name": "Bahnsteig Gleis 2 U8",
+   "kind": "platform",
+   "level": -3,
+   "line": "U8",
+   "x": -44.08,
+   "z": 81.1
+  },
+  {
+   "id": "300168001",
+   "name": "Bahnsteig U8 Gleis 1",
+   "kind": "platform",
+   "level": -4,
+   "line": "U8",
+   "x": 323.71,
+   "z": 686.91
+  },
+  {
+   "id": "300168002",
+   "name": "Bahnsteig U8 Gleis 2",
+   "kind": "platform",
+   "level": -4,
+   "line": "U8",
+   "x": 330.49,
+   "z": 687.8
+  },
+  {
+   "id": "300116020",
+   "name": "Bahnsteig U8 Richtung Hermannstraße",
+   "kind": "platform",
+   "level": -2,
+   "line": "U8",
+   "x": -565.98,
+   "z": -411.15
+  },
+  {
+   "id": "300116001",
+   "name": "Bahnsteig U8 Richtung Wittenau",
+   "kind": "platform",
+   "level": -2,
+   "line": "U8",
+   "x": -562.59,
+   "z": -415.38
+  },
+  {
+   "id": "300003031",
+   "name": "Bahnsteig (Treppe Bahnsteig - Mitte zur Empfangshalle)",
+   "kind": "stairs",
+   "level": 1,
+   "line": "",
+   "x": -172.91,
+   "z": 12.08
+  },
+  {
+   "id": "300003029",
+   "name": "Bahnsteig (Treppe zur Empfangshalle)",
+   "kind": "stairs",
+   "level": 1,
+   "line": "",
+   "x": -134.17,
+   "z": 53.72
+  },
+  {
+   "id": "300212026",
+   "name": "Bahnsteig, Treppe zum Durchgang Ost",
+   "kind": "stairs",
+   "level": 1,
+   "line": "",
+   "x": -699.89,
+   "z": -119.05
+  },
+  {
+   "id": "300212027",
+   "name": "Durchgang Ost Treppe zum Bahnsteig",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -681.6,
+   "z": -126.51
+  },
+  {
+   "id": "300003043",
+   "name": "Empfangshalle (Treppe Bahnsteig Mitte)",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -164.38,
+   "z": 23.66
+  },
+  {
+   "id": "300003041",
+   "name": "Empfangshalle (Treppe zum Bahnsteig)",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -122.45,
+   "z": 65.3
+  },
+  {
+   "id": "300003052",
+   "name": "Empfangshalle (Treppe zum Untergeschoss Empfangshalle)",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -105.59,
+   "z": 69.08
+  },
+  {
+   "id": "300003159",
+   "name": "Ladenstr. (Treppe Dirksenstraße/Alexanderplatz)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "",
+   "x": -10.76,
+   "z": 26.45
+  },
+  {
+   "id": "300003124",
+   "name": "Ladenstr. (Treppe Grunerstraße/Weltzeituhr)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "",
+   "x": 16.54,
+   "z": 73.31
+  },
+  {
+   "id": "300003122",
+   "name": "Ladenstr. (Treppe zum Verteiler)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "",
+   "x": -13.4,
+   "z": 57.5
+  },
+  {
+   "id": "300168070",
+   "name": "Treppenabsatz  Alexanderstraße (Treppe zum Zwischengeschoss  Alexanderstraße)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "",
+   "x": 322.29,
+   "z": 593.4
+  },
+  {
+   "id": "300168074",
+   "name": "Treppenabsatz Holzmarktstraße (Treppe zum Zugang Holzmarktstraße)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "",
+   "x": 338.07,
+   "z": 729.77
+  },
+  {
+   "id": "300003056",
+   "name": "Untergeschoss Empfangshalle (Treppe zur Empfangshalle)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "",
+   "x": -91.84,
+   "z": 83.11
+  },
+  {
+   "id": "300003135",
+   "name": "Verteiler (Treppe Gruner-/Dircksen-/Alexanderstraße)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "",
+   "x": -43.54,
+   "z": 110.05
+  },
+  {
+   "id": "300003152",
+   "name": "Verteiler (Treppe Rathaus-/Gonthardstraße/Berliner Rathaus)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "",
+   "x": -77.88,
+   "z": 134.98
+  },
+  {
+   "id": "300003134",
+   "name": "Verteiler (Treppe zur Ladenstraße)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "",
+   "x": -18.82,
+   "z": 62.29
+  },
+  {
+   "id": "300003012",
+   "name": "Zugang (Treppe) Alexander-/Grunerstraße  II",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": 91.52,
+   "z": 103.7
+  },
+  {
+   "id": "300305146",
+   "name": "Zugang (Treppe) Alexander-/Memhard-/Karl-Liebknecht-Straße/Galeria Kaufhof",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -13.26,
+   "z": -52.7
+  },
+  {
+   "id": "300003146",
+   "name": "Zugang (Treppe) Alexander-/Memhard-/Karl-Liebknecht-Straße/Galeria Kaufhof  I",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -13.26,
+   "z": -52.7
+  },
+  {
+   "id": "300305008",
+   "name": "Zugang (Treppe) Alexanderplatz/Alexanderstraße",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": 101.68,
+   "z": -34.34
+  },
+  {
+   "id": "300003008",
+   "name": "Zugang (Treppe) Alexanderplatz/Alexanderstraße  I/1",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": 101.68,
+   "z": -34.34
+  },
+  {
+   "id": "300168030",
+   "name": "Zugang (Treppe) Alexanderstraße/Schillingstraße/Holzmarktstraße  I/2",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": 348.37,
+   "z": 608.98
+  },
+  {
+   "id": "300116002",
+   "name": "Zugang (Treppe) Alte Schönhauser Straße/Münzstraße  II/2",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -478.73,
+   "z": -365.18
+  },
+  {
+   "id": "300003147",
+   "name": "Zugang (Treppe) Dirksenstraße/ Alexanderplatz  III/1",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -11.77,
+   "z": 12.98
+  },
+  {
+   "id": "300003014",
+   "name": "Zugang (Treppe) Gruner-/Dircksen-/Alexanderstraße  III/3",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -39.82,
+   "z": 115.17
+  },
+  {
+   "id": "300308014",
+   "name": "Zugang (Treppe) Grunerstraße/Dircksenstraße",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -39.82,
+   "z": 115.17
+  },
+  {
+   "id": "300082003",
+   "name": "Zugang (Treppe) Grunerstraße/Gerichte/Podewil  I",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -94.34,
+   "z": 414.06
+  },
+  {
+   "id": "300003013",
+   "name": "Zugang (Treppe) Grunerstraße/Weltzeituhr  III/2",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": 19.45,
+   "z": 87.67
+  },
+  {
+   "id": "300168032",
+   "name": "Zugang (Treppe) Holzmarktstraße",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": 345.73,
+   "z": 734.0
+  },
+  {
+   "id": "300077004",
+   "name": "Zugang (Treppe) Karl-Marx-Allee/Otto-Braun-Straße  II/1",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": 429.78,
+   "z": 53.05
+  },
+  {
+   "id": "300077002",
+   "name": "Zugang (Treppe) Karl-Marx-Allee/Rathaus Mitte  I/1",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": 589.98,
+   "z": 122.85
+  },
+  {
+   "id": "300116003",
+   "name": "Zugang (Treppe) Neue Schönhauser Straße/Münzstraße  II/1",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -494.11,
+   "z": -355.27
+  },
+  {
+   "id": "300082002",
+   "name": "Zugang (Treppe) Nikolaiviertel/Stralauerstraße/Senatsverwaltung  II/1",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -78.36,
+   "z": 616.89
+  },
+  {
+   "id": "300003142",
+   "name": "Zugang (Treppe) Rathaus-/Gontardstraße/Berliner Rathaus  III/1",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -89.53,
+   "z": 145.11
+  },
+  {
+   "id": "300081003",
+   "name": "Zugang (Treppe) Rosa-Luxemburg-Platz/Weydinger Straße  II",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -171.36,
+   "z": -581.25
+  },
+  {
+   "id": "300116004",
+   "name": "Zugang (Treppe) Rosenthaler Straße/Gormannstraße/Gipsstraße  I/1",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -648.75,
+   "z": -452.34
+  },
+  {
+   "id": "300168031",
+   "name": "Zugang (Treppe) Schicklerstraße/Dircksenstraße/Stralauer Straße  I/1",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": 259.43,
+   "z": 620.67
+  },
+  {
+   "id": "300077003",
+   "name": "Zugang (Treppe) Schillingstraße  I/2",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": 586.52,
+   "z": 205.78
+  },
+  {
+   "id": "300081002",
+   "name": "Zugang (Treppe) Schönhauser Allee/Torstraße  I",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": -218.57,
+   "z": -743.0
+  },
+  {
+   "id": "300308012",
+   "name": "Zugang (Treppe)Alexanderstraße/Grunerstraße",
+   "kind": "stairs",
+   "level": 0,
+   "line": "",
+   "x": 91.52,
+   "z": 103.7
+  },
+  {
+   "id": "300168012",
+   "name": "Zwischengeschoss Alexanderstraße (Treppe Alexanderstraße/Schillingstraße/Holzmarktstraße)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "",
+   "x": 348.37,
+   "z": 596.74
+  },
+  {
+   "id": "300168014",
+   "name": "Zwischengeschoss Alexanderstraße (Treppe Schicklerstraße/Dircksenstraße/Stralauerstraße)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "",
+   "x": 272.23,
+   "z": 615.55
+  },
+  {
+   "id": "300168013",
+   "name": "Zwischengeschoss Alexanderstraße (Treppe zum Treppenabsatz Alexanderstraße)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "",
+   "x": 322.43,
+   "z": 593.18
+  },
+  {
+   "id": "300082009",
+   "name": "Zwischengeschoss Gerichte (Treppe Grunerstraße/Gerichte/Podewil)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "",
+   "x": -88.25,
+   "z": 427.09
+  },
+  {
+   "id": "300116011",
+   "name": "Zwischengeschoss Gipsstr. (Treppe Rosenthaler Straße/Gormannstraße/Gipsstraße)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "",
+   "x": -646.24,
+   "z": -462.14
+  },
+  {
+   "id": "300116013",
+   "name": "Zwischengeschoss Münzstraße (Treppe Alte Schönhauser Straße/Münzstraße)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "",
+   "x": -488.62,
+   "z": -369.41
+  },
+  {
+   "id": "300116014",
+   "name": "Zwischengeschoss Münzstraße (Treppe Neue Schönhauser Straße/Münzstraße)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "",
+   "x": -502.44,
+   "z": -361.39
+  },
+  {
+   "id": "300077012",
+   "name": "Zwischengeschoss Otto-Braun-Straße (Treppe Karl-Marx-Allee/Otto-Braun-Straße)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "",
+   "x": 438.18,
+   "z": 57.17
+  },
+  {
+   "id": "300077015",
+   "name": "Zwischengeschoss Rathaus (Treppe zum Zwischengeschoss Schillingstraße)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "",
+   "x": 562.68,
+   "z": 185.52
+  },
+  {
+   "id": "300077013",
+   "name": "Zwischengeschoss Rathaus(Treppe Karl-Marx-Allee/Rathaus Mitte)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "",
+   "x": 586.52,
+   "z": 132.31
+  },
+  {
+   "id": "300077010",
+   "name": "Zwischengeschoss Schillingstraße (Treppe Schillingstraße)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "",
+   "x": 579.07,
+   "z": 202.66
+  },
+  {
+   "id": "300077005",
+   "name": "Zwischengeschoss Schillingstraße (Treppe zum Zwischengeschoss Rathaus)  III",
+   "kind": "stairs",
+   "level": -1,
+   "line": "",
+   "x": 560.92,
+   "z": 189.42
+  },
+  {
+   "id": "300082008",
+   "name": "Zwischengeschoss Senatsverwaltung (Treppe Nikolaiviertel/Stralauerstraße/Senatsverwaltung)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "",
+   "x": -77.07,
+   "z": 603.86
+  },
+  {
+   "id": "300003082",
+   "name": "Zwischengeschoss Unterführung (Treppe Alexanderplatz/Alexanderstraße)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "",
+   "x": 83.59,
+   "z": -21.98
+  },
+  {
+   "id": "300003034",
+   "name": "Bahnsteig S5/7/75/3 (Treppe Bahnsteig -Anfang zur Empfangshalle)",
+   "kind": "stairs",
+   "level": 1,
+   "line": "S5",
+   "x": -137.69,
+   "z": 23.33
+  },
+  {
+   "id": "300003039",
+   "name": "Bahnsteig S5/7/75/3 (Treppe Bahnsteig -Ende zur Empfangshalle)",
+   "kind": "stairs",
+   "level": 1,
+   "line": "S5",
+   "x": -173.66,
+   "z": -14.3
+  },
+  {
+   "id": "300003037",
+   "name": "Bahnsteig S5/7/75/3 (Treppe Bahnsteig -Mitte zur Empfangshalle)",
+   "kind": "stairs",
+   "level": 1,
+   "line": "S5",
+   "x": -163.5,
+   "z": -0.05
+  },
+  {
+   "id": "300003046",
+   "name": "Empfangshalle (Treppe zum Bahnsteig -Anfang S5/7/75/3)",
+   "kind": "stairs",
+   "level": 0,
+   "line": "S5",
+   "x": -129.09,
+   "z": 33.57
+  },
+  {
+   "id": "300003049",
+   "name": "Empfangshalle (Treppe zum Bahnsteig -Mitte S5/7/75/3)",
+   "kind": "stairs",
+   "level": 0,
+   "line": "S5",
+   "x": -152.05,
+   "z": 10.97
+  },
+  {
+   "id": "300003063",
+   "name": "Bahnsteig U2 (Treppe 2 zum Zwischengeschoss U5/U2)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U2",
+   "x": 55.62,
+   "z": 27.0
+  },
+  {
+   "id": "300003059",
+   "name": "Bahnsteig U2 (Treppe Alexander-/Grunerstraße)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U2",
+   "x": 85.42,
+   "z": 92.24
+  },
+  {
+   "id": "300003158",
+   "name": "Bahnsteig U2 (Treppe Alexander-/Memhard-/Karl-Liebknecht-Straße/Galeria Kaufhof)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U2",
+   "x": 0.15,
+   "z": -41.57
+  },
+  {
+   "id": "300081014",
+   "name": "Bahnsteig U2 (Treppe Rosa-Luxemburg-Platz/Weydinger Straße)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U2",
+   "x": -173.59,
+   "z": -591.83
+  },
+  {
+   "id": "300081013",
+   "name": "Bahnsteig U2 (Treppe Schönhauser Allee/Torstraße)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U2",
+   "x": -212.81,
+   "z": -732.65
+  },
+  {
+   "id": "300082005",
+   "name": "Bahnsteig U2 (Treppe zum Zwischengeschoss Gerichte)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "U2",
+   "x": -72.74,
+   "z": 453.25
+  },
+  {
+   "id": "300082004",
+   "name": "Bahnsteig U2 (Treppe zum Zwischengeschoss Senatsverwaltung)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "U2",
+   "x": -66.44,
+   "z": 561.0
+  },
+  {
+   "id": "300003060",
+   "name": "Bahnsteig U2 (Treppe1 zum Zwischengeschoss U5/U2)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U2",
+   "x": 31.98,
+   "z": -5.84
+  },
+  {
+   "id": "300082007",
+   "name": "Zwischengeschoss Gerichte (Treppe Bahnsteig U2)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U2",
+   "x": -76.19,
+   "z": 446.23
+  },
+  {
+   "id": "300082006",
+   "name": "Zwischengeschoss Senatsverwaltung (Treppe Bahnsteig U2)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U2",
+   "x": -66.64,
+   "z": 570.35
+  },
+  {
+   "id": "300077008",
+   "name": "Bahnsteig U5 (Treppe zum Zwischengeschoss Otto-Braun-Straße)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": 452.81,
+   "z": 70.75
+  },
+  {
+   "id": "300077009",
+   "name": "Bahnsteig U5 (Treppe zum Zwischengeschoss Rathaus )",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": 559.77,
+   "z": 123.74
+  },
+  {
+   "id": "300003118",
+   "name": "Bahnsteig U5 Hönow (Treppe 1 zum Zwischengeschoss U5/U2)",
+   "kind": "stairs",
+   "level": -5,
+   "line": "U5",
+   "x": 34.96,
+   "z": 30.45
+  },
+  {
+   "id": "300003117",
+   "name": "Bahnsteig U5 Hönow (Treppe 2 zum Zwischengeschoss U5/U2)",
+   "kind": "stairs",
+   "level": -5,
+   "line": "U5",
+   "x": 47.7,
+   "z": 21.77
+  },
+  {
+   "id": "300003113",
+   "name": "Bahnsteig U5 Hönow (Treppe zum Zwischengeschoss U5/U8)",
+   "kind": "stairs",
+   "level": -5,
+   "line": "U5",
+   "x": -28.71,
+   "z": 83.55
+  },
+  {
+   "id": "300003116",
+   "name": "Bahnsteig U5 Hönow (Treppe zum Zwischengeschoss U5/Verteiler)",
+   "kind": "stairs",
+   "level": -5,
+   "line": "U5",
+   "x": 15.86,
+   "z": 48.71
+  },
+  {
+   "id": "300003120",
+   "name": "Bahnsteig U5 Hönow (Treppe zum Zwischengeschoss Unterführung)",
+   "kind": "stairs",
+   "level": -5,
+   "line": "U5",
+   "x": 66.39,
+   "z": 0.95
+  },
+  {
+   "id": "300003109",
+   "name": "Bahnsteig U5 S+U Alexanderplatz Bhf. (Treppe 1 zum Zwischengeschoss U5/U2)",
+   "kind": "stairs",
+   "level": -5,
+   "line": "U5",
+   "x": 30.29,
+   "z": 6.19
+  },
+  {
+   "id": "300003108",
+   "name": "Bahnsteig U5 S+U Alexanderplatz Bhf. (Treppe 2 zum Zwischengeschoss U5/U2)",
+   "kind": "stairs",
+   "level": -5,
+   "line": "U5",
+   "x": 23.11,
+   "z": 13.53
+  },
+  {
+   "id": "300003104",
+   "name": "Bahnsteig U5 S+U Alexanderplatz Bhf. (Treppe zum Zwischengeschoss U5/U8)",
+   "kind": "stairs",
+   "level": -5,
+   "line": "U5",
+   "x": -43.95,
+   "z": 67.52
+  },
+  {
+   "id": "300003107",
+   "name": "Bahnsteig U5 S+U Alexanderplatz Bhf. (Treppe zum Zwischengeschoss U5/Verteiler)",
+   "kind": "stairs",
+   "level": -5,
+   "line": "U5",
+   "x": 0.21,
+   "z": 32.79
+  },
+  {
+   "id": "300003111",
+   "name": "Bahnsteig U5 S+U Alexanderplatz Bhf. (Treppe zum Zwischengeschoss Unterführung)",
+   "kind": "stairs",
+   "level": -5,
+   "line": "U5",
+   "x": 51.29,
+   "z": -13.18
+  },
+  {
+   "id": "300003125",
+   "name": "Ladenstr. (Treppe zum Zwischengeschoss U5/U2)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "U5",
+   "x": 24.46,
+   "z": 27.89
+  },
+  {
+   "id": "300003123",
+   "name": "Ladenstr. (Treppe zum Zwischengeschoss U5/Verteiler)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "U5",
+   "x": -0.87,
+   "z": 48.49
+  },
+  {
+   "id": "300003130",
+   "name": "Verteiler (Treppe 1 zum Zwischengeschoss U5/Verteiler)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U5",
+   "x": -16.52,
+   "z": 66.74
+  },
+  {
+   "id": "300003131",
+   "name": "Verteiler (Treppe2 zum Zwischeneschoss U5/Verteiler)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U5",
+   "x": -22.75,
+   "z": 60.29
+  },
+  {
+   "id": "300077011",
+   "name": "Zwischengeschoss Otto-Braun-Straße (Treppe zum Bahnsteig U5)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U5",
+   "x": 443.13,
+   "z": 65.85
+  },
+  {
+   "id": "300077014",
+   "name": "Zwischengeschoss Rathaus (Treppe zum Bahnsteig U5)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "U5",
+   "x": 568.03,
+   "z": 128.41
+  },
+  {
+   "id": "300003064",
+   "name": "Zwischengeschoss U5/U2 (Treppe 1 zum Bahnsteig U2)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": 35.03,
+   "z": -0.38
+  },
+  {
+   "id": "300003070",
+   "name": "Zwischengeschoss U5/U2 (Treppe 1 zum Bahnsteig U5 Hönow)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": 41.53,
+   "z": 24.78
+  },
+  {
+   "id": "300003069",
+   "name": "Zwischengeschoss U5/U2 (Treppe 1 zum Bahnsteig U5 S+U Alexanderplatz Bhf.)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": 35.3,
+   "z": 2.07
+  },
+  {
+   "id": "300003066",
+   "name": "Zwischengeschoss U5/U2 (Treppe 2 zum Bahnsteig U2)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": 54.33,
+   "z": 20.99
+  },
+  {
+   "id": "300003072",
+   "name": "Zwischengeschoss U5/U2 (Treppe 2 zum Bahnsteig U5 Hönow)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": 51.08,
+   "z": 19.88
+  },
+  {
+   "id": "300003071",
+   "name": "Zwischengeschoss U5/U2 (Treppe 2 zum Bahnsteig U5 S+U Alexanderplatz Bhf.)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": 28.66,
+   "z": 11.75
+  },
+  {
+   "id": "300003073",
+   "name": "Zwischengeschoss U5/U2 (Treppe zum Zwischengeschoss Unterführung)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": 59.75,
+   "z": -7.17
+  },
+  {
+   "id": "300003068",
+   "name": "Zwischengeschoss U5/U2 (Treppe zur Ladenstraße)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": 35.23,
+   "z": 19.32
+  },
+  {
+   "id": "300003100",
+   "name": "Zwischengeschoss U5/U8 (Treppe 1 zum Bahnsteig U8)",
+   "kind": "stairs",
+   "level": -4,
+   "line": "U5",
+   "x": -57.09,
+   "z": 81.55
+  },
+  {
+   "id": "300003101",
+   "name": "Zwischengeschoss U5/U8 (Treppe 2 zum Bahnsteig U8)",
+   "kind": "stairs",
+   "level": -4,
+   "line": "U5",
+   "x": -46.73,
+   "z": 90.23
+  },
+  {
+   "id": "300003103",
+   "name": "Zwischengeschoss U5/U8 (Treppe zum Bahnsteig U5 Hönow)",
+   "kind": "stairs",
+   "level": -4,
+   "line": "U5",
+   "x": -35.96,
+   "z": 84.44
+  },
+  {
+   "id": "300003102",
+   "name": "Zwischengeschoss U5/U8 (Treppe zum Bahnsteig U5 S+U Alexanderplatz Bhf.)",
+   "kind": "stairs",
+   "level": -4,
+   "line": "U5",
+   "x": -49.5,
+   "z": 71.98
+  },
+  {
+   "id": "300003139",
+   "name": "Zwischengeschoss U5/Verteiler (Treppe 1 zum Verteiler)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": -8.93,
+   "z": 60.95
+  },
+  {
+   "id": "300003140",
+   "name": "Zwischengeschoss U5/Verteiler (Treppe 2 zum Verteiler)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": -15.91,
+   "z": 54.83
+  },
+  {
+   "id": "300003137",
+   "name": "Zwischengeschoss U5/Verteiler (Treppe zum Bahnsteig U5 Hönow)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": 2.99,
+   "z": 60.29
+  },
+  {
+   "id": "300003136",
+   "name": "Zwischengeschoss U5/Verteiler (Treppe zum Bahnsteig U5 S+U Alexanderplatz Bhf.)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": -12.05,
+   "z": 45.26
+  },
+  {
+   "id": "300003138",
+   "name": "Zwischengeschoss U5/Verteiler (Treppe zur Ladenstraße)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U5",
+   "x": -4.8,
+   "z": 52.94
+  },
+  {
+   "id": "300003079",
+   "name": "Zwischengeschoss Unterführung (Treppe zum Bahnsteig U5 Hönow)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U5",
+   "x": 73.03,
+   "z": -3.95
+  },
+  {
+   "id": "300003080",
+   "name": "Zwischengeschoss Unterführung (Treppe zum Bahnsteig U5 Hönow)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U5",
+   "x": 76.08,
+   "z": -0.38
+  },
+  {
+   "id": "300003077",
+   "name": "Zwischengeschoss Unterführung (Treppe zum Bahnsteig U5 S+U Alexanderplatz Bhf.)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U5",
+   "x": 57.31,
+   "z": -19.2
+  },
+  {
+   "id": "300003075",
+   "name": "Zwischengeschoss Unterführung (Treppe zum Zwischengeschoss U5/U2)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U5",
+   "x": 64.76,
+   "z": -12.96
+  },
+  {
+   "id": "300003095",
+   "name": "Bahnsteig U8 (Treppe 1 zum Verteiler)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U8",
+   "x": -59.53,
+   "z": 71.98
+  },
+  {
+   "id": "300003094",
+   "name": "Bahnsteig U8 (Treppe 1 zum Zwischengeschoss U5/U8)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U8",
+   "x": -62.51,
+   "z": 74.76
+  },
+  {
+   "id": "300003099",
+   "name": "Bahnsteig U8 (Treppe 2 zum Verteiler)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U8",
+   "x": -39.27,
+   "z": 92.79
+  },
+  {
+   "id": "300003098",
+   "name": "Bahnsteig U8 (Treppe 2 zum Zwischengeschoss U5/U8)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U8",
+   "x": -43.2,
+   "z": 95.02
+  },
+  {
+   "id": "300168080",
+   "name": "Bahnsteig U8 (Treppe zum Treppenabsatz Alexanderstraße)",
+   "kind": "stairs",
+   "level": -4,
+   "line": "U8",
+   "x": 327.1,
+   "z": 623.68
+  },
+  {
+   "id": "300168084",
+   "name": "Bahnsteig U8 (Treppe zum Treppenabsatz Brückenstraße)",
+   "kind": "stairs",
+   "level": -4,
+   "line": "U8",
+   "x": 321.75,
+   "z": 746.57
+  },
+  {
+   "id": "300168082",
+   "name": "Bahnsteig U8 (Treppe zum Treppenabsatz Holzmarktstraße)",
+   "kind": "stairs",
+   "level": -4,
+   "line": "U8",
+   "x": 327.44,
+   "z": 702.94
+  },
+  {
+   "id": "300116008",
+   "name": "Bahnsteig U8 (Treppe zum Zwischengeschoss Gipsstraße)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "U8",
+   "x": -626.8,
+   "z": -459.8
+  },
+  {
+   "id": "300116009",
+   "name": "Bahnsteig U8 (Treppe zum Zwischengeschoss Münzstraße)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "U8",
+   "x": -514.9,
+   "z": -377.76
+  },
+  {
+   "id": "300003154",
+   "name": "Bahnsteig U8 (Treppe zum Zwischengeschoss U8)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U8",
+   "x": -92.38,
+   "z": 34.13
+  },
+  {
+   "id": "300168071",
+   "name": "Treppenabsatz Alexanderstraße (Treppe zum Bahnsteig U8)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U8",
+   "x": 325.88,
+   "z": 612.99
+  },
+  {
+   "id": "300168072",
+   "name": "Treppenabsatz Holzmarktstraße (Treppe zum Bahnsteig U8)",
+   "kind": "stairs",
+   "level": -3,
+   "line": "U8",
+   "x": 326.96,
+   "z": 711.51
+  },
+  {
+   "id": "300003126",
+   "name": "Verteiler (Treppe 1 zum Bahnsteig U8)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U8",
+   "x": -55.6,
+   "z": 75.09
+  },
+  {
+   "id": "300003127",
+   "name": "Verteiler (Treppe 2 zum Bahnsteig U8)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U8",
+   "x": -41.24,
+   "z": 90.57
+  },
+  {
+   "id": "300003145",
+   "name": "Zugang (Treppe) Alexanderplatz U8/Zugang Dircksenstr.  I/1",
+   "kind": "stairs",
+   "level": 0,
+   "line": "U8",
+   "x": -114.46,
+   "z": 24.0
+  },
+  {
+   "id": "300003144",
+   "name": "Zugang (Treppe) Alexanderplatz U8/Zugang im Berolinahaus Alexanderplatz Nr.1  I/2",
+   "kind": "stairs",
+   "level": 0,
+   "line": "U8",
+   "x": -90.75,
+   "z": 5.07
+  },
+  {
+   "id": "300116010",
+   "name": "Zwischengeschoss Gipsstraße (Treppe zum Bahnsteig U8)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U8",
+   "x": -637.3,
+   "z": -468.04
+  },
+  {
+   "id": "300116012",
+   "name": "Zwischengeschoss Münzstraße (Treppe zum Bahnsteig U8)",
+   "kind": "stairs",
+   "level": -1,
+   "line": "U8",
+   "x": -503.66,
+   "z": -369.85
+  },
+  {
+   "id": "300003156",
+   "name": "Zwischengeschoss U8 (Treppe Alexanderplatz/ Karl-Liebknecht-Straße/Galeria Kaufhof)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "U8",
+   "x": -85.67,
+   "z": 11.64
+  },
+  {
+   "id": "300003157",
+   "name": "Zwischengeschoss U8 (Treppe Dirksen-/Gontardstraße/Fernsehturm)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "U8",
+   "x": -109.24,
+   "z": 28.67
+  },
+  {
+   "id": "300003155",
+   "name": "Zwischengeschoss U8 (Treppe zum Bahnsteig U8)",
+   "kind": "stairs",
+   "level": -2,
+   "line": "U8",
+   "x": -99.29,
+   "z": 27.34
+  },
+  {
+   "id": "900100045",
+   "name": "Berliner Rathaus (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": -303.71,
+   "z": 502.12
+  },
+  {
+   "id": "900100559",
+   "name": "Jüdenstr. (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": -200.82,
+   "z": 382.78
+  },
+  {
+   "id": "900100030",
+   "name": "Memhardstr. (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": -79.03,
+   "z": -273.78
+  },
+  {
+   "id": "900100040",
+   "name": "Mollstr./Otto-Braun-Str. (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": 446.04,
+   "z": -381.54
+  },
+  {
+   "id": "900110022",
+   "name": "Mollstr./Prenzlauer Allee (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": 176.26,
+   "z": -569.01
+  },
+  {
+   "id": "900100002",
+   "name": "S Hackescher Markt (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": -745.2,
+   "z": -94.78
+  },
+  {
+   "id": "900100003",
+   "name": "S+U Alexanderplatz Bhf (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": -141.76,
+   "z": 27.11
+  },
+  {
+   "id": "900100024",
+   "name": "S+U Alexanderplatz Bhf/Dircksenstr. (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": -144.06,
+   "z": -7.95
+  },
+  {
+   "id": "900100026",
+   "name": "S+U Alexanderplatz Bhf/Gontardstr. (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": -142.77,
+   "z": 77.1
+  },
+  {
+   "id": "900100006",
+   "name": "S+U Alexanderplatz Bhf/Grunerstr. (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": 72.42,
+   "z": 149.34
+  },
+  {
+   "id": "900100031",
+   "name": "S+U Alexanderplatz Bhf/Memhardstr. (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": -162.28,
+   "z": -149.44
+  },
+  {
+   "id": "900100004",
+   "name": "S+U Jannowitzbrücke (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": 316.13,
+   "z": 696.37
+  },
+  {
+   "id": "900100515",
+   "name": "Spandauer Str./Marienkirche (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": -578.1,
+   "z": 192.65
+  },
+  {
+   "id": "900100005",
+   "name": "U Alexanderplatz (Berlin) [Tram]",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": 76.69,
+   "z": -70.63
+  },
+  {
+   "id": "900100015",
+   "name": "U Klosterstr. (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": -61.29,
+   "z": 503.9
+  },
+  {
+   "id": "900100016",
+   "name": "U Rosa-Luxemburg-Platz (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": -200.14,
+   "z": -716.39
+  },
+  {
+   "id": "900100017",
+   "name": "U Schillingstr. (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": 578.12,
+   "z": 160.25
+  },
+  {
+   "id": "900100051",
+   "name": "U Weinmeisterstr. (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": -545.59,
+   "z": -403.03
+  },
+  {
+   "id": "900100080",
+   "name": "U Weinmeisterstr./Gipsstr. (Berlin)",
+   "kind": "structure",
+   "level": 0,
+   "line": "",
+   "x": -666.09,
+   "z": -415.38
+  }
+ ]
+}

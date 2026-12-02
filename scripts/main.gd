@@ -6,6 +6,9 @@ extends Node3D
 @export var headless_smoke: bool = false
 @export var spawn_props: bool = true
 @export var spawn_npcs: bool = true
+## U-Bahn-Netz aus echten Berliner Zugangsdaten (Roadmap 3.1).
+## Abschaltbar: ohne Daten bleibt die Stadt exakt wie vorher.
+@export var build_transit: bool = true
 
 var player: PlayerController = null
 var chunk_root: Node3D = null
@@ -17,6 +20,7 @@ var prop_batcher: PropBatcher = null
 var police: PoliceDirector = null
 var missions: MissionSystem = null
 var hud: GameHUD = null
+var transit: TransitNetwork = null
 var _pawns_spawned: bool = false
 var _spawned_prop_chunks: Dictionary = {}
 var prop_count: int = 0
@@ -119,6 +123,18 @@ func _clear_police() -> void:
 func _build_systems() -> void:
 	if prop_culler != null and player != null:
 		prop_culler.setup(player)
+	# Untergrund ZUERST: Bahnsteige und Schaechte liegen unter der Welt, und
+	# die Zugangsschaechte sollen VOR den Props stehen (sonst spawnt ein Prop
+	# im Schacht). Sie sind statische Meshes ohne `_process`.
+	if build_transit:
+		transit = TransitNetwork.new()
+		transit.name = "Transit"
+		# `enabled = false`: sonst baut `_ready()` beim `add_child()` schon
+		# einmal und der Aufruf darunter ein zweites Mal (doppelte Meshes,
+		# doppelte Bodies fuer einen Frame).
+		transit.enabled = false
+		add_child(transit)
+		transit.build()
 	traffic = TrafficManager.new()
 	traffic.name = "Traffic"
 	add_child(traffic)
@@ -207,6 +223,12 @@ func _on_chunk_loaded(coord: Vector2i) -> void:
 		var kind: Dictionary = PROP_KINDS[rng.randi() % PROP_KINDS.size()]
 		var pos: Vector3 = origin + Vector3(rng.randf_range(-70.0, 70.0), 0.0, rng.randf_range(-70.0, 70.0))
 		if WorldBuilder.is_river_only(pos.x, pos.z):
+			continue
+		# Nicht in einen U-Bahn-Zugang stellen: der Graben ist offen, ein Prop
+		# darin wuerde fallen oder den Eingang verdecken. Geprueft wird das
+		# ganze Aussparungs-Rechteck (Treppenlauf + Podest), nicht nur der
+		# Zugangspunkt — der Lauf ist 29 m lang.
+		if transit != null and _inside_transit_carve(pos, _prop_radius(kind)):
 			continue
 		if _overlaps_footprint(footprints, pos, _prop_radius(kind)):
 			continue
@@ -303,6 +325,18 @@ func _make_interactive(prop: PhysicsProp3D) -> void:
 			player.call("pickup_canister")
 		prop.queue_free()
 	prop.set_meta(&"on_interact", picker)
+
+
+## Liegt `pos` in einem Zugangsgraben (plus Radius)? Die Rechtecke sind die-
+## selben, die der Strassenkollision fehlen — dort gibt es keinen Boden.
+func _inside_transit_carve(pos: Vector3, radius: float) -> bool:
+	if transit == null:
+		return false
+	for rect: Rect2 in transit.carve_rects:
+		var grown := rect.grow(radius)
+		if grown.has_point(Vector2(pos.x, pos.z)):
+			return true
+	return false
 
 
 func _spawn_prop(kind: Dictionary, pos: Vector3, parent: Node3D) -> PhysicsProp3D:

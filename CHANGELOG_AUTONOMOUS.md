@@ -6,6 +6,76 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — Untergrund aus echten Daten, und was dabei wirklich kaputt war (Roadmap 3.1)
+
+`tools/build_transit_stops.py`, `data/transit_stops.json`,
+`scripts/world/transit_network.gd` (neu), `scripts/world/chunk_collision.gd`
+(Aussparungen), `scripts/main.gd` (Aufbau, Prop-Aussparung),
+`tests/test_transit_network.gd` (9 Tests).
+
+### Daten statt Grundriss-Erfindung
+
+Der Datensatz `derhuerst/vbb-entrances` (21 247 Zugangspunkte, daten.berlin.de,
+CC BY 3.0, Stand 2020) wird auf das 1500-m-Weltfenster gefiltert: 329 Punkte,
+davon U2/U5/U8/S5. Der Konverter (`--json`/`--check`) ist reproduzierbar.
+
+Zwei Fallen im Datensatz, beide verifiziert und im Konverter behoben:
+`latitude`/`longitude` sind **vertauscht** (unkorrigiert 0 Treffer, korrigiert
+329), und Zugaenge heissen „Zugang (Treppe) …", nicht „U-Bhf" (Suche danach
+liefert 5 statt 329 Treffer). 38 Eintraege haben keine Koordinaten.
+
+### Der eigentliche Befund: Jolt lief ins Limit
+
+Die Treppe war ueber vier Anlaeufe lang nicht begehbar. Jeder Anlauf hatte eine
+andere Ursache — gemessen, nicht geraten:
+
+1. **Roehre ohne Kollision.** Sichtbar, aber man lief hindurch.
+2. **30 Stufen-Bodies pro Schacht** (5 643 Bodies). Damit brach Jolt ab:
+   „Failed to create underlying Jolt Physics body, maximum number of bodies is
+   currently set to 10240". Danach hatte der Spieler in der Naehe **gar keine**
+   Kollision mehr — der Debug-Test zeigte einen Koerper, der 600 Frames lang
+   exakt stillstand, waehrend ein Minimaltest in einer leeren Welt einwandfrei
+   lief. Das war der Hinweis: nicht die Gravitation, nicht `move_and_slide()`,
+   sondern das Body-Limit.
+3. **Senkrechte Roehre.** Man faellt nur — kein Weg nach oben.
+4. **Rampe unter der Strasse.** Die Bodenplatte der Chunks deckte den Zugang zu.
+   `ChunkCollision.carve_rects` spart jetzt genau den Graben aus, in X **und**
+   in Z. Nur in Z zu schneiden (erste Fassung) riss ein 10 m breites Loch vor
+   die Treppe: gemessen ein Fall von 520 m.
+
+Heute: ein StaticBody mit vier Shapes je Zugang (Rampe 18,8 Grad, Podest, zwei
+Waende, Stirnwand), ein Rechteck in `carve_rects` je Zugang.
+
+### Performance: Draw Calls waren der Preis
+
+Die erste sichtbare Fassung baute 171 × 34 MeshInstance3D. Benchmark: **5 722
+Draw Calls, 758 ms Szenenaufbau** (vorher 128 / 138 ms). Treppen, Waende,
+Zugangsmarken, Tunnel und Decks liegen jetzt in MultiMeshes: **137 Draw Calls,
+507 ms**. Der naechste Effekt war groesser als der erste: die Graben-Aussparung
+zerlegte jede Bodenstreifenzelle in 5-8 Boxen (`_street_rects` fuegte das
+Loch-Intervall selbst als Band ein). Ein Chunk hatte damit 401 StaticBodies
+statt 60 — im Spiel **6 390** statt 614, bei einem Jolt-Limit von 10 240.
+Nach dem Fix: 72 Boxen pro Chunk, 1 052 StaticBodies, Node-Zahl 4 576.
+
+### Offen (ehrlich benannt)
+
+* **Body-Budget bleibt knapp bemessen.** 1 052 von 10 240 Jolt-Bodies sind
+  belegt (vorher 6 390). Ein Test wacht darueber: mehr als ein Body pro
+  Zugang laesst `test_jolt_bodybudget` rot werden.
+* **Nur die erste Ebene.** Die Schaechte enden auf Bahnsteigniveau; es gibt
+  noch keine Verbindung *zwischen* Bahnsteig und Tunnelroehre als Gang.
+* **S5 ist Stadtbahn, nicht U-Bahn.** Sie liegt im Datensatz und wird als
+  Tunnel dargestellt — das ist eine Vereinfachung, keine Datenaussage.
+
+### Verifikation
+
+`tools/run_tests.sh` → **176 Tests / 3 066 Asserts gruen** in beiden
+Rendering-Modi. Benchmark headless: **137 Draw Calls** (vorher 128, also +9 fuer
+den kompletten Untergrund), `nodes_total` 4 576, `process_frame_avg` 6,76 ms
+(unveraendert). Wasser/Deck/Props-Tests unveraendert gruen.
+
+---
+
 ## 2026-12-01 — Fluss und Bruecken sind echt (Roadmap 2.2)
 
 `scripts/world/world_builder.gd` (`bridge_decks()`, `WATER_Y`, `BRIDGE_Y`),

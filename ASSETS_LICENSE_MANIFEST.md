@@ -72,6 +72,44 @@ Download-Skripte sind vorbereitet (`tools/asset_fetch.py`, siehe Abschnitt 5).
 
 ---
 
+---
+
+## 2a. ÖPNV-Geometrie (VBB-Zugangsdaten) — **im Repo verwendet**
+
+`data/transit_stops.json` (59,3 KB) ist aus offenen Daten erzeugt und wird mit
+ausgeliefert. Es ist der einzige **fremde Datensatz**, der aktuell im Spiel
+steckt.
+
+| Feld | Wert |
+|---|---|
+| Datei | `data/transit_stops.json` |
+| Erzeugt von | `tools/build_transit_stops.py` (eigener Code, MIT wie das Projekt) |
+| Rohquelle | `derhuerst/vbb-entrances` (npm `vbb-entrances@0.2.1`, `package/data.json`) |
+| Ursprung der Daten | Datenportal Berlin / VBB, Stand 2020 |
+| Lizenz der **Daten** | **CC BY 3.0** (`data.md` im Quellrepo) |
+| Lizenz des **Codes** dort | ISC |
+| Umfang im Spiel | 329 von 21 247 Rohpunkten innerhalb des 1500×1500-m-Weltfensters |
+| Inhalt | nur Lage (`x`, `z`), Art (`access`/`stairs`/`escalator`/`lift`/`platform`/`structure`), Linie, Name, Ebene |
+
+**Attributionspflicht (CC BY 3.0):** Namensnennung + Lizenzhinweis sind Pflicht,
+Share-Alike ist es **nicht** (BY, nicht BY-SA). Der Hinweis steht deshalb im
+About-Screen (`docs/ATTRIBUTION.md`) und hier:
+
+> Zugangsdaten des Berliner ÖPNV: „VBB-Zugangsdaten", bereitgestellt über
+> daten.berlin.de / VBB, lizenziert unter CC BY 3.0
+> (https://creativecommons.org/licenses/by/3.0/de/). Verändert: auf das
+> Weltfenster gefiltert, Koordinaten auf den Spielanker Alexanderplatz
+> verschoben, `latitude`/`longitude` vertauscht korrigiert.
+
+Nicht aus den Daten (im Code als Annahme markiert): Bahnsteigachsen,
+Tunnelverläufe, Treppen-/Schachtgeometrie. Diese sind prozedural und damit
+eigener Inhalt.
+
+**Was bewusst NICHT übernommen wurde:** `derhuerst/vbb-station-photos`
+(CC BY-SA 4.0 — Share-Alike waere ein Lizenzrisiko fuer das Gesamtprojekt).
+
+---
+
 ## 3. Code-Lizenzen (Fremdcode, nachimplementiert oder eingebettet)
 
 | Projekt | Lizenz | Verwendung | Status |

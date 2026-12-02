@@ -25,6 +25,11 @@ const GROUND_THICKNESS: float = 0.4
 const GROUND_STRIP: float = 10.0
 ## Das Deck ragt ueber das Wasser hinaus bis aufs Ufer.
 const BRIDGE_DECK_OVERHANG: float = 6.0
+## Rechtecke (Weltkoordinaten), in denen KEIN Boden liegt: die Zugangsgraeben
+## des U-Bahn-Netzes. Ohne die Aussparung deckt die Bodenplatte den Graben zu,
+## und der Spieler kann nicht in den Untergrund (gemessen: Rampe unter der
+## Platte, y blieb 0). Wird von `TransitNetwork` gesetzt.
+static var carve_rects: Array[Rect2] = []
 
 
 ## Baut die Kollision unter ein instanziiertes Chunk-GLB.
@@ -109,25 +114,101 @@ static func _add_ground(parent: Node3D, chunk_size: float, origin: Vector2) -> i
 			# Fahrbahn auf 0, Buergersteig auf SIDEWALK_Y — dieselben Werte,
 			# die `ground_height()` liefert.
 			var top: float = WorldBuilder.SIDEWALK_Y if WorldBuilder.is_sidewalk(wx, wz) else 0.0
-			added += _add_ground_span(parent, Vector2(x0, x1), Vector2(z0, z1), top)
+			var spans: Array = _river_spans(origin.x + x0, origin.x + x1, origin.y,
+				Vector2(z0, z1), origin)
+			var blocks: Array = []
+			for span: Vector2 in spans:
+				blocks.append_array(_street_rects(origin.x + x0, origin.x + x1, span, origin))
+			for block: Array in blocks:
+				var local_x: Vector2 = (block[0] as Vector2) - Vector2(origin.x, origin.x)
+				added += _add_ground_span(parent, local_x, block[1] as Vector2, top)
 	return added
 
 
-## Feste Bodenstreifen einer X-Spanne, in Chunk-lokalen Z: alles ausser Fluss.
-static func _solid_spans(world_x0: float, world_x1: float, origin_z: float,
-		half: float) -> Array:
+## Feste Bodenflaechen einer Z-Spanne: Rueckgabe als [[x_span, z_span], ...],
+## beide chunk-lokal. Ausgespart werden der Fluss und die Zugangsgraeben des
+## U-Bahn-Netzes.
+##
+## WICHTIG (gemessen): frueher wurde nur in Z geschnitten. Die Bodenstreifen
+## sind 10 m breit, der Graben nur 3 m — damit verschwand der ganze Streifen
+## vor der Treppe, und der Spieler fiel 500 m tief, statt die Rampe zu
+## betreten. Deshalb wird jetzt zusaetzlich in X geschnitten, und zwar in
+## `_add_ground()` direkt (nicht mehr im alten `_solid_spans`).
+static func _river_spans(world_x0: float, world_x1: float, origin_z: float,
+		z_span: Vector2, origin: Vector2) -> Array:
+	var spans: Array = [z_span]
 	var mid_x: float = (world_x0 + world_x1) * 0.5
-	var center: float = WorldBuilder.river_center_z(mid_x) - origin_z
-	var half_river: float = WorldBuilder.RIVER_WIDTH * 0.5
+	var local_center: float = WorldBuilder.river_center_z(mid_x) - origin_z
+	spans = _subtract_span(spans, local_center - WorldBuilder.RIVER_WIDTH * 0.5,
+		local_center + WorldBuilder.RIVER_WIDTH * 0.5)
+	return spans
+
+
+## Zerlegt den Bodenstreifen `[world_x0, world_x1] x z_span` in Rechtecke ohne
+## Zugangsgraben. Rueckgabe: Array von `[Vector2(x0, x1), Vector2(z0, z1)]`,
+## X in Weltkoordinaten, Z chunk-lokal.
+##
+## Vorgehen: erst wird `z_span` an allen Grabenkanten in Baender zerlegt. Ein
+## Band, das in einem Graben liegt, verliert genau dessen X-Bereich. Ein
+## kartesisches Produkt waere einfacher, wuerde aber auch neben dem Graben
+## Boden entfernen (Loecher, durch die man faellt).
+static func _street_rects(world_x0: float, world_x1: float, z_span: Vector2,
+		origin: Vector2) -> Array:
 	var out: Array = []
-	# Noerdlicher Streifen
-	var north_end: float = clampf(center - half_river, -half, half)
-	if north_end - -half > 0.05:
-		out.append(Vector2(-half, north_end))
-	# Suedlicher Streifen
-	var south_start: float = clampf(center + half_river, -half, half)
-	if half - south_start > 0.05:
-		out.append(Vector2(south_start, half))
+	# `z_span` ist chunk-lokal, die Rechtecke sind in WELTkoordinaten.
+	var cuts: Array[Vector2] = []
+	for rect: Rect2 in carve_rects:
+		var rz0: float = rect.position.y - origin.y
+		var rz1: float = rect.end.y - origin.y
+		if rz1 <= z_span.x or rz0 >= z_span.y:
+			continue
+		if rect.end.x <= world_x0 or rect.position.x >= world_x1:
+			continue
+		cuts.append(Vector2(rz0, rz1))
+	if cuts.is_empty():
+		return [[Vector2(world_x0, world_x1), z_span]]
+	# Bandgrenzen: Streifenraender plus alle Grabenkanten. Frueher wurde hier
+	# das Loch-Intervall selbst als Band eingefuegt; dadurch entstanden zwei
+	# Scheinbaender INNERHALB des Grabens und die Zelle zerfiel in 5-8
+	# Bodenboxen statt 1 (gemessen: 6 390 StaticBodies im Spiel, 10 240 ist
+	# das Jolt-Limit).
+	var edges: Array[float] = [z_span.x, z_span.y]
+	for cut: Vector2 in cuts:
+		if cut.x > z_span.x and cut.x < z_span.y:
+			edges.append(cut.x)
+		if cut.y > z_span.x and cut.y < z_span.y:
+			edges.append(cut.y)
+	edges.sort()
+	for i in edges.size() - 1:
+		var z0: float = edges[i]
+		var z1: float = edges[i + 1]
+		if z1 - z0 <= 0.05:
+			continue
+		var mid: float = (z0 + z1) * 0.5
+		var x_parts: Array = [Vector2(world_x0, world_x1)]
+		for rect: Rect2 in carve_rects:
+			if mid <= rect.position.y - origin.y or mid >= rect.end.y - origin.y:
+				continue
+			x_parts = _subtract_span(x_parts, rect.position.x, rect.end.x)
+		for xs: Vector2 in x_parts:
+			if xs.y - xs.x > 0.05:
+				out.append([xs, Vector2(z0, z1)])
+	return out
+
+
+## Zieht `[cut0, cut1]` aus einer Liste von Spannen heraus.
+static func _subtract_span(spans: Array, cut0: float, cut1: float) -> Array:
+	if cut1 <= cut0:
+		return spans
+	var out: Array = []
+	for span: Vector2 in spans:
+		if cut1 <= span.x or cut0 >= span.y:
+			out.append(span)
+			continue
+		if cut0 > span.x:
+			out.append(Vector2(span.x, cut0))
+		if cut1 < span.y:
+			out.append(Vector2(cut1, span.y))
 	return out
 
 

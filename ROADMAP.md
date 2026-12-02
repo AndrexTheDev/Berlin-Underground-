@@ -196,6 +196,47 @@ Ziele im offenen Fluss bleiben ausgeschlossen.
 `draw_calls_estimate` 123 → **128** (+5 Wasser/Deck-Materialien),
 `process_frame_avg` 6,76 → **6,76 ms** (unverändert).
 
+### 3.1 Untergrund aus echten VBB-Zugangsdaten — ERLEDIGT
+
+Der Untergrund ist **keine Erfindung**: `data/transit_stops.json` entsteht mit
+`tools/build_transit_stops.py` aus den offenen Zugangsdaten des VBB
+(`derhuerst/vbb-entrances`, Daten von daten.berlin.de, CC BY 3.0) — 21 247
+Rohpunkte, davon 329 im 1500-m-Weltfenster. Linien U2, U5, U8, S5.
+
+Was daraus gebaut wird (`scripts/world/transit_network.gd`):
+
+| Element | Herkunft | Anzahl |
+|---|---|---|
+| Bahnsteige (Achse aus den Endpunkten „Bahnsteig Gleis 1/2") | Daten | 8 |
+| Tunnelroehren auf Bahnsteigtiefe | abgeleitet (Zylinder) | 8 |
+| Zugangsgraeben mit Rampe (Treppe/Rolltreppe/Aufzug) | Daten (Lage), Graben (Form) | 171 |
+
+Abgeleitet und im Code als Annahme markiert: Bahnsteigachse (Verlaengerung um
+18 m), Tunnelverlauf (gerade Roehre, echte Kurven stecken nicht in den Daten).
+
+**Zwei Befunde, die den Umbau bestimmt haben** (beide gemessen, nicht vermutet):
+
+1. **Jolt-Bodylimit.** Die erste Fassung baute 30 Stufen-Bodies pro Schacht =
+   5 643 Bodies. Damit lief die Physik ins Limit („Failed to create underlying
+   Jolt Physics body, maximum number of bodies is currently set to 10240") —
+   und der Spieler hatte in der Naehe **gar keine Kollision** mehr. Jetzt: ein
+   StaticBody mit vier Shapes pro Zugang, Rampe 18,8 Grad (begehbar rauf und
+   runter) statt Stufen.
+2. **Der Strassenboden deckte den Zugang zu.** Die Kollision des Zugangs war
+   vorhanden, aber unsichtbar unter der Bodenplatte. `ChunkCollision.carve_rects`
+   spart jetzt genau den Graben aus — in X **und** Z. Nur in Z zu schneiden riss
+   ein 10 m breites Loch vor die Treppe (gemessen: 520 m Fall).
+
+Performance: 171 Zugaege als MultiMesh (3 Draw Calls statt 5 813 Meshes).
+Benchmark vorher/nachher: **5 722 → 137 Draw Calls** (Ausgangswert ohne
+Untergrund: 128). Dabei fiel ein zweiter Fehler auf: die Graben-Aussparung
+zerlegte jede Bodenzelle in 5-8 Boxen — 6 390 statt 614 StaticBodies im Spiel,
+also 62 % des Jolt-Limits von 10 240. Nach dem Fix: 1 052 Bodies.
+
+**Abnahme:** `tests/test_transit_network.gd` (9 Tests) — Bahnsteigtiefe per
+Raycast, Jolt-Budget, Aussparungsgeometrie, echter `CharacterBody3D` laeuft
+6 m weit bis unter die Strasse (−8,1 m) und wieder herauf.
+
 ### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur
 
 Mit dem korrigierten Chunk-Ursprung sind zwei Blockmitten bebaubar geworden
@@ -233,7 +274,9 @@ Statistik ab, Kollision deckt alle Grundrisse.
 4. ~~**1.3 Brennbare Spur**~~ — **erledigt** (6 m/s, 8 s, Kettenreaktion über `apply_hit`).
 5. ~~**1.4 Skateboard**~~ — **erledigt** (1,8× Tempo, Feder-Schlepp 0,7–0,9 m).
 6. ~~**2.2 Brücken/Fluss**~~ — **erledigt** (Wasser −1,2 m, Deck 0,0 m, 0 Lücken).
-7. **2.3 / 2.4** — Aufräumen und Daten, wenn Kapazität da ist.
+7. ~~**3.1 Untergrund**~~ — **erledigt** (329 Zugangspunkte, 171 begehbare
+   Graeben, 137 statt 5 722 Draw Calls).
+8. **2.3 / 2.4** — Aufräumen und Daten, wenn Kapazität da ist.
 
 Jeder Punkt wird erst begonnen, wenn der vorherige **gemessen** abgenommen ist.
 Ein Feature, das nur im Code steht, zählt nicht.
