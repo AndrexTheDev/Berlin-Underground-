@@ -63,6 +63,11 @@ func _build_streams() -> void:
 	_streams[&"siren"] = _synth(880.0, 0.05, 0.9, 0.5)
 	_streams[&"engine"] = _synth(72.0, 0.35, 0.5, 0.45)
 	_streams[&"footstep"] = _synth(150.0, 0.8, 0.06, 0.35)
+	# Kommentar eines Passanten (z. B. "Ey! Nicht hier!" beim Pinkeln). Bewusst
+	# ein kurzer, tonhoehenvariierter Laut statt eines Dialogsystems.
+	_streams[&"voice_comment"] = _synth(320.0, 0.35, 0.18, 0.5)
+	# Nasses Plaetschern des Strahls.
+	_streams[&"piss"] = _synth(1150.0, 1.0, 0.4, 0.35)
 
 
 func _synth(freq: float, noise_mix: float, decay: float, volume: float) -> AudioStreamWAV:

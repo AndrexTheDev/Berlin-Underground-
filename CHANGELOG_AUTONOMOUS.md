@@ -6,6 +6,34 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — Pinkeln (Postal-2-Mechanik, Taste Q)
+
+`scripts/actors/urination_system.gd`, 10 Tests in `tests/test_urination.gd`.
+Der Strahl ist ein Zylinder-Mesh zwischen Becken und Raycast-Trefferpunkt
+(Laenge = echte Distanz, keine feste Zahl), die Pfuetze laeuft ueber den
+vorhandenen Decal-Ring (`GorePool`, 50 Decals) mit eigenem gelblichen Tint —
+keine neue Textur, kein neues Partikelsystem, kein Node-Wachstum.
+
+Regeln: oeffentlich (Strasse/Buergersteig/Platz) = +1 Fahndungsstern, hoechstens
+einer pro 60 s. Im Park, im Fluss, auf Bruecken und ausserhalb der Stadt kein
+Stern. NPCs in 14 m reagieren mit `voice_comment` (neuer synthetischer Stream)
+plus Signal — kein Dialogsystem.
+
+**Gemessen im echten Spiel (main.tscn):** Dauer 2,51 s, 6 Pfuetzen, Fahndung
+1 -> 2, danach 60 s Sperre, Polizei reagiert (2 Beamte, 1 Wagen), HUD-Zeile
+unveraendert korrekt.
+
+**Fallstrick:** die erste Neigung (0,32 ~ 18 Grad) liess den Strahl bei 3,2 m
+Reichweite 5 mm ueber dem Boden enden und traf NICHTS (`try_start` gab false
+zurueck). Mit 0,55 (~29 Grad) trifft er nach ~2,1 m. Zweiter Messfehler: der
+Test-„Trefferpunkt" `_hit_point == Vector3.ZERO` als „kein Ziel" ist bei einem
+Treffer am Ursprung mehrdeutig — der Test prueft jetzt y/z statt auf Null.
+
+**Stand: 134 Tests / 2604 Asserts**, `mobile` und `gl_compatibility` je
+134/134.
+
+---
+
 ## 2026-12-02 — Optionale Ego-Ansicht (Taste V)
 
 `PlayerController.set_first_person()`, gebunden an `toggle_view` (V, neu in

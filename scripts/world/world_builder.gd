@@ -138,6 +138,12 @@ func is_park(cx: int, cy: int) -> bool:
 	return (cx == 1 and cy == 7) or (cx == 7 and cy == 2)
 
 
+## Liegt eine Weltposition im Park? (Chunk-Raster, nicht Parzelle.)
+func is_park_at(x: float, z: float) -> bool:
+	var c: Vector2i = world_to_chunk(Vector3(x, 0.0, z))
+	return is_park(c.x, c.y)
+
+
 ## Darf an dieser Position ein Gebaeude stehen?
 func can_build_at(x: float, z: float) -> bool:
 	if is_street(x, z) or is_sidewalk(x, z):
@@ -147,6 +153,12 @@ func can_build_at(x: float, z: float) -> bool:
 	if is_plaza(x, z):
 		return false
 	return true
+
+
+## Liegt eine Position ausserhalb der begehbaren Stadt (10x10-Chunks)?
+func is_outside_city(x: float, z: float) -> bool:
+	return x < -WORLD_HALF + 8.0 or x > WORLD_HALF - 8.0 \
+		or z < -WORLD_HALF + 8.0 or z > WORLD_HALF - 8.0
 
 
 ## Parzellen eines Chunks: 2x2 Blockraster, dezimiert je nach Bebauungsdichte.

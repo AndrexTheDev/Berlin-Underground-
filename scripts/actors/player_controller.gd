@@ -53,6 +53,9 @@ var _shoot_ray: RayCast3D = null
 var _interact_ray: RayCast3D = null
 var _hud: Node = null
 var _body_mesh: MeshInstance3D = null
+## Postal-2-Mechanik "Pinkeln" (Taste Q). Optional: ohne das System laeuft das
+## Spiel unveraendert weiter, `urination` bleibt dann null.
+var urination: UrinationSystem = null
 
 
 func _ready() -> void:
@@ -63,6 +66,7 @@ func _ready() -> void:
 	_build_body()
 	_build_camera()
 	_build_rays()
+	_build_urination()
 	health = max_health
 
 
@@ -132,6 +136,13 @@ func _build_camera() -> void:
 	weapon_holder.name = "WeaponHolder"
 	camera.add_child(weapon_holder)
 	AudioDirector.set_listener(camera)
+
+
+func _build_urination() -> void:
+	urination = UrinationSystem.new()
+	urination.name = "Urination"
+	add_child(urination)
+	urination.setup(self)
 
 
 func _build_rays() -> void:
@@ -223,6 +234,8 @@ func _process(_delta: float) -> void:
 		GameState.cycle_weapon(-1)
 	if Input.is_action_just_pressed("toggle_view"):
 		set_first_person(not first_person)
+	if Input.is_action_just_pressed("urinate") and urination != null:
+		urination.try_start()
 
 
 func _try_interact() -> void:
@@ -260,6 +273,8 @@ func enter_vehicle(vehicle: Node3D) -> void:
 	if vehicle == null or current_vehicle != null:
 		return
 	current_vehicle = vehicle
+	if urination != null:
+		urination.cancel()
 	visible = false
 	collision_layer = 0
 	collision_mask = 0
@@ -419,6 +434,8 @@ func _melee_hit(weapon: Dictionary) -> void:
 func apply_hit(info: Dictionary) -> void:
 	if current_vehicle != null:
 		return
+	if urination != null:
+		urination.cancel()
 	var damage: float = float(info.get("damage", 0.0))
 	health -= damage
 	if health <= 0.0:

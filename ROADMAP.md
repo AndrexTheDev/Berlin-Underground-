@@ -34,30 +34,29 @@ wechselt die Form (`hud.gd::_is_first_person()`), Tests in
 Der Umschalter ändert **nur** das Rig (SpringArm-Länge, Körper-Mesh-Sichtbarkeit,
 Trageabstand); `_forward()` und alle vier Aufrufstellen bleiben unangetastet.
 
-### 1.2 Pinkeln (Bedürfnis-System)
+### 1.2 Pinkeln (Bedürfnis-System) — ERLEDIGT
 
-**Was:** Der Spieler kann jederzeit urinieren. Ein Strahl als Partikel-/Mesh-
-Spur, der auf dem Boden eine Pfütze hinterlässt. Wer in der Öffentlichkeit
-pinkelt, sammelt Fahndung (die Bullen finden das nicht witzig) — genau wie in
-Postal 2.
+`scripts/actors/urination_system.gd` (Taste `Q`), Tests in
+`tests/test_urination.gd` (10 Tests).
 
-**Warum es hierher gehört:** Es ist die billigste Mechanik mit der größten
-Wirkung auf „die Stadt reagiert". Sie nutzt das vorhandene Decal- und
-Partikelsystem (`GorePool`), braucht also keine neuen Assets.
+**Gemessen:**
 
-**Abnahme:**
-* Taste (`Q` oder Kontextmenü) startet einen ~2,5 s langen Strahl.
-* Der Strahl trifft den Boden per Raycast und hinterlässt dort eine Pfütze
-  (eigener Decal-Typ, keine Blutfarbe).
-* In der Öffentlichkeit: +1 Fahndungsstern (gedrosselt, max. 1 pro Minute).
-  Im Gebüsch/Park/in der eigenen Wohnung: kein Stern.
-* Pfützen laufen über den bestehenden Ring-Buffer (50 Decals), kein
-  Node-Wachstum.
-* Umstehende NPCs reagieren (Kommentar-Emission an `AudioDirector`), ohne dass
-  ein neues Dialogsystem entsteht.
+| Prüfung | Ergebnis |
+|---|---|
+| Strahldauer | **2,51 s** (nominal 2,5 s) |
+| Pfützen | 6 Decals im vorhandenen 50er-Ring (`active_decals` 45 nach mehreren Läufen) |
+| Trefferpunkt | Raycast, 1,99 m vor dem Spieler; Wand davor: Treffer auf y ≈ 0,6 (nicht der Boden dahinter) |
+| Fahndung öffentlich | 0 → **+1 Stern**, danach 60 s Sperrzeit (zweiter Strahl: kein Stern) |
+| Park / außerhalb der Stadt | **kein** Stern |
+| Zeugen | NPC in 3 m: `last_witnesses = 1`, genau eine Reaktion je Zeuge |
+| Abbruch | Einsteigen ins Auto, Treffer, Tod brechen den Strahl ab |
 
-**Offene Frage:** Eigene Pfützen-Textur oder Shader-Variante des vorhandenen
-`blood_splat.gdshader` mit gelblichem `tint` und anderem `dryness`?
+Farbe: eigener gelblicher Tint im vorhandenen Splatter-Shader (keine
+Blutfarbe, keine neue Textur).
+
+**Fallstrick, der gemessen wurde:** die erste Neigung (0,32 ≈ 18°) ließ den
+Strahl bei 3,2 m Reichweite **5 mm über dem Boden** enden — Treffer „nichts".
+Mit 0,55 (~29°) trifft er nach ~2,1 m.
 
 ### 1.3 Brennbare Benzin-/Alkoholspur
 
@@ -184,7 +183,7 @@ Statistik ab, Kollision deckt alle Grundrisse.
 
 1. ~~**2.1 MultiMesh-Props**~~ — **erledigt** (130 → 120 Draw Calls, gemessen).
 2. ~~**1.1 Ego-Ansicht**~~ — **erledigt** (3,40 m ↔ 0,00 m, Blickachse `dot = 1,00`).
-3. **1.2 Pinkeln** — nutzt vorhandenes Decal-System, hohe Wirkung/ Aufwand.
+3. ~~**1.2 Pinkeln**~~ — **erledigt** (2,51 s Strahl, 6 Pfützen, +1 Stern öffentlich).
 4. **1.3 Brennbare Spur** — Kettenreaktion, braucht Partikel-Umbau.
 5. **1.4 Skateboard** — neue Physik, zuletzt.
 6. **2.2 / 2.3 / 2.4** — Aufräumen und Daten, wenn Kapazität da ist.
