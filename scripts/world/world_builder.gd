@@ -1,0 +1,256 @@
+extends Node
+## WorldBuilder — deterministische Stadtgeometrie fuer Berlin-Mitte.
+##
+## Dieses Autoload kennt das *Stadtlayout*, aber baut keine Nodes. Es ist die
+## einzige Quelle der Wahrheit fuer:
+##   * Strassenraster (4-spurige Hauptstrassen alle 150 m + Nebenstrassen)
+##   * Spree-Verlauf + Bruecken
+##   * Alexanderplatz-Freiraum und Fernsehturm
+##   * Gebaeudeparzellen pro Chunk
+##   * Spawn-Punkte, Strassenrouten fuer Verkehr & Polizei
+##
+## Vorteil: Chunk-Generator, Verkehrs-KI und Missionssystem teilen sich dieselbe
+## prozedurale Geometrie statt dreimal OSM-Daten zu parsen.
+
+const CHUNK_SIZE: float = 150.0
+const GRID_DIM: int = 10                    # 10 x 10 Chunks = 1.5 x 1.5 km
+const WORLD_HALF: float = CHUNK_SIZE * GRID_DIM * 0.5
+const STREET_WIDTH: float = 14.0            # Hauptstrasse inkl. Parkstreifen
+const SIDEWALK_WIDTH: float = 4.0
+const LANE_OFFSET: float = 3.4
+const RIVER_Z_CENTER: float = -390.0
+const RIVER_WIDTH: float = 62.0
+const PLAZA_CENTER := Vector3(0.0, 0.0, 0.0)
+const PLAZA_RADIUS: float = 92.0
+const TOWER_POS := Vector3(4.0, 0.0, -6.0)
+const SKYLINE_SEED: int = 0xBEEF12
+
+var _rng := RandomNumberGenerator.new()
+
+
+## Zugriffsfunktionen (Autoload-Lookups: Attributzugriff auf ein fremdes
+## Autoload-Skript ist in GDScript nicht erlaubt, Methodenaufrufe schon).
+func get_chunk_size() -> float:
+	return CHUNK_SIZE
+
+
+func get_grid_dim() -> int:
+	return GRID_DIM
+
+
+func chunk_count() -> int:
+	return GRID_DIM * GRID_DIM
+
+
+func chunk_to_world(cx: int, cy: int) -> Vector3:
+	return Vector3(
+		(float(cx) - float(GRID_DIM) * 0.5) * CHUNK_SIZE,
+		0.0,
+		(float(cy) - float(GRID_DIM) * 0.5) * CHUNK_SIZE
+	)
+
+
+func world_to_chunk(pos: Vector3) -> Vector2i:
+	var cx: int = int(floor((pos.x + WORLD_HALF) / CHUNK_SIZE))
+	var cy: int = int(floor((pos.z + WORLD_HALF) / CHUNK_SIZE))
+	return Vector2i(clampi(cx, 0, GRID_DIM - 1), clampi(cy, 0, GRID_DIM - 1))
+
+
+func is_valid_chunk(cx: int, cy: int) -> bool:
+	return cx >= 0 and cy >= 0 and cx < GRID_DIM and cy < GRID_DIM
+
+
+## Fluss fließt als Band in West-Ost-Richtung mit leichter Kruemmung.
+func river_center_z(x: float) -> float:
+	return RIVER_Z_CENTER + sin(x * 0.0018) * 34.0
+
+
+func is_river(x: float, z: float) -> bool:
+	return absf(z - river_center_z(x)) < RIVER_WIDTH * 0.5
+
+
+func is_on_bridge(x: float, z: float) -> bool:
+	if not is_river(x, z):
+		return false
+	# Bruecken an jeder Hauptstrasse (Chunk-Kante) — 3 Bruecken im Startsektor.
+	return is_street_x(x) or is_street_z(z)
+
+
+## Hauptstrassen verlaufen auf den Chunk-Kanten.
+func is_street_x(x: float) -> bool:
+	var local: float = fposmod(x + WORLD_HALF, CHUNK_SIZE)
+	return local < STREET_WIDTH * 0.5 or local > CHUNK_SIZE - STREET_WIDTH * 0.5
+
+
+func is_street_z(z: float) -> bool:
+	var local: float = fposmod(z + WORLD_HALF, CHUNK_SIZE)
+	return local < STREET_WIDTH * 0.5 or local > CHUNK_SIZE - STREET_WIDTH * 0.5
+
+
+func is_river_only(x: float, z: float) -> bool:
+	return is_river(x, z) and not is_on_bridge(x, z)
+
+
+func is_street(x: float, z: float) -> bool:
+	return is_street_x(x) or is_street_z(z)
+
+
+func is_sidewalk(x: float, z: float) -> bool:
+	if is_street(x, z):
+		return false
+	var lx: float = fposmod(x + WORLD_HALF, CHUNK_SIZE)
+	var lz: float = fposmod(z + WORLD_HALF, CHUNK_SIZE)
+	var near_street: bool = lx < STREET_WIDTH * 0.5 + SIDEWALK_WIDTH \
+		or lx > CHUNK_SIZE - STREET_WIDTH * 0.5 - SIDEWALK_WIDTH \
+		or lz < STREET_WIDTH * 0.5 + SIDEWALK_WIDTH \
+		or lz > CHUNK_SIZE - STREET_WIDTH * 0.5 - SIDEWALK_WIDTH
+	return near_street
+
+
+func is_plaza(x: float, z: float) -> bool:
+	return Vector2(x - PLAZA_CENTER.x, z - PLAZA_CENTER.z).length() < PLAZA_RADIUS
+
+
+func is_park(cx: int, cy: int) -> bool:
+	# Zwei gruene Lungen im Startsektor (bewusst asymmetrisch).
+	return (cx == 1 and cy == 7) or (cx == 7 and cy == 2)
+
+
+## Darf an dieser Position ein Gebaeude stehen?
+func can_build_at(x: float, z: float) -> bool:
+	if is_street(x, z) or is_sidewalk(x, z):
+		return false
+	if is_river_only(x, z):
+		return false
+	if is_plaza(x, z):
+		return false
+	return true
+
+
+## Parzellen eines Chunks: 2x2 Blockraster, dezimiert je nach Bebauungsdichte.
+## Rueckgabe: Array[Dictionary] mit {center: Vector3, size: Vector2, floors: int, style: StringName}
+func get_parcels(cx: int, cy: int) -> Array[Dictionary]:
+	var parcels: Array[Dictionary] = []
+	if not is_valid_chunk(cx, cy):
+		return parcels
+	if is_park(cx, cy):
+		return parcels
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(cx, cy)) ^ SKYLINE_SEED
+	var origin: Vector3 = chunk_to_world(cx, cy)
+	# Innenbereich des Chunks (Strassen + Buergersteig freihalten).
+	var inner: float = CHUNK_SIZE - (STREET_WIDTH + SIDEWALK_WIDTH * 2.0)
+	var half_lots: int = 2
+	var lot_size: float = inner / float(half_lots)
+	for ix in half_lots:
+		for iz in half_lots:
+			var lx: float = origin.x - inner * 0.5 + lot_size * (float(ix) + 0.5)
+			var lz: float = origin.z - inner * 0.5 + lot_size * (float(iz) + 0.5)
+			if not can_build_at(lx, lz):
+				continue
+			# Jede Parzelle bekommt 1-3 Gebaeude, bei Plattenbau 1 grosses.
+			var style: StringName = _pick_style(rng, lx, lz)
+			# WICHTIG: randi_range wird fuer JEDEN Stil aufgerufen (auch Plattenbau),
+			# damit die Zufallsfolge exakt der Python-Back-Pipeline
+			# (tools/build_chunks.py) entspricht. Sonst driften GLB und Runtime.
+			var buildings_in_lot: int = rng.randi_range(2, 3)
+			if style == &"plattenbau":
+				buildings_in_lot = 1
+			for b in buildings_in_lot:
+				var offset: Vector2 = Vector2.ZERO
+				if buildings_in_lot > 1:
+					offset = Vector2(
+						rng.randf_range(-lot_size * 0.28, lot_size * 0.28),
+						rng.randf_range(-lot_size * 0.28, lot_size * 0.28)
+					)
+				var bx: float = lx + offset.x
+				var bz: float = lz + offset.y
+				if not can_build_at(bx, bz):
+					continue
+				var depth: float = rng.randf_range(lot_size * 0.42, lot_size * 0.78)
+				var width: float = rng.randf_range(lot_size * 0.42, lot_size * 0.78)
+				var floors: int = _floors_for(style, rng)
+				parcels.append({
+					"center": Vector3(bx, 0.0, bz),
+					"size": Vector2(width, depth),
+					"floors": floors,
+					"style": style,
+					"height": float(floors) * 3.2 + 1.1,
+					"yaw": 0.0 if style == &"plattenbau" else rng.randf_range(-0.03, 0.03),
+				})
+	return parcels
+
+
+func _pick_style(rng: RandomNumberGenerator, x: float, z: float) -> StringName:
+	# Altbau dominiert Mitte, Plattenbau am Rand, Klinker dazwischen.
+	var edge_dist: float = maxf(absf(x), absf(z)) / WORLD_HALF
+	var roll: float = rng.randf()
+	if edge_dist > 0.62 and roll < 0.4:
+		return &"plattenbau"
+	if roll < 0.34:
+		return &"klinker"
+	if roll < 0.85:
+		return &"altbau"
+	return &"beton"
+
+
+func _floors_for(style: StringName, rng: RandomNumberGenerator) -> int:
+	match style:
+		&"altbau":
+			return rng.randi_range(4, 6)
+		&"klinker":
+			return rng.randi_range(3, 5)
+		&"plattenbau":
+			return rng.randi_range(8, 14)
+		_:
+			return rng.randi_range(3, 7)
+
+
+## Fahrbahnen fuer Verkehr & Polizei: Gitter aus Strassenmittellinien.
+## Rueckgabe einer Route als Array[Vector3] (Wegpunkte in Fahrtrichtung).
+func build_road_waypoints() -> Dictionary:
+	var vertical: Array = []   # Nord-Sued
+	var horizontal: Array = [] # West-Ost
+	for i in GRID_DIM + 1:
+		var coord: float = -WORLD_HALF + float(i) * CHUNK_SIZE
+		vertical.append(coord)
+		horizontal.append(coord)
+	return {"vertical": vertical, "horizontal": horizontal}
+
+
+## Naechster Strassenpunkt zu einer Position (Polizei-Navigation, Fahrzeug-Spawns).
+func nearest_street_point(pos: Vector3) -> Vector3:
+	var snap_x: float = roundf((pos.x + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
+	var snap_z: float = roundf((pos.z + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
+	var dx: float = absf(pos.x - snap_x)
+	var dz: float = absf(pos.z - snap_z)
+	if dx < dz:
+		return Vector3(snap_x, 0.0, pos.z)
+	return Vector3(pos.x, 0.0, snap_z)
+
+
+func street_spawn_points() -> Array[Vector3]:
+	var points: Array[Vector3] = []
+	var roads: Dictionary = build_road_waypoints()
+	for x: float in roads["vertical"]:
+		for z: float in roads["horizontal"]:
+			points.append(Vector3(x, 0.3, z))
+	return points
+
+
+## Sicherer Spawn fuer den Spieler: Alexanderplatz, leicht versetzt.
+func player_spawn() -> Vector3:
+	return Vector3(12.0, 1.2, 26.0)
+
+
+## Bodenhoehe an einer Position (flacher Startsektor, Bruecken leicht erhoeht).
+func ground_height(x: float, z: float) -> float:
+	if is_on_bridge(x, z):
+		return 1.6
+	if is_river(x, z):
+		return -1.2
+	if is_sidewalk(x, z):
+		return 0.18
+	if is_on_bridge(x, z):
+		return 0.0
+	return 0.0

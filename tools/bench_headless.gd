@@ -1,0 +1,195 @@
+extends Node
+## Headless-Benchmark: misst die CPU-Kosten der Welt-Pipeline ohne GPU.
+##
+## Aufruf:
+##   godot --headless --path . res://scenes/bench.tscn
+## (Als Szene, nicht per -s: nur als Szenen-Node sind die Autoloads
+##  GameState/ChunkStreamer/GorePool/AudioDirector/WorldBuilder verfuegbar.)
+## Ergebnis: build/test-results/bench.log (und stdout).
+##
+## Gemessen wird, was auf einem iGPU/8-GB-Laptop den Unterschied macht:
+##   * Kosten der Chunk-Generierung (MultiMesh + Kollision) pro Kachel
+##   * Node-Zahl im steady-state 3x3-Grid
+##   * Kosten von 100 Dismemberment-Ereignissen (Gore-Pool)
+##   * Kosten von 10 Ragdolls über 3 Sekunden
+##   * Physik-Tick-Dauer bei N aktiven RigidBodies
+
+const MAIN_SCENE := "res://scenes/main.tscn"
+
+var _results: Dictionary = {}
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func _log(msg: String) -> void:
+	print(msg)
+	var f := FileAccess.open("res://build/test-results/bench.log", FileAccess.READ_WRITE) if FileAccess.file_exists("res://build/test-results/bench.log") else FileAccess.open("res://build/test-results/bench.log", FileAccess.WRITE)
+	if f != null:
+		f.seek_end()
+		f.store_line(msg)
+		f.close()
+
+
+func _run() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://build/test-results"))
+	_log("=== Berlin Underground headless benchmark %s ===" % Time.get_datetime_string_from_system())
+	_log("engine=%s  renderer=%s  physics=%s" % [
+		Engine.get_version_info().get("string", "?"),
+		RenderingServer.get_current_rendering_method(),
+		ProjectSettings.get_setting("physics/3d/physics_engine", "?"),
+	])
+	await _bench_chunk_generation()
+	await _bench_world()
+	await _bench_ragdoll()
+	await _bench_gore()
+	await _bench_physics_load()
+	_log("")
+	for key: String in _results.keys():
+		_log("%-38s %s" % [key, str(_results[key])])
+	get_tree().quit(0)
+
+
+func _time_call(label: String, callable: Callable, iterations: int = 1) -> float:
+	var t0: int = Time.get_ticks_usec()
+	for i in iterations:
+		callable.call()
+	var dt: float = float(Time.get_ticks_usec() - t0) / 1000.0 / float(iterations)
+	_results[label] = "%.2f ms" % dt
+	return dt
+
+
+func _bench_chunk_generation() -> void:
+	var gen_script: Script = load("res://scripts/world/chunk_generator.gd")
+	if gen_script == null:
+		_log("chunk_generator not found")
+		return
+	var holder := Node3D.new()
+	add_child(holder)
+	var total: float = 0.0
+	var buildings: int = 0
+	for i in 9:
+		var gen: Node3D = gen_script.new()
+		holder.add_child(gen)
+		var t0: int = Time.get_ticks_usec()
+		gen.call("generate", Vector2i(i % 3, int(i / 3)))
+		total += float(Time.get_ticks_usec() - t0) / 1000.0
+		buildings += int(gen.get("building_count"))
+	_log("chunk generation: total %.2f ms for 9 chunks, %d buildings (%.2f ms/chunk)" % [total, buildings, total / 9.0])
+	_results["chunk_generate_9_chunks"] = "%.2f ms" % total
+	_results["buildings_9_chunks"] = buildings
+	_results["nodes_9_chunks"] = _count_nodes(holder)
+	holder.queue_free()
+	await get_tree().process_frame
+
+
+func _count_nodes(n: Node) -> int:
+	var c: int = 1
+	for child in n.get_children():
+		c += _count_nodes(child)
+	return c
+
+
+func _bench_world() -> void:
+	var packed: PackedScene = load(MAIN_SCENE)
+	if packed == null:
+		return
+	var t0: int = Time.get_ticks_usec()
+	var main_node: Node = packed.instantiate()
+	add_child(main_node)
+	await get_tree().process_frame
+	var build_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
+	_results["main_scene_build"] = "%.2f ms" % build_ms
+	var streamer: Node = get_node_or_null("/root/ChunkStreamer")
+	var streamer_loaded: int = -1
+	if streamer != null:
+		streamer_loaded = int(streamer.call("loaded_chunk_count"))
+	_results["chunks_loaded"] = streamer_loaded
+	_results["nodes_total"] = _count_nodes(main_node)
+	_results["props"] = get_tree().get_nodes_in_group(&"physics_props").size()
+	_results["humanoids"] = get_tree().get_nodes_in_group(&"humanoids").size()
+
+	# Frame-Kosten über 120 Frames messen (CPU-seitig)
+	var frames: int = 120
+	t0 = Time.get_ticks_usec()
+	for i in frames:
+		await get_tree().process_frame
+	var per_frame: float = float(Time.get_ticks_usec() - t0) / 1000.0 / float(frames)
+	_results["process_frame_avg"] = "%.3f ms" % per_frame
+	main_node.queue_free()
+	await get_tree().process_frame
+	if streamer != null:
+		streamer.call("reset")
+
+
+func _bench_ragdoll() -> void:
+	var world := Node3D.new()
+	add_child(world)
+	var actors: Array = []
+	for i in 10:
+		var a := HumanoidActor.new()
+		world.add_child(a)
+		a.global_position = Vector3(float(i) * 1.5, 1.2, 0)
+		actors.append(a)
+	await get_tree().physics_frame
+	var t0: int = Time.get_ticks_usec()
+	for a in actors:
+		a.die(Vector3(1, 0.3, 0).normalized(), {"impulse": 220.0, "position": a.global_position})
+	var spawn_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
+	var frames: int = 180
+	t0 = Time.get_ticks_usec()
+	for i in frames:
+		await get_tree().physics_frame
+	var sim_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0 / float(frames)
+	_results["ragdoll_spawn_10"] = "%.2f ms" % spawn_ms
+	_results["ragdoll_10_sim_per_frame"] = "%.3f ms" % sim_ms
+	world.queue_free()
+	await get_tree().physics_frame
+
+
+func _bench_gore() -> void:
+	var world := Node3D.new()
+	add_child(world)
+	GorePool.bind_world(world)
+	GorePool.clear_all()
+	var t0: int = Time.get_ticks_usec()
+	for i in 100:
+		GorePool.spawn_decal(Vector3(float(i), 0, 0), Vector3.UP, 1.0)
+	var decal_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
+	_results["gore_100_decals"] = "%.2f ms" % decal_ms
+	_results["gore_active_decals"] = GorePool.active_decals
+	var gib_ms: float = _time_call("gore_gib_25", func() -> void:
+		for i in 25:
+			var gib := RigidBody3D.new()
+			GorePool.register_gib(gib)
+	)
+	_results["gore_active_gibs"] = GorePool.active_gibs
+	GorePool.clear_all()
+	world.queue_free()
+	await get_tree().process_frame
+
+
+func _bench_physics_load() -> void:
+	var world := Node3D.new()
+	add_child(world)
+	var bodies: Array[RigidBody3D] = []
+	for i in 200:
+		var rb := RigidBody3D.new()
+		var cs := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(0.6, 0.6, 0.6)
+		cs.shape = shape
+		rb.add_child(cs)
+		world.add_child(rb)
+		rb.global_position = Vector3(float(i % 20) * 1.2, 2.0 + float(i / 20), 0.0)
+		bodies.append(rb)
+	await get_tree().physics_frame
+	var frames: int = 120
+	var t0: int = Time.get_ticks_usec()
+	for i in frames:
+		await get_tree().physics_frame
+	var ms: float = float(Time.get_ticks_usec() - t0) / 1000.0 / float(frames)
+	_results["physics_200_bodies_per_frame"] = "%.3f ms" % ms
+	world.queue_free()
+	await get_tree().physics_frame

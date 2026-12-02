@@ -1,0 +1,144 @@
+class_name MissionSystem
+extends Node
+## JSON-basiertes Missionssystem fuer Berlin-Mitte.
+##
+## Missionsdatei: res://data/missions.json
+## Schema:
+## {
+##   "missions": [
+##     {
+##       "id": "alex_first_look",
+##       "title": "Willkommen am Alex",
+##       "briefing": "Ein Typ am Brunnen will seine Uhr zurück.",
+##       "start_pos": [12, 1, 26],
+##       "target_pos": [64, 1, -38],
+##       "target_radius": 6.0,
+##       "reward_eur": 480,
+##       "objective": "reach",       // reach | dismember_count | steal_vehicle
+##       "objective_value": 1,
+##       "requires": []
+##     }
+##   ]
+## }
+##
+## Der Fortschritt ist bewusst datengetrieben gehalten: neue Missionen sind
+## reine JSON-Eintraege, kein GDScript.
+
+signal mission_started(mission: Dictionary)
+signal mission_completed(mission: Dictionary)
+signal objective_updated(mission_id: String, progress: int, target: int)
+signal all_missions_completed
+
+const MISSIONS_PATH: String = "res://data/missions.json"
+
+var missions: Array[Dictionary] = []
+var active_mission: Dictionary = {}
+var completed: Dictionary = {}
+var progress: int = 0
+var counter_events: Dictionary = {}   ## z. B. {"dismember": 3, "steal_vehicle": 1}
+
+var player: Node3D = null
+
+
+func setup(p: Node3D) -> void:
+	player = p
+	load_missions()
+
+
+func load_missions() -> void:
+	missions.clear()
+	if not FileAccess.file_exists(MISSIONS_PATH):
+		return
+	var f := FileAccess.open(MISSIONS_PATH, FileAccess.READ)
+	if f == null:
+		return
+	var raw: String = f.get_as_text()
+	f.close()
+	var parsed: Variant = JSON.parse_string(raw)
+	if parsed is Dictionary:
+		for m: Variant in (parsed as Dictionary).get("missions", []):
+			if m is Dictionary:
+				missions.append(m)
+
+
+func available_missions() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for m: Dictionary in missions:
+		var id: String = String(m.get("id", ""))
+		if completed.has(id):
+			continue
+		var reqs: Array = m.get("requires", [])
+		var ok: bool = true
+		for r: Variant in reqs:
+			if not completed.has(String(r)):
+				ok = false
+				break
+		if ok:
+			out.append(m)
+	return out
+
+
+func start_mission(mission_id: String) -> bool:
+	for m: Dictionary in missions:
+		if String(m.get("id", "")) != mission_id:
+			continue
+		active_mission = m
+		progress = 0
+		counter_events.clear()
+		GameState.set_mission_state(mission_id, "active")
+		mission_started.emit(m)
+		objective_updated.emit(mission_id, 0, int(m.get("objective_value", 1)))
+		return true
+	return false
+
+
+## Wird pro Frame aufgerufen; prueft das Objective des aktiven Auftrags.
+func tick(_delta: float) -> void:
+	if active_mission.is_empty() or player == null or not is_instance_valid(player):
+		return
+	var objective: String = String(active_mission.get("objective", "reach"))
+	var target: int = int(active_mission.get("objective_value", 1))
+	match objective:
+		"reach":
+			var tp: Array = active_mission.get("target_pos", [0, 0, 0])
+			var target_pos := Vector3(float(tp[0]), float(tp[1]), float(tp[2]))
+			var radius: float = float(active_mission.get("target_radius", 6.0))
+			if player.global_position.distance_to(target_pos) <= radius:
+				progress = target
+		"dismember_count", "steal_vehicle", "kill_count":
+			progress = int(counter_events.get(objective, 0))
+		_:
+			progress = int(counter_events.get(objective, 0))
+	if progress >= target:
+		_complete()
+
+
+func report_event(event_key: String, amount: int = 1) -> void:
+	counter_events[event_key] = int(counter_events.get(event_key, 0)) + amount
+	if active_mission.is_empty():
+		return
+	var objective: String = String(active_mission.get("objective", ""))
+	if objective == event_key:
+		objective_updated.emit(String(active_mission.get("id", "")), int(counter_events[event_key]), int(active_mission.get("objective_value", 1)))
+
+
+func _complete() -> void:
+	if active_mission.is_empty():
+		return
+	var m: Dictionary = active_mission.duplicate()
+	var id: String = String(m.get("id", ""))
+	completed[id] = true
+	GameState.set_mission_state(id, "completed")
+	GameState.add_money(int(m.get("reward_eur", 0)))
+	mission_completed.emit(m)
+	active_mission = {}
+	if available_missions().is_empty():
+		all_missions_completed.emit()
+
+
+func is_completed(mission_id: String) -> bool:
+	return completed.has(mission_id)
+
+
+func objective_progress() -> int:
+	return progress

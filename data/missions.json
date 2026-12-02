@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "setting": "Berlin-Mitte, Startsektor Alexanderplatz (1.5 km x 1.5 km)",
+  "missions": [
+    {
+      "id": "alex_first_look",
+      "title": "Willkommen am Alex",
+      "briefing": "Der Brunnen am Alexanderplatz. Geh hin und sieh dich um, bevor die Bullen dich sehen.",
+      "objective": "reach",
+      "objective_value": 1,
+      "target_pos": [0, 1, 0],
+      "target_radius": 26.0,
+      "reward_eur": 320,
+      "requires": []
+    },
+    {
+      "id": "kotti_prophet",
+      "title": "Kotti-Propheten",
+      "briefing": "Ein Kurier wartet an der Bruecke. Bring ihn zum Schweigen — Machete, nicht Pistole.",
+      "objective": "dismember_count",
+      "objective_value": 1,
+      "target_pos": [-150, 1, -300],
+      "target_radius": 30.0,
+      "reward_eur": 780,
+      "requires": ["alex_first_look"]
+    },
+    {
+      "id": "taxi_wars",
+      "title": "Taxikrieg",
+      "briefing": "Ein Taxi am Alex, Schluessel stecken. Nimm es, bevor der Fahrer zurueckkommt.",
+      "objective": "steal_vehicle",
+      "objective_value": 1,
+      "target_pos": [150, 1, 50],
+      "target_radius": 24.0,
+      "reward_eur": 640,
+      "requires": ["alex_first_look"]
+    },
+    {
+      "id": "fernsehturm_heist",
+      "title": "Turmwache",
+      "briefing": "Die Sicherheit am Fernsehturm wird nervoes. Raeume vier von ihnen aus dem Weg.",
+      "objective": "kill_count",
+      "objective_value": 4,
+      "target_pos": [4, 1, -6],
+      "target_radius": 40.0,
+      "reward_eur": 1450,
+      "requires": ["kotti_prophet"]
+    }
+  ]
+}

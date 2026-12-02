@@ -1,0 +1,73 @@
+extends GutTest
+## Abnahme-Test 1: Bewegung ueber 5 Chunks, konstante Node-Zahl, kein Leak.
+
+const CHUNK: float = 150.0
+
+var _tree: SceneTree
+var _rig: Node3D
+
+
+func before_each() -> void:
+	_tree = Engine.get_main_loop() as SceneTree
+	ChunkStreamer.reset()
+	ChunkStreamer.grid_radius = 1
+	ChunkStreamer.max_live_chunks = 9
+	ChunkStreamer.procedural_fallback = true
+	_rig = Node3D.new()
+	_tree.root.add_child(_rig)
+	ChunkStreamer.set_target_root(_rig)
+	ChunkStreamer.bind_player(null)
+
+
+func after_each() -> void:
+	ChunkStreamer.reset()
+	if is_instance_valid(_rig):
+		_rig.queue_free()
+
+
+func _await_frames(n: int) -> void:
+	for i in n:
+		await _tree.process_frame
+
+
+func test_steady_state_node_count_across_five_chunks() -> void:
+	var counts: Array[int] = []
+	var start_x: float = -WorldBuilder.get_chunk_size() * 2.0
+	var spawn := Vector3(start_x, 0.0, 0.0)
+	ChunkStreamer.force_load_at(spawn)
+	await _await_frames(6)
+	counts.append(_rig.get_child_count())
+	assert_eq(counts[0], 9, "Startzustand: 3x3 = 9 Chunks")
+
+	for step in 5:
+		var pos: Vector3 = Vector3(start_x + CHUNK * float(step + 1), 0.0, 0.0)
+		ChunkStreamer.force_load_at(pos)
+		await _await_frames(8)
+		counts.append(_rig.get_child_count())
+		assert_eq(_rig.get_child_count(), 9,
+			"Nach Schritt %d muessen es weiterhin genau 9 Chunks sein (war: %d)" % [step + 1, _rig.get_child_count()])
+		assert_lte(counts[step + 1], ChunkStreamer.max_live_chunks + 1,
+			"Budget max_live_chunks eingehalten")
+
+
+func test_chunk_center_follows_player() -> void:
+	ChunkStreamer.force_load_at(Vector3(0, 0, 0))
+	await _await_frames(6)
+	# Weltkoordinate (0,0,0) liegt in der Kartenmitte -> Chunk (5,5) bei 10x10 Raster.
+	var center := Vector2i(WorldBuilder.get_grid_dim() / 2, WorldBuilder.get_grid_dim() / 2)
+	var near: int = 0
+	for coord: Vector2i in ChunkStreamer.loaded_coords():
+		if absi(coord.x - center.x) <= 1 and absi(coord.y - center.y) <= 1:
+			near += 1
+	assert_eq(near, 9, "Alle 9 geladenen Chunks liegen im 3x3-Fenster um die Mitte")
+
+
+func test_no_orphan_nodes_after_reset() -> void:
+	ChunkStreamer.force_load_at(Vector3(0, 0, 0))
+	await _await_frames(6)
+	var before: int = _rig.get_child_count()
+	ChunkStreamer.reset()
+	await _await_frames(3)
+	assert_eq(ChunkStreamer.loaded_chunk_count(), 0, "Streamer laedt nach reset() nicht sofort nach")
+	assert_eq(_rig.get_child_count(), 0, "Nach reset() sind keine Chunk-Nodes mehr im Baum (vorher: %d)" % before)
+	assert_eq(ChunkStreamer.loaded_chunk_count(), 0, "Streamer-Buchhaltung geleert")

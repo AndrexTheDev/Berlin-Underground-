@@ -1,0 +1,290 @@
+extends Node
+## ChunkStreamer — haelt nur ein aktives 3x3-Chunk-Grid um den Spieler.
+##
+## Low-End-Kernidee:
+##   * Nachbar-Chunks werden asynchron vorgeladen (ResourceLoader.load_threaded_*
+##     fuer .glb/.tscn) bzw. prozedural im Worker-Thread vorbereitet.
+##   * Entfernte Chunks werden via queue_free() freigegeben und ihre Handles
+##     freigegeben (ResourceLoader.load_threaded_* nur einmal pro Chunk-Koordinate).
+##   * Budget: maximal `max_live_chunks` gleichzeitig im Baum. Tests pruefen, dass
+##     die Node-Zahl konstant bleibt (test_chunk_streaming.gd).
+##
+## Der Streamer kennt drei Quellen pro Chunk, in dieser Prioritaet:
+##   1. gebackene Datei  res://worlds/chunks/chunk_{x}_{y}.tscn
+##   2. gebackene Datei  res://worlds/chunks/chunk_{x}_{y}.glb  (Export aus tools/)
+##   3. prozeduraler Generator (ChunkGenerator) — immer verfuegbar, 0 Bytes Assets.
+
+signal chunk_loaded(coord: Vector2i)
+signal chunk_unloaded(coord: Vector2i)
+signal streaming_stats_changed(loaded: int, pending: int)
+
+@export var grid_radius: int = 1              ## 1 => 3x3 Grid
+@export var max_live_chunks: int = 9
+@export var unload_grace_frames: int = 2
+@export var enable_threaded_load: bool = true
+@export var procedural_fallback: bool = true
+
+const CHUNK_DIR: String = "res://worlds/chunks/"
+const CHUNK_SCENE_PATTERN: String = "chunk_%d_%d.tscn"
+const CHUNK_GLB_PATTERN: String = "chunk_%d_%d.glb"
+
+var player: Node3D = null
+var target_root: Node3D = null
+
+var _loaded: Dictionary = {}                  ## Vector2i -> Node3D
+var _pending: Dictionary = {}                 ## Vector2i -> true
+var _pending_unload: Dictionary = {}          ## Vector2i -> int (Frame-Zaehler)
+var _current_center: Vector2i = Vector2i(-999, -999)
+var _generator_script: Script = null
+var focus_position: Vector3 = Vector3.ZERO    ## Fallback, wenn kein Spieler gebunden ist
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_PAUSABLE
+	_generator_script = load("res://scripts/world/chunk_generator.gd")
+
+
+func reset() -> void:
+	for coord: Vector2i in _loaded.keys():
+		var node: Variant = _loaded[coord]
+		if node != null and is_instance_valid(node):
+			(node as Node).queue_free()
+	_loaded.clear()
+	_pending.clear()
+	_pending_unload.clear()
+	# Zentrum NICHT auf "unbekannt" setzen: sonst laedt der naechste _process-Lauf
+	# sofort wieder nach und reset() waere wirkungslos (Tests + Szenenwechsel).
+	_current_center = _world_to_chunk(focus_position)
+	streaming_stats_changed.emit(0, 0)
+
+
+func bind_player(p: Node3D) -> void:
+	player = p
+	if p != null:
+		focus_position = p.global_position
+
+
+func set_target_root(root: Node3D) -> void:
+	target_root = root
+
+
+## Entfernt Buchhaltungseintraege, deren Nodes bereits freigegeben wurden.
+func prune_invalid() -> int:
+	var removed: int = 0
+	for coord: Vector2i in _loaded.keys():
+		var node: Variant = _loaded[coord]
+		if node == null or not is_instance_valid(node):
+			_loaded.erase(coord)
+			removed += 1
+	return removed
+
+
+func loaded_chunk_count() -> int:
+	return _loaded.size()
+
+
+func pending_count() -> int:
+	return _pending.size()
+
+
+func is_chunk_loaded(coord: Vector2i) -> bool:
+	return _loaded.has(coord)
+
+
+func loaded_coords() -> Array:
+	return _loaded.keys()
+
+
+func _process(_delta: float) -> void:
+	var focus: Vector3 = player.global_position if (player != null and is_instance_valid(player)) else focus_position
+	focus_position = focus
+	var center: Vector2i = _world_to_chunk(focus)
+	if center != _current_center:
+		_current_center = center
+		_refresh_grid(center)
+	_process_pending()
+	_process_unload_queue()
+
+
+func _world_to_chunk(pos: Vector3) -> Vector2i:
+	var half: float = WorldBuilder.get_chunk_size() * float(WorldBuilder.get_grid_dim()) * 0.5
+	var chunk: float = WorldBuilder.get_chunk_size()
+	var cx: int = int(floor((pos.x + half) / chunk))
+	var cy: int = int(floor((pos.z + half) / chunk))
+	# Ausserhalb der Karte: Chunks bleiben aus, aber Koordinaten bleiben trackbar.
+	return Vector2i(cx, cy)
+
+
+func _refresh_grid(center: Vector2i) -> void:
+	var wanted: Dictionary = {}
+	for dx in range(-grid_radius, grid_radius + 1):
+		for dy in range(-grid_radius, grid_radius + 1):
+			var coord := Vector2i(center.x + dx, center.y + dy)
+			if not WorldBuilder.call("is_valid_chunk", coord.x, coord.y):
+				continue
+			wanted[coord] = true
+	# Neue Chunks anfordern (naechste zuerst -> Mitte zuerst laden).
+	var to_load: Array[Vector2i] = []
+	for coord: Vector2i in wanted.keys():
+		if not _loaded.has(coord) and not _pending.has(coord):
+			to_load.append(coord)
+	to_load.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return Vector2(a - center).length_squared() < Vector2(b - center).length_squared())
+	for coord in to_load:
+		_request_chunk(coord)
+	# Nicht mehr benoetigte Chunks zum Freigeben markieren (mit Schonfrist,
+	# damit schnelles Hin-und-Her nicht dauernd neu laedt).
+	for coord: Vector2i in _loaded.keys():
+		if wanted.has(coord):
+			_pending_unload.erase(coord)
+		elif not _pending_unload.has(coord):
+			_pending_unload[coord] = unload_grace_frames
+
+
+func _request_chunk(coord: Vector2i) -> void:
+	# Budget-Grenze: vor dem Laden erst Platz schaffen.
+	if _loaded.size() + _pending.size() >= max_live_chunks + _pending.size():
+		_evict_farthest(1)
+	_pending[coord] = true
+	var scene_path: String = CHUNK_DIR + (CHUNK_SCENE_PATTERN % [coord.x, coord.y])
+	var glb_path: String = CHUNK_DIR + (CHUNK_GLB_PATTERN % [coord.x, coord.y])
+	if enable_threaded_load and ResourceLoader.exists(scene_path):
+		var err: int = ResourceLoader.load_threaded_request(scene_path, "PackedScene")
+		if err == OK:
+			return
+	if ResourceLoader.exists(glb_path):
+		var err2: int = ResourceLoader.load_threaded_request(glb_path, "PackedScene")
+		if err2 == OK:
+			return
+	# Kein gebackenes Asset -> prozedural (sofort, aber billig).
+	_build_procedural(coord)
+
+
+func _process_pending() -> void:
+	if _pending.is_empty():
+		return
+	var finished: Array[Vector2i] = []
+	for coord: Vector2i in _pending.keys():
+		var scene_path: String = CHUNK_DIR + (CHUNK_SCENE_PATTERN % [coord.x, coord.y])
+		var glb_path: String = CHUNK_DIR + (CHUNK_GLB_PATTERN % [coord.x, coord.y])
+		var used_path: String = scene_path if ResourceLoader.exists(scene_path) else glb_path
+		if not ResourceLoader.exists(used_path):
+			finished.append(coord)
+			continue
+		var progress: Array = []
+		var status: int = ResourceLoader.load_threaded_get_status(used_path, progress)
+		match status:
+			ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				continue
+			ResourceLoader.THREAD_LOAD_LOADED:
+				var res: Resource = ResourceLoader.load_threaded_get(used_path)
+				_finalize_chunk(coord, res)
+				finished.append(coord)
+			_:
+				# Fehler -> prozeduraler Fallback statt leerer Flaeche.
+				_build_procedural(coord)
+				finished.append(coord)
+	for coord in finished:
+		_pending.erase(coord)
+	streaming_stats_changed.emit(_loaded.size(), _pending.size())
+
+
+func _finalize_chunk(coord: Vector2i, res: Resource) -> void:
+	if res is PackedScene:
+		var inst: Node = (res as PackedScene).instantiate()
+		if inst is Node3D:
+			_add_chunk_node(coord, inst as Node3D)
+			return
+		inst.free()
+	_build_procedural(coord)
+
+
+func _build_procedural(coord: Vector2i) -> void:
+	if not procedural_fallback or _generator_script == null:
+		return
+	var gen: Node3D = _generator_script.new()
+	if gen.has_method("generate"):
+		gen.call("generate", coord)
+	_add_chunk_node(coord, gen)
+
+
+func _add_chunk_node(coord: Vector2i, node: Node3D) -> void:
+	node.name = "Chunk_%d_%d" % [coord.x, coord.y]
+	# Ziel-Elternknoten bestimmen: explizit gesetzter Root > aktuelle Szene > self.
+	var parent: Node = target_root
+	if parent == null:
+		var tree := Engine.get_main_loop() as SceneTree
+		if tree != null and tree.current_scene != null:
+			parent = tree.current_scene
+	if parent == null:
+		parent = self
+	parent.add_child(node)
+	_loaded[coord] = node
+	_pending.erase(coord)
+	_pending_unload.erase(coord)
+	chunk_loaded.emit(coord)
+	_enforce_budget()
+
+
+func _enforce_budget() -> void:
+	while _loaded.size() > max_live_chunks:
+		_evict_farthest(1)
+
+
+func _evict_farthest(count: int) -> void:
+	if _loaded.is_empty():
+		return
+	var coords: Array = _loaded.keys()
+	var center: Vector2i = _current_center
+	coords.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
+		return Vector2(a - center).length_squared() > Vector2(b - center).length_squared())
+	for i in mini(count, coords.size()):
+		_unload_chunk(coords[i])
+
+
+func _process_unload_queue() -> void:
+	if _pending_unload.is_empty():
+		return
+	var ready_to_drop: Array[Vector2i] = []
+	for coord: Vector2i in _pending_unload.keys():
+		_pending_unload[coord] = int(_pending_unload[coord]) - 1
+		if int(_pending_unload[coord]) <= 0:
+			ready_to_drop.append(coord)
+	for coord in ready_to_drop:
+		_pending_unload.erase(coord)
+		_unload_chunk(coord)
+
+
+func _unload_chunk(coord: Vector2i) -> void:
+	if not _loaded.has(coord):
+		return
+	# Bewusst untypisiert: ein bereits freigegebener Node wuerde bei Zuweisung an
+	# eine typisierte Variable einen "invalid previously freed instance"-Fehler
+	# werfen (passiert, wenn der Elternknoten z. B. beim Szenenwechsel stirbt).
+	var node: Variant = _loaded[coord]
+	_loaded.erase(coord)
+	if node != null and is_instance_valid(node):
+		(node as Node).queue_free()
+	chunk_unloaded.emit(coord)
+	streaming_stats_changed.emit(_loaded.size(), _pending.size())
+
+
+## Sofort alle Chunks um einen Punkt laden (Tests/Teleport).
+func force_load_at(pos: Vector3) -> void:
+	focus_position = pos
+	if player != null and is_instance_valid(player):
+		player.global_position = pos
+	_current_center = Vector2i(-999, -999)
+	_process(0.0)
+
+
+## Synchrones Nachladen warten (nur fuer Tests / Ladebildschirm).
+func wait_for_settle(max_frames: int = 240) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return
+	for i in max_frames:
+		_process_pending()
+		if _pending.is_empty():
+			return
+		await tree.process_frame

@@ -1,0 +1,239 @@
+class_name GameHUD
+extends CanvasLayer
+## GTA-HUD: HP-Balken, Munition, Euro, Fahndungssterne, Minimap, Missionszeile.
+## Bewusst ohne Theme-Ressourcen und ohne Font-Importe (Low-End, 0 Byte Assets).
+
+@export var minimap_size: float = 168.0
+@export var minimap_world_radius: float = 190.0
+
+var player: Node3D = null
+var mission_system: MissionSystem = null
+var police: PoliceDirector = null
+
+var _minimap: Control = null
+var _hp_bar: ProgressBar = null
+var _stars: Array[Label] = []
+var _money_label: Label = null
+var _ammo_label: Label = null
+var _mission_label: Label = null
+var _weapon_label: Label = null
+var _hint_label: Label = null
+var _fps_label: Label = null
+var _crosshair: Control = null
+
+
+func _ready() -> void:
+	layer = 10
+	_build_ui()
+	GameState.money_changed.connect(_on_money_changed)
+	GameState.wanted_level_changed.connect(_on_wanted_changed)
+	GameState.weapon_changed.connect(_on_weapon_changed)
+	_on_money_changed(GameState.money)
+	_on_wanted_changed(GameState.wanted_level)
+	_on_weapon_changed(GameState.weapon_index, GameState.current_weapon())
+
+
+func setup(p: Node3D, missions: MissionSystem, police_dir: PoliceDirector) -> void:
+	player = p
+	mission_system = missions
+	police = police_dir
+	if mission_system != null:
+		mission_system.mission_started.connect(_on_mission_started)
+		mission_system.objective_updated.connect(_on_objective_updated)
+		mission_system.mission_completed.connect(_on_mission_completed)
+
+
+func _build_ui() -> void:
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(root)
+
+	# --- Minimap (unten links)
+	_minimap = Control.new()
+	_minimap.name = "Minimap"
+	_minimap.custom_minimum_size = Vector2(minimap_size, minimap_size)
+	_minimap.position = Vector2(24, 720 - minimap_size - 24)
+	_minimap.size = Vector2(minimap_size, minimap_size)
+	_minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_minimap.draw.connect(_draw_minimap)
+	root.add_child(_minimap)
+
+	# --- HP-Balken (unten Mitte)
+	_hp_bar = ProgressBar.new()
+	_hp_bar.max_value = 100.0
+	_hp_bar.value = 100.0
+	_hp_bar.show_percentage = false
+	_hp_bar.position = Vector2(24, 720 - minimap_size - 62)
+	_hp_bar.size = Vector2(minimap_size, 14)
+	_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_hp_bar)
+
+	# --- Fahndungssterne (oben rechts)
+	for i in 5:
+		var star := Label.new()
+		star.text = "★"
+		star.add_theme_font_size_override("font_size", 26)
+		star.position = Vector2(1280 - 40 - i * 30, 20)
+		star.modulate = Color(0.3, 0.3, 0.3)
+		root.add_child(star)
+		_stars.append(star)
+
+	# --- Geld (oben links)
+	_money_label = Label.new()
+	_money_label.position = Vector2(24, 18)
+	_money_label.add_theme_font_size_override("font_size", 24)
+	_money_label.text = "750 €"
+	root.add_child(_money_label)
+
+	# --- Waffe & Munition (unten rechts)
+	_weapon_label = Label.new()
+	_weapon_label.position = Vector2(1280 - 320, 720 - 92)
+	_weapon_label.size = Vector2(300, 32)
+	_weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_weapon_label.add_theme_font_size_override("font_size", 22)
+	root.add_child(_weapon_label)
+
+	_ammo_label = Label.new()
+	_ammo_label.position = Vector2(1280 - 320, 720 - 62)
+	_ammo_label.size = Vector2(300, 40)
+	_ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_ammo_label.add_theme_font_size_override("font_size", 30)
+	root.add_child(_ammo_label)
+
+	# --- Missionszeile (oben Mitte)
+	_mission_label = Label.new()
+	_mission_label.position = Vector2(320, 62)
+	_mission_label.size = Vector2(640, 32)
+	_mission_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_mission_label.add_theme_font_size_override("font_size", 20)
+	root.add_child(_mission_label)
+
+	_hint_label = Label.new()
+	_hint_label.position = Vector2(320, 94)
+	_hint_label.size = Vector2(640, 28)
+	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_label.add_theme_font_size_override("font_size", 15)
+	_hint_label.modulate = Color(0.85, 0.84, 0.72)
+	root.add_child(_hint_label)
+
+	_fps_label = Label.new()
+	_fps_label.position = Vector2(24, 46)
+	_fps_label.add_theme_font_size_override("font_size", 14)
+	_fps_label.modulate = Color(0.7, 0.75, 0.7)
+	root.add_child(_fps_label)
+
+	# --- Fadenkreuz
+	_crosshair = Control.new()
+	_crosshair.set_anchors_preset(Control.PRESET_CENTER)
+	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_crosshair.draw.connect(func() -> void:
+		var c: Vector2 = Vector2.ZERO
+		_crosshair.draw_line(c + Vector2(-9, 0), c + Vector2(-3, 0), Color(1, 1, 1, 0.8), 1.5)
+		_crosshair.draw_line(c + Vector2(3, 0), c + Vector2(9, 0), Color(1, 1, 1, 0.8), 1.5)
+		_crosshair.draw_line(c + Vector2(0, -9), c + Vector2(0, -3), Color(1, 1, 1, 0.8), 1.5)
+		_crosshair.draw_line(c + Vector2(0, 3), c + Vector2(0, 9), Color(1, 1, 1, 0.8), 1.5)
+	)
+	root.add_child(_crosshair)
+
+
+func _process(_delta: float) -> void:
+	if player != null and is_instance_valid(player):
+		var hp: float = float(player.get("health"))
+		_hp_bar.value = hp
+		_hp_bar.modulate = Color(0.9, 0.2, 0.2) if hp < 35.0 else Color(0.3, 0.85, 0.4)
+	_fps_label.text = "%.0f FPS | %d Chunks | %d Autos | %d Beamte" % [
+		Engine.get_frames_per_second(),
+		ChunkStreamer.loaded_chunk_count(),
+		police.officer_count() if police != null else 0,
+		police.police_cars.size() if police != null else 0,
+	]
+	_update_weapon_text()
+	_minimap.queue_redraw()
+
+
+func _update_weapon_text() -> void:
+	var w: Dictionary = GameState.current_weapon()
+	_weapon_label.text = String(w.get("name", ""))
+	var ammo: int = int(w.get("ammo", -1))
+	_ammo_label.text = "∞" if ammo < 0 else str(ammo)
+
+
+func _draw_minimap() -> void:
+	var center: Vector2 = Vector2(minimap_size, minimap_size) * 0.5
+	var scale: float = (minimap_size * 0.5) / minimap_world_radius
+	_minimap.draw_circle(center, minimap_size * 0.5 - 2.0, Color(0.06, 0.07, 0.08, 0.82))
+	# Strassenraster relativ zum Spieler
+	var origin: Vector3 = player.global_position if player != null else Vector3.ZERO
+	var step: float = WorldBuilder.get_chunk_size()
+	var half: float = step * float(WorldBuilder.get_grid_dim()) * 0.5
+	var start_x: float = floor((origin.x - minimap_world_radius + half) / step) * step - half
+	var x: float = start_x
+	while x < origin.x + minimap_world_radius:
+		var px: float = center.x + (x - origin.x) * scale
+		_minimap.draw_line(Vector2(px, 0), Vector2(px, minimap_size), Color(0.4, 0.42, 0.40, 0.55), 2.0)
+		x += step
+	var start_z: float = floor((origin.z - minimap_world_radius + half) / step) * step - half
+	var z: float = start_z
+	while z < origin.z + minimap_world_radius:
+		var py: float = center.y + (z - origin.z) * scale
+		_minimap.draw_line(Vector2(0, py), Vector2(minimap_size, py), Color(0.4, 0.42, 0.40, 0.55), 2.0)
+		z += step
+	# Fluss
+	var prev: Vector2 = Vector2.ZERO
+	var first: bool = true
+	var rx: float = origin.x - minimap_world_radius
+	while rx <= origin.x + minimap_world_radius:
+		var rz: float = WorldBuilder.river_center_z(rx)
+		var p: Vector2 = center + Vector2((rx - origin.x) * scale, (rz - origin.z) * scale)
+		if not first:
+			_minimap.draw_line(prev, p, Color(0.18, 0.34, 0.55, 0.85), 5.0)
+		prev = p
+		first = false
+		rx += 12.0
+	# Polizei
+	if police != null:
+		for c in police.police_cars:
+			if c == null or not is_instance_valid(c):
+				continue
+			var pv: Vector2 = center + Vector2((c.global_position.x - origin.x) * scale, (c.global_position.z - origin.z) * scale)
+			_minimap.draw_circle(pv, 3.0, Color(0.3, 0.55, 1.0))
+	# Spieler
+	_minimap.draw_circle(center, 4.0, Color(0.95, 0.85, 0.2))
+	_minimap.draw_arc(center, minimap_size * 0.5 - 2.0, 0, TAU, 48, Color(0.95, 0.85, 0.2, 0.7), 2.0)
+
+
+# ------------------------------------------------------------------ Signale
+func _on_money_changed(amount: int) -> void:
+	if _money_label != null:
+		_money_label.text = "%d €" % amount
+
+
+func _on_wanted_changed(level: int) -> void:
+	for i in _stars.size():
+		_stars[i].modulate = Color(1.0, 0.82, 0.15) if i < level else Color(0.28, 0.28, 0.30)
+
+
+func _on_weapon_changed(_index: int, _weapon: Dictionary) -> void:
+	_update_weapon_text()
+
+
+func _on_mission_started(mission: Dictionary) -> void:
+	_mission_label.text = String(mission.get("title", ""))
+	_hint_label.text = String(mission.get("briefing", ""))
+
+
+func _on_objective_updated(_id: String, progress: int, target: int) -> void:
+	if mission_system == null:
+		return
+	_hint_label.text = "Ziel: %d / %d" % [progress, target]
+
+
+func _on_mission_completed(mission: Dictionary) -> void:
+	_mission_label.text = "Auftrag erledigt: %s (+%d €)" % [String(mission.get("title", "")), int(mission.get("reward_eur", 0))]
+	_hint_label.text = ""
+
+
+func set_hp(value: float) -> void:
+	if _hp_bar != null:
+		_hp_bar.value = value

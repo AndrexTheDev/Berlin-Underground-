@@ -1,0 +1,125 @@
+extends Node
+## AudioDirector — zentraler, gedeckelter Sound-Pool.
+##
+## Warum kein AudioStreamPlayer3D pro Prop?
+##   Bei 300+ physikalischen Strassenobjekten waeren das 300 Nodes + 300
+##   AudioServer-Streams. Stattdessen: fester Pool von 24 Playern, Round-Robin,
+##   Distanz-Culling relativ zur Kamera. Das ist der groesste Einzelgewinn fuer
+##   iGPU + 8 GB RAM.
+##
+## Asset-Strategie: alle Sounds werden prozedural erzeugt (AudioStreamWAV aus
+## Sinus/Rausch-Envelopes). Das haelt das Repo frei von urheberrechtlich
+## problematischen Samples und ist zu 100 % lizenzsicher (eigene Generierung).
+
+const POOL_SIZE: int = 24
+const MAX_AUDIBLE_DISTANCE: float = 48.0
+const STREAM_RATE: int = 22050
+
+var _players: Array[AudioStreamPlayer3D] = []
+var _cursor: int = 0
+var _streams: Dictionary = {}
+var _listener: Node3D = null
+var _rng := RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_rng.seed = 0xBE1234
+	_build_streams()
+	_build_pool()
+
+
+func _build_pool() -> void:
+	for i in POOL_SIZE:
+		var p := AudioStreamPlayer3D.new()
+		p.bus = &"SFX"
+		p.max_distance = MAX_AUDIBLE_DISTANCE
+		p.unit_size = 8.0
+		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE
+		p.panning_strength = 0.85
+		add_child(p)
+		_players.append(p)
+
+
+func set_listener(node: Node3D) -> void:
+	_listener = node
+
+
+## Prozedurale Impakt-/Waffen-Sounds.
+## Jeder Eintrag: Sinus-Frequenz, Rauschanteil, Decay-Zeit, Lautstaerke.
+func _build_streams() -> void:
+	_streams[&"wood"] = _synth(180.0, 0.55, 0.10, 0.75)
+	_streams[&"metal"] = _synth(760.0, 0.25, 0.34, 0.6)
+	_streams[&"concrete"] = _synth(110.0, 0.7, 0.08, 0.7)
+	_streams[&"plastic"] = _synth(420.0, 0.45, 0.07, 0.55)
+	_streams[&"glass"] = _synth(1450.0, 0.35, 0.22, 0.5)
+	_streams[&"flesh"] = _synth(95.0, 0.9, 0.14, 0.9)
+	_streams[&"explosion"] = _synth(48.0, 1.0, 0.75, 1.0)
+	_streams[&"gunshot_pistol"] = _synth(240.0, 0.85, 0.16, 0.95)
+	_streams[&"gunshot_shotgun"] = _synth(70.0, 1.0, 0.42, 1.0)
+	_streams[&"gunshot_smg"] = _synth(300.0, 0.7, 0.09, 0.8)
+	_streams[&"melee_swing"] = _synth(620.0, 0.6, 0.11, 0.45)
+	_streams[&"dismember"] = _synth(140.0, 0.95, 0.28, 0.85)
+	_streams[&"siren"] = _synth(880.0, 0.05, 0.9, 0.5)
+	_streams[&"engine"] = _synth(72.0, 0.35, 0.5, 0.45)
+	_streams[&"footstep"] = _synth(150.0, 0.8, 0.06, 0.35)
+
+
+func _synth(freq: float, noise_mix: float, decay: float, volume: float) -> AudioStreamWAV:
+	var count: int = int(STREAM_RATE * maxf(decay, 0.02))
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var phase: float = 0.0
+	for i in count:
+		var t: float = float(i) / STREAM_RATE
+		var env: float = exp(-t / maxf(decay * 0.35, 0.005))
+		phase += TAU * freq * (1.0 + 0.6 * env) / STREAM_RATE
+		var tone: float = sin(phase)
+		var noise: float = _rng.randf_range(-1.0, 1.0)
+		var sample: float = lerpf(tone, noise, noise_mix) * env * volume
+		sample = clampf(sample, -1.0, 1.0)
+		var v: int = int(sample * 32767.0)
+		data.encode_s16(i * 2, v)
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = STREAM_RATE
+	stream.stereo = false
+	stream.data = data
+	return stream
+
+
+func _pick_player() -> AudioStreamPlayer3D:
+	var p: AudioStreamPlayer3D = _players[_cursor]
+	_cursor = (_cursor + 1) % POOL_SIZE
+	return p
+
+
+func play_impact(material: StringName, world_pos: Vector3, loudness: float = 1.0) -> void:
+	var key: StringName = material if _streams.has(material) else &"concrete"
+	play_at(key, world_pos, clampf(loudness, 0.1, 1.0), _rng.randf_range(0.85, 1.2))
+
+
+func play_at(stream_key: StringName, world_pos: Vector3, volume: float = 1.0, pitch: float = 1.0) -> void:
+	if not _streams.has(stream_key):
+		return
+	if _listener != null and is_instance_valid(_listener):
+		if _listener.global_position.distance_to(world_pos) > MAX_AUDIBLE_DISTANCE:
+			return
+	var p: AudioStreamPlayer3D = _pick_player()
+	p.stream = _streams[stream_key]
+	p.global_position = world_pos
+	p.volume_db = linear_to_db(clampf(volume, 0.01, 1.0))
+	p.pitch_scale = pitch
+	p.play()
+
+
+func get_stream(stream_key: StringName) -> AudioStreamWAV:
+	return _streams.get(stream_key, null)
+
+
+func stream_count() -> int:
+	return _streams.size()
+
+
+func pool_size() -> int:
+	return _players.size()

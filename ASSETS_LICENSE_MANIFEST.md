@@ -1,0 +1,108 @@
+# ASSETS & LICENSE MANIFEST — Berlin Underground
+
+**Stand:** 2026-12-01 · **Repo:** AndrexTheDev/Berlin-Underground-
+
+> Regel dieses Projekts: Was im Repo liegt, muss unter einer Lizenz stehen, die
+> Weiterverbreitung erlaubt. Alles, was das nicht erfüllt (Mixamo-Rohdaten,
+> Sonniss-GDC-Samples, kommerzielle CC-BY-NC-Assets), kommt **nicht** ins Repo —
+> auch nicht als „nur zum Testen". Keine derartigen Daten werden für
+> ML-Training verwendet.
+
+---
+
+## 1. Was tatsächlich im Repo liegt
+
+| Kategorie | Datei(en) | Herkunft | Lizenz | Nachweis |
+|---|---|---|---|---|
+| Engine | Godot 4.7.2 Editor-Build (headless) | aus `github.com/godotengine/godot` Quelltar, hier gebaut | MIT | `addons/gut/LICENSE.md`, Build-Log in `RUN_AND_OPTIMIZE.md` |
+| Testframework | `addons/gut/**` (Gut 9.7.1) | github.com/bitwes/Gut | MIT | `addons/gut/LICENSE.md` |
+| Stadtgeometrie (Chunks) | `worlds/chunks/chunk_*.glb` | **eigene Generierung** (`tools/build_chunks.py`) | CC0 (eigene Autorenschaft) | dieser Eintrag |
+| Stadtgeometrie (Runtime) | `scripts/world/chunk_generator.gd` | eigene Generierung | CC0 | dieser Eintrag |
+| Prozedurale Props/Charaktere/Fahrzeuge | `scripts/**` | eigene Generierung (BoxMesh/Primitive) | CC0 | dieser Eintrag |
+| Blut-Shader | `shaders/blood_splat.gdshader` | eigene Autorenschaft | CC0 | dieser Eintrag |
+| Sounds | `scripts/game/audio_director.gd` (synthetisiert zur Laufzeit) | eigene Generierung (Sinus + Rauschen, `AudioStreamWAV`) | CC0 | dieser Eintrag |
+| UI | `scripts/ui/hud.gd` (Control-Nodes, keine Fontdateien) | eigene Generierung | CC0 | dieser Eintrag |
+| Missionsdaten | `data/missions.json` | eigene Autorenschaft | CC0 | dieser Eintrag |
+| Icon | `icon.svg` | eigene Autorenschaft | CC0 | dieser Eintrag |
+
+**Fazit:** Der aktuelle Stand enthält **null Fremd-Assets**. Damit ist das Repo
+zu 100 % weiterverbreitbar, auch öffentlich und unter MIT.
+
+---
+
+## 2. Vorgesehene CC0-Quellen für die nächste Asset-Stufe
+
+Diese Quellen sind geprüft und dürfen ergänzt werden. Sie sind **noch nicht**
+eingecheckt, weil im Build-Sandbox kein Zugriff auf die jeweiligen CDNs besteht
+(Allowlist: github.com, api.github.com, pypi.org, registry.npmjs.org). Die
+Download-Skripte sind vorbereitet (`tools/asset_fetch.py`, siehe Abschnitt 5).
+
+| Quelle | Inhalt | Lizenz | URL |
+|---|---|---|---|
+| ambientCG | PBR-Texturen: Asphalt, Altbau-Putz, Klinker, Beton, Kopfsteinpflaster | CC0 1.0 | https://ambientcg.com/ |
+| Poly Haven | HDRIs (Berlin-Dämmerung), zusätzliche PBR-Sets | CC0 1.0 | https://polyhaven.com/ |
+| Kenney | Props, Fahrzeuge, UI-Pakete („Car Kit", „City Kit") | CC0 1.0 | https://kenney.nl/assets |
+| Quaternius | Charaktere + Universal Animation Library | CC0 1.0 | https://quaternius.com/ |
+| The Base Mesh | Basismeshes (humanoid) | CC0 1.0 | https://thebasemesh.com/ |
+| Freesound | Aufprall-/Umgebungs-Samples, **streng auf CC0 gefiltert** | CC0 1.0 | https://freesound.org/search/?f=license:%22Creative+Commons+0%22 |
+| Berlin Open Data | LoD2-Gebäudemodell (CityGML), Startsektor Mitte | Datenlizenz Deutschland – Zero 2.0 | https://daten.berlin.de/datensaetze/3d-geometrien-von-gebaeuden-lod2 |
+| OpenStreetMap | Straßen, Bahntrassen, Spree, Parks (via Blosm) | ODbL 1.0 (Attribution!) | https://www.openstreetmap.org/copyright |
+| Blosm (Blender-Addon) | OSM-/GeoJSON-Import | GPL-3.0 (Addon), Daten ODbL | https://github.com/vvoovv/blosm |
+
+### Attributionspflichten
+* **ODbL (OSM-Daten):** Bei Auslieferung mit OSM-Daten muss im Spiel ein
+  Attributionstext sichtbar sein: „© OpenStreetMap contributors, ODbL 1.0".
+  Der HUD-About-Screen ist dafür vorbereitet (`docs/ATTRIBUTION.md`).
+* **DL-DE-Zero-2.0 (LoD2):** Keine Namensnennung nötig, Quellenangabe ist
+  freiwillig — wird in `CHANGELOG_AUTONOMOUS.md` dennoch dokumentiert.
+* **CC0:** Keine Pflicht. Wir dokumentieren trotzdem jede Datei hier.
+
+---
+
+## 3. Code-Lizenzen (Fremdcode, nachimplementiert oder eingebettet)
+
+| Projekt | Lizenz | Verwendung | Status |
+|---|---|---|---|
+| Godot Engine 4.7.2 | MIT | Engine | unverändert, headless aus Quellen gebaut |
+| Gut 9.7.1 (bitwes/Gut) | MIT | Testframework | `addons/gut` unverändert eingecheckt |
+| DAShoe1/Godot-Easy-Vehicle-Physics | MIT | Idee/Parameter des Raycast-Fahrwerks | **nachimplementiert** in `scripts/vehicles/vehicle_controller.gd` (kein Code kopiert, nur Konzept + Federn/Dämpfer-Kalibrierung) |
+| Seerban/godot-vehicle | MIT | Dual-Mode-Verkehrsmuster (kinematisch ↔ Physik) | nachimplementiert in `scripts/vehicles/traffic_manager.gd` |
+| Alenvei/Dismemberment_Tutorial_Godot4.2 | MIT | Dismemberment-Ansatz (Bone-Scale + Stumpf + Gib) | nachimplementiert in `scripts/actors/humanoid_actor.gd` |
+| Jolt Physics | MIT | Physik-Backend (in Godot integriert) | `3d/physics_engine="Jolt Physics"` |
+| gdtoolkit (Scony/godot-gdscript-toolkit) | MIT | Linting/Formatting im CI | nur Entwicklungswerkzeug, nicht ausgeliefert |
+| @satelliteoflove/godot-mcp | MIT | MCP-Brücke zum Editor (optional) | nicht eingebunden, siehe `docs/MCP_NOTES.md` |
+
+---
+
+## 4. Harte Verbote (dokumentiert, damit sie nicht versehentlich passieren)
+
+1. **Mixamo-Rohdateien** dürfen nicht in dieses Repository (public/MIT).
+   Ein etwaiger lokaler Test-Import bleibt ausschließlich in `~/.cache/` oder
+   `build/` (gitignored) und wird nie committet, nie weitergegeben, nie für
+   ML-Training verwendet.
+2. **Sonniss GDC-Soundpakete** sind ausgeschlossen — nicht committen, nicht
+   trainieren, nicht weitergeben.
+3. **figurophobia/gore** ist **keine** Gore-Bibliothek, sondern das Godot
+   RE Toolkit (Reverse Engineering). Wird nicht verwendet.
+4. Keine Assets ohne eindeutige Lizenz. Unbekannte Lizenz = nicht verwenden.
+
+---
+
+## 5. Reproduzierbare Beschaffung
+
+```bash
+# 1) Prozedurale Assets (funktionieren ohne Netz, 100 % CC0)
+python3 tools/build_chunks.py --out worlds/chunks --chunks 10
+blender -b -P tools/blender_export.py -- --mode all --out assets
+
+# 2) CC0-Assets von den oben gelisteten Quellen (benötigt Internetzugang)
+python3 tools/asset_fetch.py --targets kenney,quaternius,ambientcg --out assets/external
+# -> schreibt assets/external/MANIFEST.generated.md mit SHA256 + Lizenz pro Datei
+
+# 3) Berlin LoD2 (CityGML) / OSM-Fallback
+python3 tools/geo_fetch.py --source lod2 --bbox 13.4000,52.5150,13.4250,52.5300
+python3 tools/geo_fetch.py --source osm  --bbox 13.4000,52.5150,13.4250,52.5300
+```
+
+Jeder Fetch-Lauf **muss** anschließend in Abschnitt 1 dieser Datei eingetragen
+werden (Datei, Quelle, Lizenz, SHA256). Das ist Teil der Definition of Done.

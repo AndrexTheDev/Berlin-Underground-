@@ -1,0 +1,10 @@
+# gdtoolkit / gdlint config — Berlin Underground
+# Regeln, die echte Bugs finden (falsche Argumente, Tippfehler), bleiben aktiv.
+# Reine Stilregeln (Zeilenlaenge/Definitionsreihenfolge) sind hier gelockert.
+max-line-length: 200
+max-public-methods: 40
+disable:
+  - class-definitions-order
+  - class-variable-name
+  - function-name
+  - unused-argument

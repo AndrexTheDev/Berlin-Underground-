@@ -1,0 +1,491 @@
+class_name HumanoidActor
+extends CharacterBody3D
+## Humanoid-NPC mit Ragdoll, Health und vollstaendigem Postal-2-Dismemberment.
+##
+## Skelett-Struktur (bewusst 13 Kernelemente, KEINE Finger):
+##   pelvis -> spine -> chest -> neck -> head
+##                        -> upperarm_l/r -> forearm_l/r
+##                        -> thigh_l/r -> shin_l/r
+##
+## Warum ein manuell aufgebautes Skelett statt Quaternius-Rig?
+##   Quaternius-Figuren (CC0) haben ein stark vereinfachtes Rig, dessen
+##   PhysicalBone3D-Konvertierung in Godot unvollstaendige Endknochen erzeugt.
+##   Der Auftrag verlangt ausdruecklich die manuelle Ergaenzung fehlender
+##   Endknochen. Hier wird das Skelett komplett deterministisch erzeugt:
+##   identische Knochennamen fuer Meshes, Hitboxen, PhysicalBones und Gibs.
+##   Ein optionaler GLB-Skin (Quaternius, CC0) kann spaeter meshes ersetzen,
+##   ohne dass die Ragdoll-/Dismemberment-Logik angefasst werden muss.
+
+signal died(actor: HumanoidActor)
+signal damaged(amount: float, source: StringName)
+signal dismembered(bone_name: StringName)
+
+const BONE_PELVIS := &"pelvis"
+const BONE_SPINE := &"spine"
+const BONE_CHEST := &"chest"
+const BONE_NECK := &"neck"
+const BONE_HEAD := &"head"
+const BONE_UPPERARM_L := &"upperarm_l"
+const BONE_UPPERARM_R := &"upperarm_r"
+const BONE_FOREARM_L := &"forearm_l"
+const BONE_FOREARM_R := &"forearm_r"
+const BONE_THIGH_L := &"thigh_l"
+const BONE_THIGH_R := &"thigh_r"
+const BONE_SHIN_L := &"shin_l"
+const BONE_SHIN_R := &"shin_r"
+
+## Alle Knochen mit Halbbreite/Halbhoehe fuer Mesh + Kollision (10-15% schmaler
+## als das sichtbare Mesh — Vorgabe aus dem Auftrag).
+const BONE_LAYOUT := {
+	&"pelvis": {"offset": Vector3(0, 0.95, 0), "size": Vector3(0.30, 0.20, 0.20), "parent": &"", "detachable": false},
+	&"spine": {"offset": Vector3(0, 0.22, 0), "size": Vector3(0.16, 0.20, 0.12), "parent": &"pelvis", "detachable": true},
+	&"chest": {"offset": Vector3(0, 0.38, 0), "size": Vector3(0.19, 0.22, 0.13), "parent": &"spine", "detachable": true},
+	&"neck": {"offset": Vector3(0, 0.26, 0), "size": Vector3(0.07, 0.07, 0.07), "parent": &"chest", "detachable": false},
+	&"head": {"offset": Vector3(0, 0.18, 0), "size": Vector3(0.11, 0.14, 0.12), "parent": &"neck", "detachable": true},
+	&"upperarm_l": {"offset": Vector3(-0.24, 0.10, 0), "size": Vector3(0.07, 0.16, 0.07), "parent": &"chest", "detachable": true},
+	&"upperarm_r": {"offset": Vector3(0.24, 0.10, 0), "size": Vector3(0.07, 0.16, 0.07), "parent": &"chest", "detachable": true},
+	&"forearm_l": {"offset": Vector3(0, -0.19, 0), "size": Vector3(0.06, 0.15, 0.06), "parent": &"upperarm_l", "detachable": true},
+	&"forearm_r": {"offset": Vector3(0, -0.19, 0), "size": Vector3(0.06, 0.15, 0.06), "parent": &"upperarm_r", "detachable": true},
+	&"thigh_l": {"offset": Vector3(-0.11, -0.06, 0), "size": Vector3(0.09, 0.19, 0.09), "parent": &"pelvis", "detachable": true},
+	&"thigh_r": {"offset": Vector3(0.11, -0.06, 0), "size": Vector3(0.09, 0.19, 0.09), "parent": &"pelvis", "detachable": true},
+	&"shin_l": {"offset": Vector3(0, -0.22, 0), "size": Vector3(0.07, 0.18, 0.07), "parent": &"thigh_l", "detachable": true},
+	&"shin_r": {"offset": Vector3(0, -0.22, 0), "size": Vector3(0.07, 0.18, 0.07), "parent": &"thigh_r", "detachable": true},
+}
+
+@export var max_health: float = 100.0
+@export var is_police: bool = false
+@export var walk_speed: float = 2.2
+@export var dismember_threshold_damage: float = 18.0
+@export var body_tint: Color = Color(0.62, 0.58, 0.55)
+
+var health: float = 100.0
+var dead: bool = false
+var ragdoll_active: bool = false
+
+var skeleton: Skeleton3D = null
+var simulator: PhysicalBoneSimulator3D = null
+var visual_root: Node3D = null
+var bone_meshes: Dictionary = {}      ## StringName -> MeshInstance3D
+var bone_bones: Dictionary = {}       ## StringName -> PhysicalBone3D
+var bone_hitboxes: Dictionary = {}    ## StringName -> Area3D
+var detached: Dictionary = {}         ## StringName -> true
+var capsule: CollisionShape3D = null
+
+var _bleed_timers: Dictionary = {}
+var _stump_meshes: Dictionary = {}
+var _last_attacker: Node = null
+var _wander_target: Vector3 = Vector3.ZERO
+var _wander_timer: float = 0.0
+
+
+func _ready() -> void:
+	add_to_group(&"humanoids")
+	collision_layer = 1 << 2
+	collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5)
+	health = max_health
+	_build_capsule()
+	_build_skeleton()
+	_build_bone_meshes()
+	_build_hitboxes()
+	_build_physical_bones()
+
+
+# ------------------------------------------------------------------ Aufbau
+func _build_capsule() -> void:
+	capsule = CollisionShape3D.new()
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.34
+	shape.height = 1.75
+	capsule.shape = shape
+	capsule.position = Vector3(0, 0.88, 0)
+	add_child(capsule)
+
+
+func _build_skeleton() -> void:
+	skeleton = Skeleton3D.new()
+	skeleton.name = "Skeleton3D"
+	add_child(skeleton)
+	# Wurzel
+	var root_idx: int = skeleton.add_bone(String(BONE_PELVIS))
+	skeleton.set_bone_rest(root_idx, Transform3D(Basis.IDENTITY, Vector3(0, 0.95, 0)))
+	skeleton.set_bone_pose_position(root_idx, Vector3(0, 0.95, 0))
+	# Restliche Knochen in Eltern-Reihenfolge
+	var order: Array = [BONE_SPINE, BONE_CHEST, BONE_NECK, BONE_HEAD,
+		BONE_UPPERARM_L, BONE_UPPERARM_R, BONE_FOREARM_L, BONE_FOREARM_R,
+		BONE_THIGH_L, BONE_THIGH_R, BONE_SHIN_L, BONE_SHIN_R]
+	for bone: StringName in order:
+		var layout: Dictionary = BONE_LAYOUT[bone]
+		var parent: StringName = layout["parent"]
+		var parent_idx: int = skeleton.find_bone(String(parent))
+		var idx: int = skeleton.add_bone(String(bone))
+		skeleton.set_bone_parent(idx, parent_idx)
+		var offset: Vector3 = layout["offset"]
+		skeleton.set_bone_rest(idx, Transform3D(Basis.IDENTITY, offset))
+		skeleton.set_bone_pose_position(idx, offset)
+	visual_root = Node3D.new()
+	visual_root.name = "Visual"
+	skeleton.add_child(visual_root)
+
+
+func _build_bone_meshes() -> void:
+	for bone: StringName in BONE_LAYOUT.keys():
+		var layout: Dictionary = BONE_LAYOUT[bone]
+		var size: Vector3 = layout["size"]
+		var mi := MeshInstance3D.new()
+		mi.name = "Mesh_%s" % String(bone)
+		var box := BoxMesh.new()
+		box.size = size * 2.0
+		mi.mesh = box
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = body_tint if bone != BONE_HEAD else body_tint.lightened(0.16)
+		mat.roughness = 0.85
+		mi.material_override = mat
+		var bone_idx: int = skeleton.find_bone(String(bone))
+		var attach := BoneAttachment3D.new()
+		attach.name = "Attach_%s" % String(bone)
+		attach.bone_idx = bone_idx
+		skeleton.add_child(attach)
+		attach.add_child(mi)
+		bone_meshes[bone] = mi
+		# Blutende Stumpf-Kappe, zunaechst unsichtbar.
+		var stump := MeshInstance3D.new()
+		stump.name = "Stump_%s" % String(bone)
+		var sphere := SphereMesh.new()
+		sphere.radius = maxf(size.x, maxf(size.y, size.z)) * 0.9
+		sphere.height = sphere.radius * 1.5
+		stump.mesh = sphere
+		var smat := StandardMaterial3D.new()
+		smat.albedo_color = Color(0.36, 0.03, 0.03)
+		smat.roughness = 0.35
+		stump.material_override = smat
+		stump.visible = false
+		attach.add_child(stump)
+		_stump_meshes[bone] = stump
+
+
+func _build_hitboxes() -> void:
+	# Area3D pro Knochen auf Layer 6 (CombatHitboxes) -> gezielte Treffer.
+	for bone: StringName in BONE_LAYOUT.keys():
+		var layout: Dictionary = BONE_LAYOUT[bone]
+		var area := Area3D.new()
+		area.name = "Hitbox_%s" % String(bone)
+		area.collision_layer = 1 << 5
+		area.collision_mask = 0
+		area.monitoring = false
+		area.monitorable = false
+		area.set_meta(&"bone", bone)
+		area.set_meta(&"owner_actor", self)
+		var size: Vector3 = layout["size"]
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		# 12 % schmaler als das Mesh.
+		box.size = size * 2.0 * 0.88
+		cs.shape = box
+		area.add_child(cs)
+		var bone_idx: int = skeleton.find_bone(String(bone))
+		var attach := BoneAttachment3D.new()
+		attach.bone_idx = bone_idx
+		skeleton.add_child(attach)
+		attach.add_child(area)
+		bone_hitboxes[bone] = area
+
+
+func _build_physical_bones() -> void:
+	simulator = PhysicalBoneSimulator3D.new()
+	simulator.name = "PhysicalBoneSimulator3D"
+	skeleton.add_child(simulator)
+	for bone: StringName in BONE_LAYOUT.keys():
+		var layout: Dictionary = BONE_LAYOUT[bone]
+		var pb := PhysicalBone3D.new()
+		pb.name = "PB_%s" % String(bone)
+		var bone_idx: int = skeleton.find_bone(String(bone))
+		pb.bone_name = bone
+		# Layer 4 (RagdollBones) — kollidiert NICHT mit Layer 3 (Charakterkapseln).
+		pb.collision_layer = 1 << 3
+		pb.collision_mask = (1 << 0) | (1 << 1) | (1 << 3) | (1 << 4)
+		var cs := CollisionShape3D.new()
+		var shape := CapsuleShape3D.new()
+		var size: Vector3 = layout["size"]
+		shape.radius = maxf(minf(size.x, size.z) * 0.86, 0.035)
+		shape.height = maxf(size.y * 2.0 * 0.86, shape.radius * 2.2)
+		cs.shape = shape
+		pb.add_child(cs)
+		pb.mass = 2.2 if bone == BONE_PELVIS or bone == BONE_CHEST else 1.0
+		if bone == BONE_HEAD:
+			pb.mass = 1.6
+		simulator.add_child(pb)
+		bone_bones[bone] = pb
+		# 6DOF-Gelenke fuer realistische, aber stabile Ragdolls.
+		_configure_joint(pb, bone)
+
+
+func _configure_joint(pb: PhysicalBone3D, bone: StringName) -> void:
+	# Godot 4.7 bindet die Gelenkgrenzen als Properties "joint_constraints/*"
+	# (Cone-Twist: swing_span/twist_span, Hinge: angular_limit_lower/upper).
+	# Die frueheren JointLimits-JointConstraints-Objekte existieren ab 4.4+ nicht
+	# mehr als eigene Klasse -> Selbstheilung statt toter API.
+	var name_str: String = String(bone)
+	var is_limb: bool = name_str.begins_with("upperarm") or name_str.begins_with("thigh")
+	var is_elbow: bool = name_str.begins_with("forearm") or name_str.begins_with("shin")
+	pb.set("joint_offset", Transform3D(Basis.IDENTITY, BONE_LAYOUT[bone]["offset"] as Vector3))
+	# Achtung: PhysicalBone3D hat in 4.7 KEIN 'joint_axis'-Property (frueher gab es
+	# eine Achse pro Typ). Die Gelenkausrichtung laeuft ueber 'joint_rotation'.
+	if is_elbow:
+		# Ellenbogen/Knie: Scharnier mit klarer Grenze.
+		pb.joint_type = PhysicalBone3D.JOINT_TYPE_HINGE
+		pb.set("joint_rotation", Vector3(0.0, 0.0, PI * 0.5))
+		pb.set("joint_constraints/angular_limit_enabled", true)
+		pb.set("joint_constraints/angular_limit_lower", -110.0)
+		pb.set("joint_constraints/angular_limit_upper", 5.0)
+	elif is_limb:
+		# Schulter/Huefte: Kegel (Cone-Twist).
+		pb.joint_type = PhysicalBone3D.JOINT_TYPE_CONE
+		pb.set("joint_rotation", Vector3(0.0, 0.0, PI * 0.5))
+		pb.set("joint_constraints/swing_span", 80.0)
+		pb.set("joint_constraints/twist_span", 60.0)
+	else:
+		# Wirbel/Hals: eng gefuehrter Kegel.
+		pb.joint_type = PhysicalBone3D.JOINT_TYPE_CONE
+		pb.set("joint_constraints/swing_span", 32.0)
+		pb.set("joint_constraints/twist_span", 30.0)
+	pb.can_sleep = true
+	pb.linear_damp = 0.6
+	pb.angular_damp = 1.2
+
+
+# ------------------------------------------------------------- KI & Bewegung
+func _physics_process(delta: float) -> void:
+	if dead:
+		return
+	_wander_timer -= delta
+	if _wander_timer <= 0.0:
+		_wander_timer = randf_range(3.0, 7.0)
+		var angle: float = randf() * TAU
+		_wander_target = global_position + Vector3(cos(angle), 0, sin(angle)) * randf_range(4.0, 14.0)
+		if not WorldBuilder.can_build_at(_wander_target.x, _wander_target.z):
+			_wander_target = WorldBuilder.nearest_street_point(global_position)
+	var to_target: Vector3 = _wander_target - global_position
+	to_target.y = 0.0
+	if to_target.length() > 0.6:
+		var dir: Vector3 = to_target.normalized()
+		velocity.x = dir.x * walk_speed
+		velocity.z = dir.z * walk_speed
+		look_at(global_position + dir, Vector3.UP)
+	else:
+		velocity.x = 0.0
+		velocity.z = 0.0
+	if not is_on_floor():
+		velocity.y -= 24.0 * delta
+	move_and_slide()
+	_tick_bleeding(delta)
+
+
+func _tick_bleeding(delta: float) -> void:
+	for bone: StringName in _bleed_timers.keys():
+		var remaining: float = float(_bleed_timers[bone]) - delta
+		_bleed_timers[bone] = remaining
+		if remaining <= 0.0:
+			_bleed_timers.erase(bone)
+			continue
+		var mi: MeshInstance3D = bone_meshes.get(bone, null)
+		if mi == null or not is_instance_valid(mi):
+			continue
+		if randf() < 0.25:
+			var world_pos: Vector3 = mi.global_position
+			GorePool.spawn_decal(world_pos, Vector3.UP, randf_range(0.35, 0.7))
+
+
+# ------------------------------------------------------------------ Schaden
+func apply_hit(info: Dictionary) -> void:
+	if dead:
+		# Nach dem Tod treffen Schuesse die Ragdoll -> zusaetzlicher Impuls.
+		var bone: StringName = _nearest_bone_to_position(info.get("position", global_position))
+		_impulse_bone(bone, info.get("direction", Vector3.UP), 4.0)
+		return
+	var damage: float = float(info.get("damage", 0.0))
+	_last_attacker = info.get("attacker", null)
+	health -= damage
+	damaged.emit(damage, StringName(info.get("source", &"unknown")))
+	var hit_pos: Vector3 = info.get("position", global_position)
+	var dir: Vector3 = info.get("direction", Vector3.UP)
+	var bone: StringName = _nearest_bone_to_position(hit_pos)
+	# Blutspritzer + Fontäne
+	GorePool.spawn_decal(hit_pos + dir * -0.4, -dir, randf_range(0.6, 1.4))
+	GorePool.spawn_blood_burst(hit_pos, dir, clampf(damage / 30.0, 0.4, 2.0))
+	AudioDirector.play_at(&"flesh", hit_pos, 0.8, randf_range(0.9, 1.15))
+	if health <= 0.0:
+		die(dir, info)
+		if bool(info.get("dismember", false)):
+			dismember(bone, dir)
+		return
+	var wants_dismember: bool = bool(info.get("dismember", false))
+	if wants_dismember and damage >= dismember_threshold_damage * 0.5:
+		dismember(bone, dir)
+	elif damage >= dismember_threshold_damage and randf() < 0.25:
+		dismember(bone, dir)
+
+
+func die(direction: Vector3 = Vector3.UP, info: Dictionary = {}) -> void:
+	if dead:
+		return
+	dead = true
+	health = 0.0
+	# CharacterBody3D-Kapsel deaktivieren, damit sie die Ragdoll nicht blockiert.
+	if capsule != null:
+		capsule.disabled = true
+	collision_layer = 0
+	collision_mask = 0
+	velocity = Vector3.ZERO
+	_set_collision_disabled_recursive(self)
+	simulator.physical_bones_start_simulation()
+	ragdoll_active = true
+	# Impuls erst nach einem Physik-Frame anwenden (Bones muessen initialisiert sein).
+	_apply_post_spawn_impulse(direction, info)
+	if is_police:
+		GameState.escalate_wanted(2)
+	else:
+		GameState.escalate_wanted(1)
+	died.emit(self)
+
+
+func _apply_post_spawn_impulse(direction: Vector3, info: Dictionary) -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	await tree.physics_frame
+	if not is_instance_valid(self):
+		return
+	var strength: float = float(info.get("impulse", 26.0))
+	var bone: StringName = _nearest_bone_to_position(info.get("position", global_position))
+	_impulse_bone(bone, direction, strength)
+
+
+func _impulse_bone(bone: StringName, direction: Vector3, strength: float) -> void:
+	var pb: PhysicalBone3D = bone_bones.get(bone, null)
+	if pb == null or not is_instance_valid(pb) or not pb.is_inside_tree():
+		return
+	var dir: Vector3 = direction.normalized() if direction.length_squared() > 0.001 else Vector3.UP
+	pb.apply_central_impulse(dir * strength * pb.mass)
+
+
+func _set_collision_disabled_recursive(node: Node) -> void:
+	for child in node.get_children():
+		if child is CollisionShape3D and child != capsule:
+			(child as CollisionShape3D).disabled = true
+		_set_collision_disabled_recursive(child)
+
+
+# -------------------------------------------------------------- Dismemberment
+## Trennt den angegebenen Knochen: Mesh unsichtbar, Stumpf sichtbar,
+## Gib-RigidBody mit Blutfontäne, bleibender Schaden ueber Zeit.
+func dismember(bone: StringName, direction: Vector3 = Vector3.UP) -> bool:
+	if detached.has(bone):
+		return false
+	var layout: Dictionary = BONE_LAYOUT.get(bone, {})
+	if layout.is_empty() or not bool(layout.get("detachable", false)):
+		# Nicht abtrennbare Knochen (Pelvis/Neck): nur starker Blutverlust.
+		_bleed_timers[bone] = 6.0
+		return false
+	if String(bone) == String(BONE_HEAD) and not dead:
+		# Enthauptung ist immer toedlich.
+		health = 0.0
+	detached[bone] = true
+	# 1) Knochen auf 0.001 skalieren (Vorgabe: Mesh verschwindet, Hitbox tot).
+	var mi: MeshInstance3D = bone_meshes.get(bone, null)
+	if mi != null and is_instance_valid(mi):
+		mi.scale = Vector3.ONE * 0.001
+		mi.visible = false
+	var hitbox: Area3D = bone_hitboxes.get(bone, null)
+	if hitbox != null and is_instance_valid(hitbox):
+		hitbox.set_deferred(&"monitorable", false)
+		for c in hitbox.get_children():
+			if c is CollisionShape3D:
+				(c as CollisionShape3D).set_deferred(&"disabled", true)
+	# 2) Stumpf-Kappe am Elternknochen sichtbar schalten.
+	var parent_bone: StringName = StringName(layout.get("parent", &"chest"))
+	var stump: MeshInstance3D = _stump_meshes.get(parent_bone, null)
+	if stump != null and is_instance_valid(stump):
+		stump.visible = true
+	# 3) Gib als RigidBody3D spawnen (budgetiert ueber GorePool).
+	_spawn_gib(bone, direction)
+	# 4) Dauerblutung am Stumpf.
+	_bleed_timers[parent_bone] = 14.0
+	AudioDirector.play_at(&"dismember", global_position, 1.0, randf_range(0.9, 1.1))
+	GorePool.spawn_blood_burst(global_position + Vector3.UP * 1.2, direction, 1.6)
+	dismembered.emit(bone)
+	if not dead:
+		# Verlust eines Gliedes ist ein schwerer Treffer. Enthauptung (health = 0
+		# oben) toetet sofort: Ragdoll startet, Actor bleibt nicht "leblos stehen".
+		if health <= 0.0:
+			die(direction, {"impulse": 18.0, "position": global_position + Vector3.UP})
+		else:
+			health = maxf(health - 22.0, 1.0)
+	return true
+
+
+func _spawn_gib(bone: StringName, direction: Vector3) -> void:
+	var layout: Dictionary = BONE_LAYOUT[bone]
+	var size: Vector3 = layout["size"]
+	var gib := RigidBody3D.new()
+	gib.name = "Gib_%s" % String(bone)
+	gib.collision_layer = 1 << 1  # wie Props (Layer 2) -> kollidiert mit Welt & Charakteren
+	gib.collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 5)
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size * 2.0
+	cs.shape = box
+	gib.add_child(cs)
+	var mi := MeshInstance3D.new()
+	var mesh_box := BoxMesh.new()
+	mesh_box.size = size * 2.0
+	mi.mesh = mesh_box
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.55, 0.12, 0.10)
+	mat.roughness = 0.4
+	mi.material_override = mat
+	gib.add_child(mi)
+	var bone_mi: MeshInstance3D = bone_meshes.get(bone, null)
+	var spawn_pos: Vector3 = bone_mi.global_position if bone_mi != null else global_position + Vector3.UP
+	gib.mass = 1.4
+	gib.linear_damp = 0.4
+	# Registrierung im Pool: gib dem Pool den Node vor dem Einhaengen.
+	if not GorePool.register_gib(gib):
+		gib.free()
+		return
+	gib.global_position = spawn_pos
+	var dir: Vector3 = direction.normalized() if direction.length_squared() > 0.001 else Vector3.UP
+	gib.apply_central_impulse(dir * 14.0 + Vector3.UP * 6.0)
+	# Blutfahne hinterher.
+	GorePool.spawn_decal(spawn_pos, Vector3.UP, randf_range(0.5, 1.0))
+
+
+func is_dismembered(bone: StringName) -> bool:
+	return detached.has(bone)
+
+
+func get_detached_count() -> int:
+	return detached.size()
+
+
+func _nearest_bone_to_position(world_pos: Vector3) -> StringName:
+	var best: StringName = BONE_CHEST
+	var best_dist: float = INF
+	for bone: StringName in bone_hitboxes.keys():
+		var area: Area3D = bone_hitboxes[bone]
+		if area == null or not is_instance_valid(area):
+			continue
+		if detached.has(bone):
+			continue
+		var d: float = area.global_position.distance_squared_to(world_pos)
+		if d < best_dist:
+			best_dist = d
+			best = bone
+	return best
+
+
+func get_health() -> float:
+	return health
+
+
+func is_dead() -> bool:
+	return dead

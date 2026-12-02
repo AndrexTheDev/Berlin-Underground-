@@ -1,0 +1,345 @@
+class_name PlayerController
+extends CharacterBody3D
+## GTA-artiger Third-Person-Charakter mit HL2-Physikinteraktion.
+##
+## Low-End-Annahmen:
+##  * CharacterBody3D (kein RigidBody) -> Jolt muss weniger Loesen rechnen.
+##  * Kamera = SpringArm3D mit Shape-Cast, kein separater Physics-Prozess.
+##  * Alle Interaktionen laufen ueber ein einziges RayCast3D-Setup.
+
+signal entered_vehicle(vehicle: Node3D)
+signal died
+signal exited_vehicle(vehicle: Node3D)
+signal interacted(target: Object)
+
+@export var walk_speed: float = 4.4
+@export var run_speed: float = 7.6
+@export var sprint_speed: float = 11.2
+@export var air_control: float = 0.32
+@export var jump_velocity: float = 5.4
+@export var mouse_sensitivity: float = 0.0022
+@export var max_health: float = 100.0
+
+var health: float = 100.0
+var camera_pivot: Node3D = null
+var camera: Camera3D = null
+var spring_arm: SpringArm3D = null
+var carry: GravityCarryComponent = null
+var weapon_holder: Node3D = null
+var current_vehicle: Node3D = null
+
+var _pitch: float = 0.0
+var _gravity: float = 24.0
+var _weapon_cooldown: float = 0.0
+var _shoot_ray: RayCast3D = null
+var _interact_ray: RayCast3D = null
+var _hud: Node = null
+
+
+func _ready() -> void:
+	add_to_group(&"player")
+	collision_layer = 1 << 2     # Layer 3 Charakterkapseln
+	# Kollidiert NICHT mit Ragdoll-Knochen (Layer 4).
+	collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5)
+	_build_body()
+	_build_camera()
+	_build_rays()
+	health = max_health
+
+
+func _build_body() -> void:
+	var shape := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.36
+	capsule.height = 1.8
+	shape.shape = capsule
+	shape.position = Vector3(0, 0.9, 0)
+	add_child(shape)
+	var mesh := MeshInstance3D.new()
+	var cap := CapsuleMesh.new()
+	cap.radius = 0.36
+	cap.height = 1.8
+	mesh.mesh = cap
+	mesh.position = Vector3(0, 0.9, 0)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.22, 0.24, 0.30)
+	mat.roughness = 0.7
+	mesh.material_override = mat
+	add_child(mesh)
+
+
+func _build_camera() -> void:
+	camera_pivot = Node3D.new()
+	camera_pivot.name = "CameraPivot"
+	camera_pivot.position = Vector3(0, 1.55, 0)
+	add_child(camera_pivot)
+	spring_arm = SpringArm3D.new()
+	spring_arm.name = "SpringArm"
+	spring_arm.spring_length = 3.4
+	spring_arm.margin = 0.25
+	spring_arm.collision_mask = (1 << 0) | (1 << 1) | (1 << 5)
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.28
+	spring_arm.shape = sphere
+	camera_pivot.add_child(spring_arm)
+	camera = Camera3D.new()
+	camera.name = "Camera3D"
+	camera.fov = 74.0
+	camera.far = 900.0
+	camera.current = true
+	spring_arm.add_child(camera)
+	carry = GravityCarryComponent.new()
+	carry.name = "GravityCarry"
+	camera.add_child(carry)
+	carry.setup(camera, self)
+	weapon_holder = Node3D.new()
+	weapon_holder.name = "WeaponHolder"
+	camera.add_child(weapon_holder)
+	AudioDirector.set_listener(camera)
+
+
+func _build_rays() -> void:
+	_shoot_ray = RayCast3D.new()
+	_shoot_ray.enabled = false
+	_shoot_ray.target_position = Vector3(0, 0, -120)
+	_shoot_ray.collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 5)
+	_shoot_ray.collide_with_areas = true
+	camera.add_child(_shoot_ray)
+	_interact_ray = RayCast3D.new()
+	_interact_ray.enabled = false
+	_interact_ray.target_position = Vector3(0, 0, -3.4)
+	_interact_ray.collision_mask = (1 << 0) | (1 << 5) | (1 << 1)
+	camera.add_child(_interact_ray)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if current_vehicle != null:
+		return
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		var motion: InputEventMouseMotion = event
+		rotate_y(-motion.relative.x * mouse_sensitivity)
+		_pitch = clampf(_pitch - motion.relative.y * mouse_sensitivity, deg_to_rad(-72.0), deg_to_rad(70.0))
+		camera_pivot.rotation.x = _pitch
+
+
+func _physics_process(delta: float) -> void:
+	if current_vehicle != null:
+		return
+	_weapon_cooldown = maxf(_weapon_cooldown - delta, 0.0)
+	if not is_on_floor():
+		velocity.y -= _gravity * delta
+	else:
+		velocity.y = maxf(velocity.y, -1.0)
+
+	var input_dir := Vector2(
+		Input.get_action_strength("move_right") - Input.get_action_strength("move_left"),
+		Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")
+	)
+	if input_dir.length() > 1.0:
+		input_dir = input_dir.normalized()
+	var basis: Basis = transform.basis
+	var direction: Vector3 = (basis.x * input_dir.x + basis.z * input_dir.y)
+	direction.y = 0.0
+	direction = direction.normalized() if direction.length_squared() > 0.001 else Vector3.ZERO
+
+	var target_speed: float = walk_speed
+	if Input.is_action_pressed("sprint"):
+		target_speed = sprint_speed
+	elif input_dir.length() > 0.6:
+		target_speed = run_speed
+
+	var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
+	var accel: float = 34.0 if is_on_floor() else 34.0 * air_control
+	horizontal = horizontal.move_toward(direction * target_speed, accel * delta)
+	velocity.x = horizontal.x
+	velocity.z = horizontal.z
+
+	if is_on_floor() and Input.is_action_just_pressed("jump"):
+		velocity.y = jump_velocity
+		AudioDirector.play_at(&"footstep", global_position, 0.35, 1.4)
+	move_and_slide()
+	# Absturzschutz: unter y = -50 wird der Spieler zurueckgesetzt (kein Softlock).
+	if global_position.y < -50.0:
+		global_position = WorldBuilder.player_spawn()
+
+
+func _process(_delta: float) -> void:
+	if current_vehicle != null:
+		return
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and Input.is_action_just_pressed("fire"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
+	if Input.is_action_just_pressed("interact"):
+		_try_interact()
+	if Input.is_action_just_pressed("enter_vehicle"):
+		_try_enter_vehicle()
+	if Input.is_action_pressed("fire") and _weapon_cooldown <= 0.0:
+		_fire()
+	if Input.is_action_just_pressed("weapon_next"):
+		GameState.cycle_weapon(1)
+	if Input.is_action_just_pressed("weapon_prev"):
+		GameState.cycle_weapon(-1)
+
+
+func _try_interact() -> void:
+	if carry.is_holding():
+		carry.release(false)
+		return
+	if carry.try_grab():
+		return
+	_interact_ray.force_raycast_update()
+	if _interact_ray.is_colliding():
+		var collider: Object = _interact_ray.get_collider()
+		interacted.emit(collider)
+		if collider != null and collider.has_method("on_interact"):
+			collider.call("on_interact", self)
+
+
+func _try_enter_vehicle() -> void:
+	var space := get_world_3d().direct_space_state
+	var params := PhysicsShapeQueryParameters3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = 3.2
+	params.shape = sphere
+	params.transform = global_transform
+	params.collision_mask = 1 << 4  # Layer 5 Fahrzeuge
+	params.collide_with_bodies = true
+	var hits: Array[Dictionary] = space.intersect_shape(params, 4)
+	for hit: Dictionary in hits:
+		var node: Object = hit.get("collider")
+		if node != null and node.has_method("enter_driver"):
+			enter_vehicle(node as Node3D)
+			return
+
+
+func enter_vehicle(vehicle: Node3D) -> void:
+	if vehicle == null or current_vehicle != null:
+		return
+	current_vehicle = vehicle
+	visible = false
+	collision_layer = 0
+	collision_mask = 0
+	if vehicle.has_method("enter_driver"):
+		vehicle.call("enter_driver", self)
+	entered_vehicle.emit(vehicle)
+
+
+func exit_vehicle() -> void:
+	if current_vehicle == null:
+		return
+	var vehicle: Node3D = current_vehicle
+	current_vehicle = null
+	visible = true
+	collision_layer = 1 << 2
+	collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5)
+	if vehicle.has_method("exit_driver"):
+		var exit_pos: Vector3 = vehicle.call("exit_driver")
+		global_position = exit_pos + Vector3(1.4, 0.6, 0.0)
+	else:
+		global_position = vehicle.global_position + Vector3(2.2, 1.0, 0.0)
+	velocity = Vector3.ZERO
+	exited_vehicle.emit(vehicle)
+
+
+func get_camera() -> Camera3D:
+	return camera
+
+
+# ------------------------------------------------------------------ Kampf
+func _fire() -> void:
+	var weapon: Dictionary = GameState.current_weapon()
+	var weapon_id: String = String(weapon["id"])
+	if not GameState.consume_ammo(String(weapon["id"]), 1):
+		AudioDirector.play_at(&"melee_swing", global_position, 0.3, 0.7)
+		return
+	if bool(weapon["melee"]):
+		_weapon_cooldown = 0.42
+		AudioDirector.play_at(&"melee_swing", global_position, 0.6, 1.0)
+		_melee_hit(weapon)
+		return
+	var sound_key: StringName = &"gunshot_pistol"
+	var cooldown: float = 0.28
+	match weapon_id:
+		"shotgun":
+			sound_key = &"gunshot_shotgun"
+			cooldown = 0.85
+		"smg":
+			sound_key = &"gunshot_smg"
+			cooldown = 0.09
+		"grenade":
+			sound_key = &"explosion"
+			cooldown = 1.2
+	_weapon_cooldown = cooldown
+	AudioDirector.play_at(sound_key, camera.global_position, 0.9, randf_range(0.94, 1.06))
+	_shoot_ray.force_raycast_update()
+	if not _shoot_ray.is_colliding():
+		return
+	var point: Vector3 = _shoot_ray.get_collision_point()
+	var collider: Object = _shoot_ray.get_collider()
+	var dir: Vector3 = (_shoot_ray.global_transform.basis.z * -1.0).normalized()
+	GameState.escalate_wanted(1)
+	if collider != null and collider.has_method("apply_hit"):
+		var damage: float = float(weapon["damage"])
+		var shots: int = 6 if weapon_id == "shotgun" else 1
+		for s in shots:
+			var spread_dir: Vector3 = dir
+			if shots > 1:
+				spread_dir = (dir + Vector3(randf_range(-0.06, 0.06), randf_range(-0.06, 0.06), randf_range(-0.06, 0.06))).normalized()
+			collider.call("apply_hit", {
+				"damage": damage / float(shots),
+				"position": point,
+				"direction": spread_dir,
+				"source": StringName(weapon_id),
+				"dismember": randf() < float(weapon["dismember_chance"]),
+			})
+	elif collider is RigidBody3D:
+		(collider as RigidBody3D).apply_impulse(dir * float(weapon["damage"]) * 0.6, point - (collider as Node3D).global_position)
+
+
+func _melee_hit(weapon: Dictionary) -> void:
+	var space := get_world_3d().direct_space_state
+	var params := PhysicsShapeQueryParameters3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = 1.8
+	params.shape = sphere
+	params.transform = Transform3D(Basis.IDENTITY, camera.global_position - camera.global_transform.basis.z * 1.2)
+	params.collision_mask = (1 << 2) | (1 << 5) | (1 << 1) | (1 << 3)
+	params.collide_with_bodies = true
+	var hits: Array[Dictionary] = space.intersect_shape(params, 6)
+	var hit_any: bool = false
+	for hit: Dictionary in hits:
+		var node: Object = hit.get("collider")
+		if node == self or node == null:
+			continue
+		if node.has_method("apply_hit"):
+			hit_any = true
+			node.call("apply_hit", {
+				"damage": float(weapon["damage"]),
+				"position": (node as Node3D).global_position,
+				"direction": -camera.global_transform.basis.z,
+				"source": StringName(weapon["id"]),
+				"dismember": randf() < float(weapon["dismember_chance"]),
+			})
+		elif node is RigidBody3D:
+			hit_any = true
+			(node as RigidBody3D).apply_central_impulse(-camera.global_transform.basis.z * 90.0)
+	if hit_any:
+		AudioDirector.play_at(&"flesh", global_position, 0.8, 1.0)
+
+
+func apply_hit(info: Dictionary) -> void:
+	if current_vehicle != null:
+		return
+	var damage: float = float(info.get("damage", 0.0))
+	health -= damage
+	if health <= 0.0:
+		health = 0.0
+		GameState.player_died.emit()
+		died.emit()
+		GameState.set_wanted(0)
+		health = max_health
+		global_position = WorldBuilder.player_spawn()
+
+
+func heal(amount: float) -> void:
+	health = clampf(health + amount, 0.0, max_health)
