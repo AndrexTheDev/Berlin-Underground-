@@ -106,6 +106,16 @@ func _bench_world() -> void:
 		await get_tree().process_frame
 		if streamer_early != null and int(streamer_early.call("loaded_chunk_count")) >= 9:
 			break
+	# Props werden seit der Kollisions-Korrektur EINEN Frame nach dem
+	# chunk_loaded-Signal gesetzt (damit die Gebaeude-Grundflaechen sicher
+	# existieren). Ohne dieses Nachwarten zaehlt der Benchmark 21 statt 101
+	# Props — er misst dann den Ladezustand, nicht die Szene.
+	for i in 60:
+		await get_tree().process_frame
+		if get_tree().get_nodes_in_group(&"physics_props").size() >= 90:
+			break
+	for i in 20:
+		await get_tree().physics_frame
 	var build_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
 	_results["main_scene_build"] = "%.2f ms" % build_ms
 	var streamer: Node = get_node_or_null("/root/ChunkStreamer")

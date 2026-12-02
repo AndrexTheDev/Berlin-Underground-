@@ -23,6 +23,13 @@ signal streaming_stats_changed(loaded: int, pending: int)
 @export var unload_grace_frames: int = 2
 @export var enable_threaded_load: bool = true
 @export var procedural_fallback: bool = true
+## Kollision fuer gebackene GLB-Chunks nachbauen (Boden + Box je Gebaeude).
+## Ohne das gibt es im GLB-Pfad keine StaticWorld — Spieler, Props und NPCs
+## fallen durch den Boden.
+@export var add_glb_collision: bool = true
+## Prozedurale Chunks (chunk_generator.gd) bauen ihre Kinder bereits in
+## Weltkoordinaten und duerfen NICHT zusaetzlich verschoben werden.
+@export var place_procedurally: bool = false
 
 const CHUNK_DIR: String = "res://worlds/chunks/"
 const CHUNK_SCENE_PATTERN: String = "chunk_%d_%d.tscn"
@@ -193,7 +200,16 @@ func _finalize_chunk(coord: Vector2i, res: Resource) -> void:
 	if res is PackedScene:
 		var inst: Node = (res as PackedScene).instantiate()
 		if inst is Node3D:
-			_add_chunk_node(coord, inst as Node3D)
+			var node3d := inst as Node3D
+			# Gebackene GLBs bringen keine Kollision mit. Ohne diesen Schritt
+			# faellt alles durch den Boden (gemessen: 0 StaticBody3D in 10
+			# Chunks, Raycast nach unten traf nie).
+			if add_glb_collision:
+				var collision_script: GDScript = load(
+					"res://scripts/world/chunk_collision.gd") as GDScript
+				if collision_script != null:
+					collision_script.call("attach", node3d, WorldBuilder.get_chunk_size())
+			_add_chunk_node(coord, node3d)
 			return
 		inst.free()
 	_build_procedural(coord)
@@ -205,11 +221,22 @@ func _build_procedural(coord: Vector2i) -> void:
 	var gen: Node3D = _generator_script.new()
 	if gen.has_method("generate"):
 		gen.call("generate", coord)
+	# Prozedurale Chunks positionieren ihren Inhalt selbst; das Flag sorgt
+	# dafuer, dass _add_chunk_node() sie nicht ein zweites Mal verschiebt.
+	place_procedurally = true
 	_add_chunk_node(coord, gen)
+	place_procedurally = false
 
 
 func _add_chunk_node(coord: Vector2i, node: Node3D) -> void:
 	node.name = "Chunk_%d_%d" % [coord.x, coord.y]
+	# Die gebackenen GLBs tragen CHUNK-LOKALE Koordinaten (Gebaeude bei -75..+75).
+	# Ohne diesen Schritt lagen alle 9 Chunks deckungsgleich auf (0,0,0) — im
+	# Test ueberlappten 17 GroundBodies an derselben Stelle. Sichtbar war das
+	# nicht (die Bodenplatten sind identisch und dunkel), aber Kollision,
+	# Props und NPCs bezogen sich alle auf denselben Punkt.
+	if not place_procedurally:
+		node.position = WorldBuilder.chunk_to_world(coord.x, coord.y)
 	# Ziel-Elternknoten bestimmen: explizit gesetzter Root > aktuelle Szene > self.
 	var parent: Node = target_root
 	if parent == null:

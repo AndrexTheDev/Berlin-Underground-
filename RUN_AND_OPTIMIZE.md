@@ -271,6 +271,7 @@ Zwei Ersatzmessungen, die belastbar sind:
    | Herkunft | Draw Calls | Anmerkung |
    |---|---|---|
    | Chunks (gebackene GLBs) | 83 | 9 Chunks, ~9 Gebäude je Chunk + Ground |
+| — davon Kollision | (83 Bodies) | zählen nicht als Draw Call, stehen aber im Baum |
    | Straßen-Props | 101 | ein `MeshInstance3D` pro Physik-Prop |
    | **NPCs** | **18** | 18 Figuren × **1** MultiMesh (13 Instanzen darin) |
    | Sonstiges | 1 | |
@@ -316,6 +317,11 @@ Das Budget liegt mit **7,98 von 11,90 ms** (60-FPS-Ziel) im Rahmen; der
 Fehlerbalken ist ±35 % (Treiber, Speicherbandbreite, Auflösung, iGPU-Drosselung).
 Das ersetzt **keine** Messung auf Zielhardware — es sagt nur, ob das
 Draw-Call- und Dreiecksbudget grundsätzlich passt.
+
+**Wichtig zur Einordnung:** diese Zahlen messen Draw Calls. Die gebackene Welt
+brauchte zusätzlich eine Korrektur, damit sie überhaupt begehbar ist: der
+GLB-Pfad hatte **keine Kollision** und alle 9 Chunks standen auf (0,0,0).
+Details im Changelog; festgehalten in `tests/test_chunk_collision.gd`.
 
 Verbleibender größter Einzelposten sind die **101 Straßen-Props** (ein Mesh pro
 Physik-Prop). Sie sind beweglich (werfbar, Physik), lassen sich also nicht wie

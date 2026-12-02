@@ -6,6 +6,74 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — Kritischer Weltfehler: GLB-Welt war nicht begehbar
+
+Beim Vorbereiten der Prop-Optimierung ist ein Fehler aufgefallen, der das
+Spiel unspielbar machte: **die gebackene Welt hatte keine Kollision, und alle
+9 Chunks standen auf derselben Position.** Er war unsichtbar, weil die
+Grundplatten identisch und dunkel sind — optisch sah alles richtig aus.
+
+### Befund (gemessen)
+
+| Symptom | Messung |
+|---|---|
+| Kollision im GLB-Pfad | **0 StaticBody3D** in 10 geladenen Chunks |
+| Raycast nach unten ab Spawn | traf nie, fiel 27 m ins Leere |
+| Chunk-Positionen | alle 9 auf **(0,0,0)**, 17 GroundBodies übereinander |
+| Props | **0 von 101** schliefen, 92 lagen unter y = −1, Geschwindigkeit stieg unbegrenzt |
+| Spieler/NPCs | fielen ebenfalls durch den Boden |
+
+Der prozedurale Fallback (`chunk_generator.gd`) hatte Kollision — der GLB-Pfad,
+der im Spiel tatsächlich benutzt wird, nicht.
+
+### Ursachen und Fixes
+
+1. **Keine Kollision für GLBs.** Neu: `scripts/world/chunk_collision.gd` baut
+   pro Chunk eine Bodenbox und je Gebäude eine Box aus den GLB-Node-Transforms.
+   Bewusst keine Trimesh-Kollision: die Gebäude sind achsenparallele Boxen,
+   Boxformen sind für Jolt billiger — und `create_trimesh_collision()` würde bei
+   den gebackenen GLBs **crashen** (keine Generated-Code-Assets).
+2. **Chunks nicht positioniert.** Die GLBs tragen chunk-**lokale** Koordinaten
+   (±75 m), der Streamer setzte die Chunk-Node nie auf ihre Weltposition. Jetzt
+   `node.position = WorldBuilder.chunk_to_world(coord)`, mit Flag für den
+   prozeduralen Pfad (der baut bereits in Weltkoordinaten).
+3. **Meshes eine Ebene tiefer.** Der glTF-Importor legt eine Wurzel-Node an;
+   ein Blick auf `get_children()` fand nur 1 statt 10 Nodes. Jetzt rekursiv.
+4. **Props standen in Gebäuden** (22 von 25). Geprüft wird jetzt gegen die
+   Kollisionsboxen des Chunks, nicht gegen `WorldBuilder.get_parcels()` — der
+   Baker benutzt einen anderen Datensatz als die Laufzeit.
+5. **Props brauchten einen Frame Abstand:** `chunk_loaded` feuert, bevor die
+   Kollision fertig im Baum hängt. Spawn jetzt einen Frame später, mit
+   `push_warning`, wenn Grundflächen fehlen.
+6. **Benchmark zählte zu früh:** `props 21` statt 101. Wartet jetzt auf den
+   echten Zustand.
+
+### Ergebnis
+
+* 101 von 101 Props ruhen (vorher 0), keiner unter dem Boden.
+* Boden-Raycast trifft bei y = 0, Bodenproben an 4 Positionen: 4/4.
+* 9 Chunks auf dem 150-m-Raster, keine Doppelbelegung.
+* 5 neue Tests in `tests/test_chunk_collision.gd` halten das fest — inklusive
+  eines Endtests "alle Props kommen zur Ruhe" und einer Prüfung, dass keine
+  zwei Chunks auf derselben Position stehen.
+
+### Nebenbefund
+
+Drei Chunks enthalten **keine Gebäude**: (5,5) ist der Alexanderplatz
+(Radius 92 m, Spawnpunkt), (1,7) und (7,2) sind Parks. Genau am Spawnpunkt war
+die fehlende Bodenkollision am auffälligsten — der Spieler stand dort auf
+nichts.
+
+### Ehrliche Einordnung
+
+Das war **keine** Optimierung, sondern ein Bugfix. Die Draw Calls bleiben bei
+203; der Prop-Anteil (101) ist unverändert, weil Props beweglich sind und nicht
+gebündelt werden können. Der ursprünglich geplante Prop-Hebel ist damit
+weiterhin offen — aber erst musste die Welt begehbar werden.
+
+
+---
+
 ## 2026-12-02 — LoD2-Parser gegen echte CityGML-Varianten gehaertet
 
 Netzabruf bleibt blockiert (overpass, daten.berlin.de, geofabrik, nominatim,

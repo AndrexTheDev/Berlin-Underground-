@@ -1,0 +1,222 @@
+extends GutTest
+## Abnahme-Test: die gebackene GLB-Welt muss begehbar sein.
+##
+## Befund vor diesem Test (gemessen, nicht vermutet):
+##   * 0 StaticBody3D in 10 geladenen Chunks -> der GLB-Pfad hatte GAR KEINE
+##     Kollision. Spieler, 101 Props und 18 NPCs fielen durch den Boden.
+##   * Alle 9 Chunks standen auf (0,0,0), weil der Streamer die Chunk-Node nie
+##     auf ihre Weltposition gesetzt hat (die GLBs tragen chunk-lokale
+##     Koordinaten). Folge: 17 GroundBodies uebereinander.
+##
+## Diese Tests halten die Kette "GLB -> Kollision -> begehbarer Boden" fest.
+
+const SAMPLE_CHUNKS: Array[String] = ["chunk_4_4.glb", "chunk_0_0.glb"]
+const CHUNK_SIZE: float = 150.0
+
+## Einmal geladen: gdlint meldet sonst "duplicated-load".
+var _collision_script: GDScript = null
+var _main_scene: PackedScene = null
+
+
+func _main() -> PackedScene:
+	if _main_scene == null:
+		_main_scene = load("res://scenes/main.tscn") as PackedScene
+	return _main_scene
+
+
+func _script() -> GDScript:
+	if _collision_script == null:
+		_collision_script = load("res://scripts/world/chunk_collision.gd") as GDScript
+	return _collision_script
+
+
+func _load_and_attach(file: String) -> Node3D:
+	var path: String = "res://worlds/chunks/" + file
+	if not ResourceLoader.exists(path):
+		return null
+	var packed: PackedScene = load(path)
+	if packed == null:
+		return null
+	var inst := packed.instantiate() as Node3D
+	if inst == null:
+		return null
+	_script().call("attach", inst, CHUNK_SIZE)
+	return inst
+
+
+func test_collision_is_created_for_every_building() -> void:
+	for file in SAMPLE_CHUNKS:
+		var inst: Node3D = _load_and_attach(file)
+		assert_not_null(inst, "%s laedt" % file)
+		if inst == null:
+			continue
+		var meshes: Array = _script().call("collect_meshes", inst)
+		var bodies: Array[Node] = inst.find_children("*", "StaticBody3D", true, false)
+		# Ein Boden-Body + ein Body je Gebaeude (Ground-Mesh ausgenommen).
+		var buildings: int = 0
+		for m in meshes:
+			if not String((m as MeshInstance3D).name).begins_with("Ground"):
+				buildings += 1
+		assert_gt(buildings, 0, "%s enthaelt Gebaeude" % file)
+		assert_eq(bodies.size(), buildings + 1,
+			"%s: %d Gebaeude + 1 Boden = %d Bodies" % [file, buildings, bodies.size()])
+		inst.free()
+
+
+func test_ground_collision_covers_the_chunk() -> void:
+	var inst: Node3D = _load_and_attach("chunk_4_4.glb")
+	assert_not_null(inst, "chunk_4_4.glb laedt")
+	if inst == null:
+		return
+	var ground: StaticBody3D = null
+	for b in inst.find_children("*", "StaticBody3D", true, false):
+		if String(b.name) == "GroundBody":
+			ground = b as StaticBody3D
+			break
+	assert_not_null(ground, "GroundBody existiert")
+	if ground == null:
+		inst.free()
+		return
+	var shape: CollisionShape3D = ground.get_child(0) as CollisionShape3D
+	assert_not_null(shape, "GroundBody hat eine CollisionShape3D")
+	if shape != null:
+		var box := shape.shape as BoxShape3D
+		assert_not_null(box, "Boden ist eine BoxShape3D")
+		if box != null:
+			assert_almost_eq(box.size.x, CHUNK_SIZE, 0.01, "Boden deckt die Chunkbreite")
+			assert_almost_eq(box.size.z, CHUNK_SIZE, 0.01, "Boden deckt die Chunklaenge")
+			# Oberkante muss bei y = 0 liegen, sonst schweben/versinken Objekte.
+			var top: float = shape.position.y + box.size.y * 0.5
+			assert_almost_eq(top, 0.0, 0.01, "Bodenoberkante liegt auf y = 0")
+	inst.free()
+
+
+func test_building_bodies_sit_where_the_meshes_are() -> void:
+	# Die Boxen muessen am Mesh-Zentrum sitzen, sonst kollidiert die Wand an
+	# der falschen Stelle (Kollision und Optik wuerden auseinanderlaufen).
+	var inst: Node3D = _load_and_attach("chunk_4_4.glb")
+	assert_not_null(inst, "chunk_4_4.glb laedt")
+	if inst == null:
+		return
+	var meshes: Array = _script().call("collect_meshes", inst)
+	var checked: int = 0
+	for m in meshes:
+		var mi := m as MeshInstance3D
+		if String(mi.name).begins_with("Ground"):
+			continue
+		var body: Node = null
+		for b in inst.find_children("*", "StaticBody3D", true, false):
+			if String(b.name) == "Body_%s" % mi.name:
+				body = b
+				break
+		assert_not_null(body, "Kollisionskoerper fuer %s existiert" % mi.name)
+		if body != null:
+			var delta: Vector3 = (body as Node3D).position - mi.position
+			assert_lt(delta.length(), 0.001,
+				"%s: Box sitzt am Mesh (Abweichung %.4f m)" % [mi.name, delta.length()])
+			checked += 1
+	assert_gt(checked, 0, "mindestens ein Gebaeude geprueft")
+	inst.free()
+
+
+func test_invisible_ground_has_collision() -> void:
+	# Randfall: drei Chunks enthalten keine Gebaeude (Alexanderplatz 5_5 und
+	# die beiden Parks 1_7 / 7_2). Dort darf die Kollision NICHT leer sein —
+	# sonst faellt der Spieler genau am Spawnpunkt durch die Welt.
+	var path: String = "res://worlds/chunks/chunk_5_5.glb"
+	if not ResourceLoader.exists(path):
+		pass_test("chunk_5_5.glb nicht vorhanden")
+		return
+	var inst: Node3D = _load_and_attach("chunk_5_5.glb")
+	assert_not_null(inst, "chunk_5_5.glb laedt")
+	if inst == null:
+		return
+	var bodies: Array[Node] = inst.find_children("*", "StaticBody3D", true, false)
+	assert_gte(bodies.size(), 1,
+		"Alexanderplatz-Chunk hat mindestens den Boden (%d Bodies)" % bodies.size())
+	inst.free()
+
+
+func test_chunks_are_placed_at_distinct_world_positions() -> void:
+	# Alle 9 GLB-Chunks trugen chunk-lokale Koordinaten und standen deshalb
+	# deckungsgleich auf (0,0,0) — gemessen: 17 GroundBodies uebereinander.
+	var main: Node = _main().instantiate()
+	add_child_autofree(main)
+	var streamer: Node = get_node_or_null("/root/ChunkStreamer")
+	for i in 180:
+		await get_tree().process_frame
+		if streamer != null and int(streamer.call("loaded_chunk_count")) >= 9:
+			break
+	var chunk_root: Node = main.get("chunk_root")
+	assert_not_null(chunk_root, "chunk_root existiert")
+	if chunk_root == null:
+		return
+	var positions: Array[Vector3] = []
+	for child in chunk_root.get_children():
+		if String(child.name).begins_with("Chunk_"):
+			positions.append((child as Node3D).position)
+	assert_gte(positions.size(), 9, "3x3-Grid geladen (war %d)" % positions.size())
+	var unique: Array[Vector3] = []
+	for p in positions:
+		for u in unique:
+			assert_ne(p, u, "zwei Chunks stehen auf derselben Position (%s)" % str(p))
+		unique.append(p)
+	# Abstand muss ein Chunk-Raster sein, nicht ein Vielfaches von 0.
+	var expected: float = CHUNK_SIZE
+	for p in positions:
+		var on_grid_x: bool = is_zero_approx(fmod(p.x, expected))
+		var on_grid_z: bool = is_zero_approx(fmod(p.z, expected))
+		assert_true(on_grid_x and on_grid_z,
+			"Chunk steht auf dem %0.f-m-Raster: %s" % [expected, str(p)])
+	# Aufraeumen VOR dem Assert-Ende: die Chunks haengen am Autoload, nicht an
+	# der Testszene. Werden sie erst nach dem Test freigegeben, trifft der
+	# Renderer sie beim Aufraeumen an ("Parameter material is null",
+	# "unimplemented base type encountered in renderer scene cull").
+	if streamer != null:
+		streamer.call("reset")
+	for i in 3:
+		await get_tree().process_frame
+
+
+func test_street_props_come_to_rest_on_the_ground() -> void:
+	# Der Endtest der ganzen Kette: Props fallen nicht mehr durch die Welt.
+	# Vorher: 0 von 101 Props ruhten, 92 lagen unter y = -1 (Hoehe stieg
+	# unbegrenzt), weil Kollision UND Chunk-Positionierung fehlten.
+	var main: Node = _main().instantiate()
+	add_child_autofree(main)
+	var streamer: Node = get_node_or_null("/root/ChunkStreamer")
+	for i in 180:
+		await get_tree().process_frame
+		if streamer != null and int(streamer.call("loaded_chunk_count")) >= 9:
+			break
+	# Warten, BIS alle Props schlafen (max. 400 Physik-Frames). Eine feste
+	# Frame-Zahl war sporadisch zu knapp: einzelne Props brauchen laenger, bis
+	# sie zur Ruhe kommen, und der Test wurde dann grundlos rot.
+	for i in 400:
+		await get_tree().physics_frame
+		var all_sleeping: bool = true
+		for p in get_tree().get_nodes_in_group(&"physics_props"):
+			if not (p as RigidBody3D).sleeping:
+				all_sleeping = false
+				break
+		if all_sleeping:
+			break
+	var props: Array[Node] = get_tree().get_nodes_in_group(&"physics_props")
+	assert_gt(props.size(), 0, "Props vorhanden")
+	var below: int = 0
+	var sleeping: int = 0
+	for p in props:
+		var rb := p as RigidBody3D
+		if rb.global_position.y < -1.0:
+			below += 1
+		if rb.sleeping:
+			sleeping += 1
+	assert_eq(below, 0, "kein Prop liegt unter dem Boden (%d von %d)" % [below, props.size()])
+	var sleeping_count: int = sleeping
+	var total: int = props.size()
+	if streamer != null:
+		streamer.call("reset")
+	for i in 3:
+		await get_tree().process_frame
+	assert_eq(sleeping_count, total,
+		"alle %d Props sind zur Ruhe gekommen (%d schlafen)" % [total, sleeping_count])

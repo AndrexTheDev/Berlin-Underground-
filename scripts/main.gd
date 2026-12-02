@@ -142,15 +142,41 @@ func _on_chunk_loaded(coord: Vector2i) -> void:
 		# ein spaeterer Aufruf (z. B. force_load_at nach dem Laden) nachholt.
 		return
 	_spawned_prop_chunks[coord] = true
+	# EIN Frame warten: `chunk_loaded` wird im Streamer VOR dem naechsten
+	# Baumdurchlauf ausgeloest, die Kinder des Chunk-Nodes sind zu diesem
+	# Zeitpunkt zwar gesetzt, aber die Kollision wurde in derselben Kette
+	# erzeugt. Ein Frame Abstand macht die Reihenfolge eindeutig — der Spawn
+	# laeuft dann garantiert gegen eine fertige Kollision.
+	await get_tree().process_frame
+	if not is_instance_valid(chunk_node):
+		_spawned_prop_chunks.erase(coord)
+		return
 	var origin: Vector3 = WorldBuilder.chunk_to_world(coord.x, coord.y)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(coord) ^ 0x1B0B
 	var count: int = rng.randi_range(PROPS_PER_CHUNK_MIN, PROPS_PER_CHUNK_MAX)
 	var spawned: int = 0
-	for i in count:
+	# Props duerfen NICHT in Gebaeuden stehen. Geprueft wird gegen die
+	# Kollisionsboxen des Chunks (nicht gegen WorldBuilder.get_parcels()): die
+	# gebackenen GLBs tragen die Grundrisse aus dem Baker, die Laufzeit-Parzellen
+	# sind ein anderer Datensatz. Mit der Parzellen-Pruefung standen gemessen
+	# 22 von 25 Props in einer Wand und wurden herausgeschleudert — sichtbar
+	# war das nie, weil ohne Gebaeudekollision vorher alles durch den Boden fiel.
+	var footprints: Array[AABB] = _chunk_footprints(chunk_node)
+	# Diagnose: ohne Grundflaechen kann die Pruefung nicht greifen. Das passiert
+	# z. B., wenn Chunks ueber den prozeduralen Pfad kommen (dort heissen die
+	# Bodies anders) oder wenn die Kollision fehlt.
+	if footprints.is_empty():
+		push_warning("Chunk %s: keine Gebaeude-Grundflaechen fuer Prop-Platzierung" % chunk_node.name)
+	var attempts: int = 0
+	var max_attempts: int = count * 8
+	while spawned < count and attempts < max_attempts:
+		attempts += 1
 		var kind: Dictionary = PROP_KINDS[rng.randi() % PROP_KINDS.size()]
 		var pos: Vector3 = origin + Vector3(rng.randf_range(-70.0, 70.0), 0.0, rng.randf_range(-70.0, 70.0))
 		if WorldBuilder.is_river_only(pos.x, pos.z):
+			continue
+		if _overlaps_footprint(footprints, pos, _prop_radius(kind)):
 			continue
 		pos.y = WorldBuilder.ground_height(pos.x, pos.z) + float(kind["size"].y) * 0.5 + 0.05
 		_spawn_prop(kind, pos, chunk_node)
@@ -191,6 +217,46 @@ static func _prop_mesh(kind: Dictionary) -> BoxMesh:
 	box.size = kind["size"]
 	_prop_meshes[id] = box
 	return box
+
+
+## Halbe Diagonale der Prop-Grundflaeche: ein Prop steht erst frei, wenn sein
+## ganzes Rechteck neben dem Gebaeude liegt, nicht nur sein Mittelpunkt.
+func _prop_radius(kind: Dictionary) -> float:
+	var size: Vector3 = kind["size"]
+	return Vector2(size.x, size.z).length() * 0.5
+
+
+## Grundflaechen aller Gebaeude eines Chunks aus den Kollisionsboxen.
+## AABB mit y = 0 (unendlich flach) reicht: geprueft wird nur in der
+## Bodenebene, Hoehen spielen fuer "steht das im Haus?" keine Rolle.
+func _chunk_footprints(chunk_node: Node3D) -> Array[AABB]:
+	var out: Array[AABB] = []
+	if chunk_node == null:
+		return out
+	for body in chunk_node.find_children("*", "StaticBody3D", true, false):
+		var body3d := body as StaticBody3D
+		if String(body3d.name) == "GroundBody":
+			continue
+		for child in body3d.get_children():
+			if not (child is CollisionShape3D):
+				continue
+			var shape := (child as CollisionShape3D).shape
+			if not (shape is BoxShape3D):
+				continue
+			var size: Vector3 = (shape as BoxShape3D).size
+			var center: Vector3 = body3d.position
+			out.append(AABB(
+				Vector3(center.x - size.x * 0.5, 0.0, center.z - size.z * 0.5),
+				Vector3(size.x, 0.0, size.z)))
+	return out
+
+
+func _overlaps_footprint(footprints: Array[AABB], pos: Vector3, margin: float) -> bool:
+	for box in footprints:
+		if pos.x >= box.position.x - margin and pos.x <= box.position.x + box.size.x + margin \
+				and pos.z >= box.position.z - margin and pos.z <= box.position.z + box.size.z + margin:
+			return true
+	return false
 
 
 func _spawn_prop(kind: Dictionary, pos: Vector3, parent: Node3D) -> PhysicsProp3D:

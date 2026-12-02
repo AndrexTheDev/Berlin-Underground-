@@ -75,7 +75,9 @@ func test_steady_state_node_count_across_five_chunks() -> void:
 
 func test_chunk_center_follows_player() -> void:
 	ChunkStreamer.force_load_at(Vector3(0, 0, 0))
-	await _await_frames(6)
+	# Auch hier auf den steady state warten statt auf eine feste Frame-Zahl:
+	# die GLBs laden threaded, 6 Frames waren je nach Last zu knapp.
+	await _await_chunks(9)
 	# Weltkoordinate (0,0,0) liegt in der Kartenmitte -> Chunk (5,5) bei 10x10 Raster.
 	var center := Vector2i(WorldBuilder.get_grid_dim() / 2, WorldBuilder.get_grid_dim() / 2)
 	var near: int = 0
@@ -87,7 +89,9 @@ func test_chunk_center_follows_player() -> void:
 
 func test_no_orphan_nodes_after_reset() -> void:
 	ChunkStreamer.force_load_at(Vector3(0, 0, 0))
-	await _await_frames(6)
+	# Auch hier auf den steady state warten statt auf eine feste Frame-Zahl:
+	# die GLBs laden threaded, 6 Frames waren je nach Last zu knapp.
+	await _await_chunks(9)
 	var before: int = _rig.get_child_count()
 	ChunkStreamer.reset()
 	await _await_frames(3)
