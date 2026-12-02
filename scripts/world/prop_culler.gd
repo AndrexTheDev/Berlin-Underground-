@@ -45,6 +45,10 @@ var _cursor: int = 0
 ## war der eigentliche Kostenpunkt: 101 Props in einem Durchlauf = 1,8 ms.
 ## Mit Cache faellt die Suche weg (die Kinder eines Props aendern sich nicht).
 var _meshes: Dictionary = {}
+## Ab dieser Groesse wird der Cache ausgeduennt. Props sterben mit ihrem Chunk;
+## ohne Pruning waechst das Dictionary ueber einen langen Spielabend monoton
+## (jeder besuchte Chunk hinterlaesst 10-16 Eintraege).
+const MESH_CACHE_LIMIT: int = 400
 
 
 func setup(p: Node3D) -> void:
@@ -83,6 +87,7 @@ func step_batched() -> int:
 	var total: int = props.size()
 	if total == 0:
 		return 0
+	_prune_cache()
 	_cursor = _cursor % total
 	var origin: Vector3 = player.global_position
 	var culled_now: int = 0
@@ -193,11 +198,24 @@ func hidden_count() -> int:
 	return n
 
 
+## Entfernt Cache-Eintraege, deren Prop nicht mehr existiert.
+func _prune_cache() -> void:
+	if _meshes.size() <= MESH_CACHE_LIMIT:
+		return
+	var dead: Array[int] = []
+	for key: int in _meshes.keys():
+		if not is_instance_id_valid(key):
+			dead.append(key)
+	for key in dead:
+		_meshes.erase(key)
+
+
 func reset() -> void:
 	for p in get_tree().get_nodes_in_group(&"physics_props"):
 		var prop := p as Node3D
 		if prop != null and is_instance_valid(prop):
 			_show(prop)
+	_meshes.clear()
 	culled_count = 0
 	restored_count = 0
 	_cursor = 0
