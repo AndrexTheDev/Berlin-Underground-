@@ -272,20 +272,32 @@ Zwei Ersatzmessungen, die belastbar sind:
    |---|---|---|
    | Chunks (gebackene GLBs) | 83 | 9 Chunks, ~9 Gebäude je Chunk + Ground |
    | Straßen-Props | 101 | ein `MeshInstance3D` pro Physik-Prop |
-   | **NPCs** | **468** | 18 Figuren × 26 Meshes (13 Körper + 13 Stumpf-Kappen) |
+   | **NPCs** | **18** | 18 Figuren × **1** MultiMesh (13 Instanzen darin) |
    | Sonstiges | 1 | |
-   | **Summe** | **653** | |
+   | **Summe** | **203** | ohne NPC-Distanz-Culling gemessen |
 
-   Der größte Einzelposten ist damit **nicht die Stadt, sondern die Figuren** —
-   468 von 653 Draw Calls, also 72 %.
+   > **Korrektur einer früheren Fehlmessung.** Bis hier standen 468 Draw Calls
+   > für die NPCs (18 × 26) und 653 gesamt. Beides war falsch: der Zähler hat
+   > die 13 **unsichtbaren** Stumpf-Kappen pro NPC mitgezählt, die nie einen
+   > Draw Call erzeugen. Die tatsächlichen 234 sind jetzt zusätzlich zu 18
+   > gebündelt — siehe unten.
 
-**Darauf reagiert der Code:** `scripts/main.gd` setzt beim Spawn ein
-Distanz-Culling auf alle NPC-Meshes (`visibility_range_end = 55 m`), weil die
-Boxen darüber < 20 px groß sind. Damit sind statt 468 nur noch die NPCs in
-Sichtweite aktiv (~103 Draw Calls, 288 gesamt). Zusätzlich teilen sich alle
-Humanoiden drei gemeinsame Materialien (`static var` in
-`humanoid_actor.gd`) statt 26 eigener Instanzen pro Figur — Voraussetzung
-dafür, dass Godot überhaupt batchen kann.
+   **Was den NPC-Anteil von 234 auf 18 gebracht hat** (ohne Skinning, ohne
+   Atlas): `scripts/actors/limb_batcher.gd` bündelt die 13 Körperteile eines
+   NPC in **ein** `MultiMeshInstance3D` mit 13 Instanz-Transforms. Das Skelett
+   treibt weiterhin nur Transforms — genau das, was Ragdoll und
+   Dismemberment brauchen. Kosten: ein CPU-Transform-Update pro Frame und NPC
+   (nur bei Änderung geschrieben), gespart werden 13 Draw Calls pro Figur.
+
+   Die Stumpf-Kappen (blutende Kappen an abgetrennten Stellen) entstehen
+   **erst bei der Abtrennung** über `_ensure_stump_mesh()`; vorher wurden 13
+   unsichtbare `MeshInstance3D` pro NPC dauerhaft mitgeschleppt (234 Nodes).
+
+   Zusätzlich setzt `scripts/main.gd` beim Spawn ein Distanz-Culling auf alle
+   NPC-Meshes (`visibility_range_end = 55 m`), weil die Boxen darüber < 20 px
+   groß sind. Im echten Renderer bleiben damit ~4 der 18 NPC-Meshes aktiv.
+   (Headless wirkt `visibility_range` nicht, deshalb misst der Benchmark 203
+   und nicht 137.)
 
 **Kostenbudget für Zielhardware** (rechnet mit den gemessenen Zahlen):
 
@@ -296,17 +308,19 @@ python3 tools/gpu_budget.py --preset low
 
 | Szenario | Draw Calls | GPU-Schätzung | Frame (max CPU/GPU) |
 |---|---|---|---|
-| Praxis (GLB + NPC-Culling) | 288 | 9,44 ms | **9,44 ms → ~106 FPS** |
-| nur Stadtgebäude, kein NPC-Culling | 246 | 9,79 ms | 9,79 ms |
-| theoretisch MultiMesh-Stadt | 201 | 9,09 ms | 9,09 ms |
+| Praxis (GLB + NPC-Culling) | 189 | 7,98 ms | **7,98 ms → ~125 FPS** |
+| nur Stadtgebäude, kein NPC-Culling | 246 | 9,87 ms | 9,87 ms |
+| theoretisch MultiMesh-Stadt | 201 | 9,17 ms | 9,17 ms |
 
-Das Budget liegt mit **9,44 von 11,90 ms** (60-FPS-Ziel) im Rahmen; der
+Das Budget liegt mit **7,98 von 11,90 ms** (60-FPS-Ziel) im Rahmen; der
 Fehlerbalken ist ±35 % (Treiber, Speicherbandbreite, Auflösung, iGPU-Drosselung).
 Das ersetzt **keine** Messung auf Zielhardware — es sagt nur, ob das
-Draw-Call- und Dreiecksbudget grundsätzlich passt. Die naheliegende nächste
-Optimierung steht in Abschnitt 5: die 26 Einzel-Meshes pro NPC zu **einem**
-Skinned-Mesh mit 40-m-Atlas bündeln, dann kostet ein NPC einen Draw Call
-statt 26 (468 → 18).
+Draw-Call- und Dreiecksbudget grundsätzlich passt.
+
+Verbleibender größter Posten sind jetzt die **101 Straßen-Props** (ein Mesh pro
+Physik-Prop). Der nächste Hebel wäre dort ein MultiMesh für statische Props
+( Laternen, Poller, Bäume) — die Physik-Props bleiben einzeln, weil sie
+beweglich sind.
 
 ## 7. Lizenzübersicht (Kurzfassung)
 

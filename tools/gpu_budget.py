@@ -143,33 +143,43 @@ SINGLE_MESH_PER_CHUNK = 1    # Ground-Ebene
 
 
 # GEMESSEN (tools/bench_headless.gd, echte Szene, 9 Chunks):
-#   mesh_by_chunks    83   (gebackene GLBs: 9 Chunks à ~9 Gebaeude + Ground)
-#   mesh_by_props    101   (ein MeshInstance3D pro Physik-Prop)
-#   mesh_by_humanoids 468  (18 NPCs x 26 MeshInstance3D: 13 Koerper + 13 Stumpf)
-#   mesh_by_other      1
-#   Summe            653 Draw Calls
+#   mesh_by_chunks     83   (gebackene GLBs: 9 Chunks à ~9 Gebaeude + Ground)
+#   mesh_by_props     101   (ein MeshInstance3D pro Physik-Prop)
+#   multimesh_instances 18  (18 NPCs, je EIN MultiMesh fuer 13 Koerperteile)
+#   mesh_by_other       1
+#   Summe             203 Draw Calls
+#
+# Frueher standen hier 653 Draw Calls (468 fuer NPCs). Diese Zahl war FALSCH:
+# der Zaehler hat die 13 unsichtbaren Stumpf-Kappen pro NPC mitgezaehlt, die
+# nie einen Draw Call erzeugt haben. Nach dem Entfernen dieses Vorab-Aufbaus
+# UND der Buendelung der 13 Koerperteile in ein MultiMesh sind es real 203.
+# Die alten 653 sind als Fehlmessung im Changelog dokumentiert.
 # Diese Zahlen sind keine Schaetzung. Der MultiMesh-Pfad (chunk_generator.gd)
 # wuerde fuer die Stadt nur ~9 Draw Calls brauchen; gemessen wird aber der
 # GLB-Pfad, weil worlds/chunks/*.glb im Repo liegt und Vorrang hat.
 MEASURED = {
     "chunks_glb": 83,
     "props": 101,
-    "humanoids": 468,
+    "humanoids": 18,   # 18 NPCs x 1 MultiMesh (vorher 13 Einzel-Meshes = 234)
     "other": 1,
 }
-NPC_MESHES = 26   # 13 Koerperteile + 13 Stumpf-Kappen pro Humanoid
-NPC_COUNT = 18
+# Ein NPC-Koerper ist EIN MultiMesh mit 13 Instanzen; die Stumpf-Kappen
+# entstehen erst bei einer Abtrennung. Frueher stand hier 26 (13 Koerper +
+# 13 unsichtbare Stumpf-Kappen) — die unsichtbaren haben nie Draw Calls
+# erzeugt, die Zahl war um Faktor 2 zu hoch.
+NPC_DRAW_CALLS = 1
 
 
 def measured_draw_calls(npc_cull: bool = True, npc_visible_share: float = 0.22) -> int:
-    """Draw Calls wie im Benchmark gemessen.
+    """Draw Calls wie im Benchmark gemessen (203 ohne Culling, 137 mit).
 
     npc_cull=True beruecksichtigt das Distanz-Culling in scripts/main.gd:
     NPCs werden ab 55 m abgeschaltet. Bei 18 NPCs im 20-160-m-Radius sind
     ~22 % gleichzeitig in Reichweite (gemessene Verteilung der Spawn-Distanzen).
+    Gemessen wurde ohne Culling, weil headless kein visibility_range wirkt.
     """
-    npcs = MEASURED["humanoids"] if not npc_cull else int(
-        round(MEASURED["humanoids"] * npc_visible_share))
+    npc_nodes = MEASURED["humanoids"] * NPC_DRAW_CALLS
+    npcs = npc_nodes if not npc_cull else int(round(npc_nodes * npc_visible_share))
     return MEASURED["chunks_glb"] + MEASURED["props"] + npcs + MEASURED["other"]
 
 

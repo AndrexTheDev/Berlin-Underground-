@@ -73,6 +73,9 @@ var capsule: CollisionShape3D = null
 
 var _bleed_timers: Dictionary = {}
 var _stump_meshes: Dictionary = {}
+## Bündelung der 13 Koerperteile zu EINEM Draw Call (siehe limb_batcher.gd).
+## null = Einzel-Meshes (Fallback, z. B. wenn das Skelett fehlt).
+var _limbs: LimbBatcher = null
 var _last_attacker: Node = null
 var _wander_target: Vector3 = Vector3.ZERO
 var _wander_timer: float = 0.0
@@ -165,37 +168,37 @@ static func _stump_material() -> StandardMaterial3D:
 
 
 func _build_bone_meshes() -> void:
-	for bone: StringName in BONE_LAYOUT.keys():
-		var layout: Dictionary = BONE_LAYOUT[bone]
+	# Ein gemeinsames BoxMesh als Basis; jede Instanz skaliert es auf ihre
+	# Knochengroesse (MultiMesh hat nur einen Mesh-Slot, keine 13).
+	var base_mesh := BoxMesh.new()
+	base_mesh.size = Vector3.ONE
+	_limbs = LimbBatcher.create(skeleton, base_mesh, _body_material())
+	if _limbs == null:
+		return
+	var inst_index: int = 0
+	for bone: StringName in LimbBatcher.BONES:
+		var layout: Dictionary = BONE_LAYOUT.get(bone, {})
+		if layout.is_empty():
+			continue
 		var size: Vector3 = layout["size"]
-		var mi := MeshInstance3D.new()
-		mi.name = "Mesh_%s" % String(bone)
-		var box := BoxMesh.new()
-		box.size = size * 2.0
-		mi.mesh = box
-		mi.material_override = _head_material() if bone == BONE_HEAD else _body_material()
-		# Individuelle Note ohne eigenes Material: Instanz-Farbe multipliziert
-		# das gemeinsame Material (MeshInstance3D.instance_shader_parameters
-		# waere teurer). So bleibt das Material batchbar.
-		mi.set_instance_shader_parameter(&"tint", body_tint)
-		var bone_idx: int = skeleton.find_bone(String(bone))
-		var attach := BoneAttachment3D.new()
-		attach.name = "Attach_%s" % String(bone)
-		attach.bone_idx = bone_idx
-		skeleton.add_child(attach)
-		attach.add_child(mi)
-		bone_meshes[bone] = mi
-		# Blutende Stumpf-Kappe, zunaechst unsichtbar.
-		var stump := MeshInstance3D.new()
-		stump.name = "Stump_%s" % String(bone)
-		var sphere := SphereMesh.new()
-		sphere.radius = maxf(size.x, maxf(size.y, size.z)) * 0.9
-		sphere.height = sphere.radius * 1.5
-		stump.mesh = sphere
-		stump.material_override = _stump_material()
-		stump.visible = false
-		attach.add_child(stump)
-		_stump_meshes[bone] = stump
+		_limbs.set_bone_scale(bone, size * 2.0, Vector3.ONE)
+		# Ruhe-Offset: der Knochen selbst sitzt schon an seiner Position; die
+		# Box ist zentriert, deshalb keine zusaetzliche Verschiebung.
+		_limbs.register_bone(bone, inst_index, Vector3.ZERO)
+		inst_index += 1
+	skeleton.add_child(_limbs.instance)
+	_limbs.sync()
+
+
+## Weltposition eines Knochens. Ersetzt den frueheren Zugriff auf das
+## MeshInstance3D des Knochens (das es beim gebuendelten MultiMesh nicht mehr
+## gibt) und funktioniert fuer Decals, Gibs und Blutung gleich.
+func bone_world_position(bone: StringName) -> Vector3:
+	if skeleton != null and is_instance_valid(skeleton):
+		var idx: int = skeleton.find_bone(String(bone))
+		if idx >= 0:
+			return skeleton.global_transform * skeleton.get_bone_global_pose(idx).origin
+	return global_position + Vector3.UP
 
 
 func _build_hitboxes() -> void:
@@ -290,6 +293,10 @@ func _configure_joint(pb: PhysicalBone3D, bone: StringName) -> void:
 
 # ------------------------------------------------------------- KI & Bewegung
 func _physics_process(delta: float) -> void:
+	# Nach dem Tod treibt der PhysicalBoneSimulator die Knochen; das MultiMesh
+	# muss dem trotzdem jeden Frame folgen, sonst bleibt die Leiche stehen.
+	if _limbs != null:
+		_limbs.sync()
 	if dead:
 		return
 	_wander_timer -= delta
@@ -322,12 +329,50 @@ func _tick_bleeding(delta: float) -> void:
 		if remaining <= 0.0:
 			_bleed_timers.erase(bone)
 			continue
-		var mi: MeshInstance3D = bone_meshes.get(bone, null)
-		if mi == null or not is_instance_valid(mi):
-			continue
 		if randf() < 0.25:
-			var world_pos: Vector3 = mi.global_position
+			var world_pos: Vector3 = bone_world_position(bone)
 			GorePool.spawn_decal(world_pos, Vector3.UP, randf_range(0.35, 0.7))
+
+
+## Baut die Stumpf-Kappe eines Knochens beim ersten Bedarf (Abtrennung).
+## Frueher wurde sie fuer alle 13 Knochen in _build_bone_meshes() angelegt und
+## unsichtbar geschaltet — das waren 13 unnoetige MeshInstance3D pro NPC.
+func _ensure_stump_mesh(parent_bone: StringName) -> MeshInstance3D:
+	var existing: MeshInstance3D = _stump_meshes.get(parent_bone, null)
+	if existing != null and is_instance_valid(existing):
+		return existing
+	var layout: Dictionary = BONE_LAYOUT.get(parent_bone, {})
+	if layout.is_empty():
+		return null
+	var size: Vector3 = layout["size"]
+	var stump := MeshInstance3D.new()
+	stump.name = "Stump_%s" % String(parent_bone)
+	var sphere := SphereMesh.new()
+	sphere.radius = maxf(size.x, maxf(size.y, size.z)) * 0.9
+	sphere.height = sphere.radius * 1.5
+	stump.mesh = sphere
+	stump.material_override = _stump_material()
+	stump.visible = true
+	# Die Kappe haengt am Knochen selbst (nicht am Kind), damit sie der
+	# Ragdoll-Bewegung folgt.
+	var bone_idx: int = skeleton.find_bone(String(parent_bone))
+	var attach: BoneAttachment3D = null
+	for c in skeleton.get_children():
+		if c is BoneAttachment3D and (c as BoneAttachment3D).bone_idx == bone_idx:
+			attach = c as BoneAttachment3D
+			break
+	if attach == null:
+		attach = BoneAttachment3D.new()
+		attach.name = "Attach_%s" % String(parent_bone)
+		attach.bone_idx = bone_idx
+		skeleton.add_child(attach)
+	attach.add_child(stump)
+	# Distanz-Culling wie beim Koerper, sonst reisst die Draw-Call-Bilanz
+	# genau dann, wenn eine Abtrennung passiert.
+	stump.visibility_range_end = 55.0
+	stump.visibility_range_end_margin = 8.0
+	_stump_meshes[parent_bone] = stump
+	return stump
 
 
 # ------------------------------------------------------------------ Schaden
@@ -425,20 +470,21 @@ func dismember(bone: StringName, direction: Vector3 = Vector3.UP) -> bool:
 		# Enthauptung ist immer toedlich.
 		health = 0.0
 	detached[bone] = true
-	# 1) Knochen auf 0.001 skalieren (Vorgabe: Mesh verschwindet, Hitbox tot).
-	var mi: MeshInstance3D = bone_meshes.get(bone, null)
-	if mi != null and is_instance_valid(mi):
-		mi.scale = Vector3.ONE * 0.001
-		mi.visible = false
+	# 1) Knochen-Instanz ausblenden (Vorgabe: Mesh verschwindet, Hitbox tot).
+	#    Beim MultiMesh geschieht das ueber eine Skalierung auf ~0, weil es
+	#    kein per-Instanz-"visible" gibt; sync() schreibt den Transform.
+	if _limbs != null:
+		_limbs.hide_bone(bone)
+		_limbs.sync()
 	var hitbox: Area3D = bone_hitboxes.get(bone, null)
 	if hitbox != null and is_instance_valid(hitbox):
 		hitbox.set_deferred(&"monitorable", false)
 		for c in hitbox.get_children():
 			if c is CollisionShape3D:
 				(c as CollisionShape3D).set_deferred(&"disabled", true)
-	# 2) Stumpf-Kappe am Elternknochen sichtbar schalten.
+	# 2) Stumpf-Kappe am Elternknochen anlegen/sichtbar schalten.
 	var parent_bone: StringName = StringName(layout.get("parent", &"chest"))
-	var stump: MeshInstance3D = _stump_meshes.get(parent_bone, null)
+	var stump: MeshInstance3D = _ensure_stump_mesh(parent_bone)
 	if stump != null and is_instance_valid(stump):
 		stump.visible = true
 	# 3) Gib als RigidBody3D spawnen (budgetiert ueber GorePool).
@@ -479,8 +525,7 @@ func _spawn_gib(bone: StringName, direction: Vector3) -> void:
 	mat.roughness = 0.4
 	mi.material_override = mat
 	gib.add_child(mi)
-	var bone_mi: MeshInstance3D = bone_meshes.get(bone, null)
-	var spawn_pos: Vector3 = bone_mi.global_position if bone_mi != null else global_position + Vector3.UP
+	var spawn_pos: Vector3 = bone_world_position(bone)
 	gib.mass = 1.4
 	gib.linear_damp = 0.4
 	# Registrierung im Pool: gib dem Pool den Node vor dem Einhaengen.

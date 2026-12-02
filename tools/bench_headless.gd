@@ -98,7 +98,14 @@ func _bench_world() -> void:
 	var t0: int = Time.get_ticks_usec()
 	var main_node: Node = packed.instantiate()
 	add_child(main_node)
-	await get_tree().process_frame
+	# Threaded-Load braucht mehr als einen Frame. Ohne diese Warteschleife
+	# schwankte mesh_by_chunks zwischen 1 und 83 — der Benchmark hat dann
+	# nicht die Welt gemessen, sondern den Ladezustand.
+	var streamer_early: Node = get_node_or_null("/root/ChunkStreamer")
+	for i in 90:
+		await get_tree().process_frame
+		if streamer_early != null and int(streamer_early.call("loaded_chunk_count")) >= 9:
+			break
 	var build_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
 	_results["main_scene_build"] = "%.2f ms" % build_ms
 	var streamer: Node = get_node_or_null("/root/ChunkStreamer")
@@ -114,13 +121,22 @@ func _bench_world() -> void:
 	# tools/gpu_budget.py, damit die GPU-Schaetzung nicht geraten ist.
 	var mmi_count := 0
 	var mesh_count := 0
+	var invisible_count := 0
 	for node in main_node.find_children("*", "MultiMeshInstance3D", true, false):
 		mmi_count += 1
 	for node in main_node.find_children("*", "MeshInstance3D", true, false):
 		mesh_count += 1
+		# Unsichtbare MeshInstance3D erzeugen KEINEN Draw Call. Frueher wurden
+		# die Stumpf-Kappen aller 13 Knochen vorab angelegt und auf
+		# visible=false gesetzt; der Zaehler hat sie mitgerechnet und den
+		# NPC-Anteil um Faktor 2 zu hoch ausgewiesen. Getrennt ausweisen, damit
+		# "Node-Instanzen" und "Draw Calls" nicht verwechselt werden.
+		if not (node as GeometryInstance3D).visible:
+			invisible_count += 1
 	_results["multimesh_instances"] = mmi_count
 	_results["mesh_instances"] = mesh_count
-	_results["draw_calls_estimate"] = mmi_count + mesh_count
+	_results["mesh_instances_invisible"] = invisible_count
+	_results["draw_calls_estimate"] = mmi_count + mesh_count - invisible_count
 	# Aufschluesselung: woher kommen die Draw Calls?
 	var per_root := {}
 	for node in main_node.find_children("*", "MeshInstance3D", true, false):

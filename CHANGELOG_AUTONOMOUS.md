@@ -6,6 +6,79 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — NPC-Batching: 419 → 203 Draw Calls
+
+Der NPC-Körper war der größte Einzelposten im Frame. Jetzt kostet eine Figur
+einen Draw Call statt 13 — und eine frühere Fehlmessung ist korrigiert.
+
+### Die Fehlmessung zuerst
+
+Im Benchmark standen **468 Draw Calls für 18 NPCs** (18 × 26). Das war falsch:
+
+* 13 davon waren **Stumpf-Kappen**, die vorab für alle 13 Knochen angelegt und
+  auf `visible = false` gesetzt wurden. Unsichtbare `MeshInstance3D` erzeugen
+  aber **keinen** Draw Call.
+* Der Zähler in `tools/bench_headless.gd` hat sie trotzdem mitgezählt.
+
+Echte Zahl vor dem Umbau: **234** NPC-Draw-Calls, 419 gesamt. Der Benchmark
+weist unsichtbare Meshes jetzt separat aus (`mesh_instances_invisible`), damit
+Node-Instanzen und Draw Calls nicht mehr verwechselt werden.
+
+### Was geändert wurde
+
+| Änderung | Wirkung |
+|---|---|
+| `scripts/actors/limb_batcher.gd` (neu) | 13 Körperteile → **ein** `MultiMeshInstance3D` pro NPC |
+| Stumpf-Kappen erst bei Abtrennung (`_ensure_stump_mesh`) | 234 unsichtbare Nodes weniger im Feld |
+| `bone_world_position()` statt Mesh-Zugriff | Decals/Blut/Gibs funktionieren ohne Einzel-Meshes |
+| Benchmark: unsichtbare Meshes separat | ehrliche Draw-Call-Zahl |
+| Benchmark: wartet auf geladene Chunks | vorher schwankte `mesh_by_chunks` zwischen 1 und 83 |
+| `tests/test_chunk_streaming.gd`: steady-state-Warten | Flake behoben (6/7 statt 9 Chunks) |
+
+### Ergebnis (gemessen, `scenes/bench.tscn`)
+
+| Kennzahl | vorher | nachher |
+|---|---|---|
+| Draw Calls gesamt | 419 | **203** (−52 %) |
+| davon NPCs | 234 | **18** |
+| `multimesh_instances` | 0 | 18 |
+| Nodes gesamt | 2170 | **1720** |
+| `process_frame_avg` | 6,87 ms | 6,81 ms |
+| GPU-Schätzung (Praxis) | 9,52 ms | **7,98 ms** (~125 FPS) |
+
+### Warum MultiMesh und kein Skinned-Mesh
+
+Ein geskinntes Mesh wäre der klassische Weg, hängt aber an der
+`BoneAttachment3D`-Kette und am `PhysicalBoneSimulator` — genau die werden für
+Ragdoll und Dismemberment gebraucht. Ein MultiMesh mit Identitäts-Skelett und
+13 Instanz-Transforms kommt ohne Skin aus. Preis: ein Transform-Update pro
+Frame und NPC, das nur bei Änderung geschrieben wird.
+
+### Ein Fehler, den nur der Test gefunden hat
+
+Erste Implementierung setzte **alle 13 Teile auf denselben Punkt** (max.
+Abweichung 1,99 m). Ursache: `Skeleton3D.get_bone_global_pose()` enthält die
+Ruheposition bereits; ich hatte sie ein zweites Mal addiert. Aufgefallen ist
+das ausschließlich durch `tests/test_limb_batching.gd` — im Render wäre es ein
+Klumpen gewesen, den man auch als "stilisiert" hätte durchgehen lassen können.
+
+Nebenbefund: `MultiMesh.get_instance_transform()` liefert im selben Frame
+**nicht** zurück, was `set_instance_transform()` geschrieben hat (GPU-Puffer).
+Der Test prüft deshalb `LimbBatcher.transform_for()`, die einzige Quelle der
+Wahrheit für den Puffer.
+
+### Grenzen
+
+* Kein Skinning: die Teile sind Boxen, die dem Knochen folgen. Für eine
+  detaillierte Figur (Quaternius, CC0) braucht es einen anderen Weg.
+* Der MultiMesh-Puffer wird pro Frame geschrieben, solange der NPC lebt —
+  CPU-Arbeit, die bei 18 NPCs (~0,02 ms) vernachlässigbar ist, bei 200 NPCs
+  aber skaliert werden müsste (dann: nur bei Bewegung schreiben).
+* Headless wirkt `visibility_range` nicht; die 203 sind der Worst Case ohne
+  Distanz-Culling. Im echten Renderer sind es ~137.
+
+---
+
 ## 2026-12-02 — PBR-Texturen in der gebackenen Welt
 
 Ziel: die Stadt bestand aus einfarbigen Kaesten (`baseColorFactor`). Jetzt

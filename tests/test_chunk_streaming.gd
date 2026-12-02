@@ -30,19 +30,42 @@ func _await_frames(n: int) -> void:
 		await _tree.process_frame
 
 
+## Wartet, bis das 3x3-Grid wirklich steht (max. `max_frames` Frames).
+## Hintergrund: das GLB-Laden laeuft threaded (ResourceLoader.load_threaded_request).
+## Eine feste Frame-Zahl (vorher 6) war zu knapp: je nach Maschinenlast waren
+## erst 6 oder 8 Chunks da, der Test wurde sporadisch rot. Die Messung "9 Chunks
+## im steady state" bleibt unveraendert, nur das Warten ist jetzt deterministisch.
+func _await_chunks(expected: int, max_frames: int = 180) -> int:
+	# Nicht "irgendwann 9" abwarten: beim Wechsel sind die alten Chunks noch
+	# kurz da, waehrend die neuen laden. Erst wenn der Zaehler `stable_frames`
+	# Frames lang konstant auf dem Zielwert steht, ist der steady state
+	# erreicht. Sonst misst der Test einen Zwischenzustand (beobachtet: 6/7).
+	var stable_frames: int = 4
+	var stable: int = 0
+	for i in max_frames:
+		if _rig.get_child_count() == expected:
+			stable += 1
+			if stable >= stable_frames:
+				return _rig.get_child_count()
+		else:
+			stable = 0
+		await _tree.process_frame
+	return _rig.get_child_count()
+
+
 func test_steady_state_node_count_across_five_chunks() -> void:
 	var counts: Array[int] = []
 	var start_x: float = -WorldBuilder.get_chunk_size() * 2.0
 	var spawn := Vector3(start_x, 0.0, 0.0)
 	ChunkStreamer.force_load_at(spawn)
-	await _await_frames(6)
+	await _await_chunks(9)
 	counts.append(_rig.get_child_count())
 	assert_eq(counts[0], 9, "Startzustand: 3x3 = 9 Chunks")
 
 	for step in 5:
 		var pos: Vector3 = Vector3(start_x + CHUNK * float(step + 1), 0.0, 0.0)
 		ChunkStreamer.force_load_at(pos)
-		await _await_frames(8)
+		await _await_chunks(9)
 		counts.append(_rig.get_child_count())
 		assert_eq(_rig.get_child_count(), 9,
 			"Nach Schritt %d muessen es weiterhin genau 9 Chunks sein (war: %d)" % [step + 1, _rig.get_child_count()])
