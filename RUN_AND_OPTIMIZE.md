@@ -61,6 +61,12 @@ export GODOT_BIN=/pfad/zu/godot
 | Linke Maus | Angriff/Feuer (Fäuste, Machete, Schaufel, Pistole, Shotgun, SMG, Granate) |
 | Mausrad / 1–7 | Waffenrad |
 | F | Fahrzeug ein-/aussteigen |
+| V | Ego-Ansicht umschalten (optional) |
+| Q | Pinkeln (optional) |
+| G (halten) | Benzinkanister leeren — Treibstoffspur auf dem Boden |
+| H | Treibstoffspur entzünden |
+| B | Skateboard besteigen / absteigen |
+| X (halten) | Am Heck eines fahrenden Fahrzeugs anhängen (Skit), loslassen = lösen |
 | R | Nachladen (UI-Platzhalter) |
 | Esc | Mauszeiger freigeben |
 

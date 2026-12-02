@@ -264,6 +264,43 @@ func set_inputs(throttle: float, steer: float, brake: float, handbrake: bool) ->
 
 
 # ------------------------------------------------------- Fahrer / Interaktion
+## Zieh-Punkt am Heck, an dem sich ein Skateboard festhaelt (Skit-Mechanik).
+## `basis.z` zeigt in diesem Projekt nach hinten (die Blickachse ist -basis.z),
+## das Heck liegt also auf +z.
+## Haengt ein Skateboard ans Heck (Skit) und meldet es dem Verkehrssystem, damit
+## das Auto nicht als "herrenlos" abgeschleppt wird.
+var towed_board: Node3D = null
+
+
+func attach_towed_board(entry: Node3D) -> void:
+	towed_board = entry
+
+
+func release_towed_board() -> void:
+	towed_board = null
+
+
+func get_tow_hook() -> Vector3:
+	var back: Vector3 = global_transform.basis.z.normalized()
+	# Knapp ueber dem Boden: ein Skateboard haengt an der Stossstange, nicht an
+	# der Dachreling. (Erste Fassung mit +0,5 m ueber der Chassismitte war
+	# gemessen 1,1 m zu hoch — in Reichweite kam man nie.)
+	return global_position + back * (chassis_size.z * 0.5 + 0.6) + Vector3(0, -0.15, 0)
+
+
+## Fahrtgeschwindigkeit in m/s (linear_velocity ist in m/s, current_speed_kmh
+## wird nur fuer das HUD gefuehrt).
+func get_speed_mps() -> float:
+	if kinematic_mode:
+		return 0.0
+	return linear_velocity.length()
+
+
+## Faehrt das Fahrzeug schnell genug, um ein Skateboard zu ziehen?
+func is_moving() -> bool:
+	return get_speed_mps() > 1.2
+
+
 func enter_driver(player: Node3D) -> bool:
 	if driver != null:
 		return false

@@ -58,10 +58,14 @@ var _body_mesh: MeshInstance3D = null
 var urination: UrinationSystem = null
 ## Postal-2-Mechanik "brennbare Benzinspur" (Tasten G/H). Optional.
 var fire_system: FireSystem = null
+## Postal-2-Mechanik "Skateboard" (Taste B besteigen, X anhaengen/lösen).
+var skateboard: SkateboardSystem = null
 ## Kanister-Vorrat: ohne Kanister legt man keine Spur. Wird durch Aufheben
 ## eines Benzinkanisters in der Welt aufgefuellt (E auf den Kanister).
 var fuel_canisters: int = 0
 var _fuel_was_laying: bool = false
+## Merkt sich, ob die Anhaengen-Taste gedrueckt war (siehe Skateboard-Zweig).
+var _skate_tow_was_pressed: bool = false
 
 
 func _ready() -> void:
@@ -74,6 +78,7 @@ func _ready() -> void:
 	_build_rays()
 	_build_urination()
 	_build_fire_system()
+	_build_skateboard()
 	health = max_health
 
 
@@ -152,6 +157,15 @@ func _build_urination() -> void:
 	urination.setup(self)
 
 
+func _build_skateboard() -> void:
+	skateboard = SkateboardSystem.new()
+	skateboard.name = "Skateboard"
+	add_child(skateboard)
+	skateboard.setup(self)
+	# Board neben den Spieler legen, damit es sofort benutzbar ist.
+	skateboard.board.global_position = global_position + Vector3(0.8, 0.05, 0.0)
+
+
 func _build_fire_system() -> void:
 	fire_system = FireSystem.new()
 	fire_system.name = "FireSystem"
@@ -210,17 +224,36 @@ func _physics_process(delta: float) -> void:
 	direction = direction.normalized() if direction.length_squared() > 0.001 else Vector3.ZERO
 
 	var target_speed: float = walk_speed
+	# Skateboard: schneller, aber traeger. `speed_factor()`/`accel_factor()`
+	# liefern 1.0, wenn man zu Fuss unterwegs ist — kein Sonderfall hier.
+	var ride_speed: float = 1.0
+	var ride_accel: float = 1.0
+	if skateboard != null:
+		ride_speed = skateboard.speed_factor()
+		ride_accel = skateboard.accel_factor()
 	if Input.is_action_pressed("sprint"):
 		target_speed = sprint_speed
 	elif input_dir.length() > 0.6:
 		target_speed = run_speed
+	target_speed *= ride_speed
 
-	var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
-	var accel: float = 34.0 if is_on_floor() else 34.0 * air_control
-	horizontal = horizontal.move_toward(direction * target_speed, accel * delta)
-	velocity.x = horizontal.x
-	velocity.z = horizontal.z
+	# Hängt ein Fahrzeug am Board (Skateboard-Skit), gehört die horizontale
+	# Geschwindigkeit dem SkateboardSystem: es regelt sie per Feder auf den
+	# Sollpunkt hinter dem Heck. Das Geh-Modell zieht die Geschwindigkeit sonst
+	# jeden Frame gegen 0 zurück — gemessen blieb der Spieler damit exakt im
+	# Gleichstand mit dem Auto und der Federabstand (Soll 2,2 m) blieb 5,2 m.
+	if skateboard == null or not skateboard.is_towed():
+		var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
+		var accel: float = (34.0 if is_on_floor() else 34.0 * air_control) * ride_accel
+		horizontal = horizontal.move_toward(direction * target_speed, accel * delta)
+		velocity.x = horizontal.x
+		velocity.z = horizontal.z
 
+	# Solange ein Fahrzeug den Spieler zieht (Skateboard-Skit), macht das
+	# SkateboardSystem den Schritt: es ruft `move_and_slide()` selbst auf und
+	# braucht die Feder-Geschwindigkeit dafuer in `velocity`.
+	if skateboard != null and skateboard.is_towed():
+		return
 	if is_on_floor() and Input.is_action_just_pressed("jump"):
 		velocity.y = jump_velocity
 		AudioDirector.play_at(&"footstep", global_position, 0.35, 1.4)
@@ -268,6 +301,25 @@ func _process(_delta: float) -> void:
 			_fuel_was_laying = false
 		if Input.is_action_just_pressed("ignite_fuel"):
 			fire_system.ignite_nearest()
+	if skateboard != null:
+		if Input.is_action_just_pressed("skateboard"):
+			if skateboard.is_riding() or skateboard.is_towed():
+				skateboard.dismount()
+			else:
+				skateboard.mount()
+		# Anhaengen: Taste HALTEN, loslassen loest wieder.
+		if skateboard.is_riding() and Input.is_action_pressed("skate_tow"):
+			skateboard.try_attach()
+		elif skateboard.is_towed() and not Input.is_action_pressed("skate_tow"):
+			# Nur loesen, wenn die Taste WIRKLICH gedrueckt war und wieder
+			# losgelassen wurde. Ohne diese Bedingung loeste der erste Frame
+			# nach dem Anhaengen sofort wieder (Taste nie gedrueckt) — gemessen:
+			# das Anhaengen hielt exakt einen Frame.
+			if _skate_tow_was_pressed:
+				skateboard.detach()
+				_skate_tow_was_pressed = false
+		if Input.is_action_pressed("skate_tow"):
+			_skate_tow_was_pressed = true
 
 
 func _try_interact() -> void:

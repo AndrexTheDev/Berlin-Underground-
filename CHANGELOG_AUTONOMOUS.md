@@ -6,6 +6,58 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-01 — Skateboard + Anhaengen an fahrende Autos (Tasten B / X)
+
+`scripts/actors/skateboard_system.gd` (neu), `scripts/actors/player_controller.gd`,
+`scripts/vehicles/vehicle_controller.gd` (`get_tow_hook()`, `get_speed_mps()`,
+`is_moving()`, Gruppe `vehicles`), `tests/test_skateboard.gd` (12 Tests).
+Das Board ist eine Box mit vier Rollen — kein Fremd-Asset.
+
+Drei Zustaende statt eines vierten `if` im `HumanoidActor`: `OFF` (Board liegt
+als RigidBody in der Welt), `RIDING` (1,8x Grundgeschwindigkeit, 0,55x
+Beschleunigung = groesserer Kurvenradius) und `TOWED` (wird per PD-Feder hinter
+einem Fahrzeug hergezogen, `move_and_slide()` macht das SkateboardSystem).
+
+### Gemessen
+
+Anhaengen ab Heckabstand <= 3,2 m und Fahrzeugtempo >= 1,2 m/s; Ziehen mit
+~9 m/s, Abweichung vom Sollpunkt (2,2 m hinter dem Heck) 0,7-0,9 m; groesster
+Positionsschritt pro Frame < 1 m (kein Teleport); Absturz an der Wand
+(`tow_ended(crashed = true)`, genau einmal, danach RIDING); Loesen per Taste
+`crashed = false`; Anhaengen an ein Polizeiauto +1 Stern.
+
+### Fuenf Fehler, jeder gemessen
+
+1. **Der Spieler wurde nur geschoben, nicht gezogen.** Die Geh-Reibung in
+   `PlayerController._physics_process()` zog die horizontale Geschwindigkeit
+   jeden Frame gegen 0 — der Spieler lief exakt im Gleichstand mit dem Auto,
+   die Feder konnte nie aufholen (gemessen: Heckabstand konstant 5,2 m statt
+   2,2 m ueber 3 s). Jetzt gehoert die horizontale Geschwindigkeit im Zustand
+   TOWED allein dem SkateboardSystem.
+2. **Bewegungsmessung ueber die Wanduhr.** `Time.get_ticks_msec()` in einer
+   headless-Testsuite, die schneller als Echtzeit laeuft, lieferte fuer ein
+   synchron bewegtes Auto Werte wie 0,03 m/s und 12000 m/s. Jetzt Physik-Zeit
+   (`Engine.get_physics_frames()`).
+3. **Einzelframe-Messung statt Fenster.** Ein Fahrzeug, das nur jeden zweiten
+   Frame bewegt wird, meldet im Einzelschritt abwechselnd 9 und 0 m/s; das
+   Anhaengen scheiterte an den Null-Frames. Jetzt ein Fenster von ~2 Frames.
+4. **Proben nur im Zustand RIDING.** Beim Ziehen wuchs der Abstand auf 6 m,
+   weil der Geschwindigkeitsdeckel mit einem veralteten Fahrzeugtempo rechnete
+   (6,5 statt 9 m/s). `_sample_vehicles()` laeuft jetzt in jedem Zustand.
+5. **Reissleine ohne Schonfrist.** Beim Anfahren zieht das Auto erst weg,
+   waehrend die Feder den Spieler einholt — das Seil riss nach 0,4 s. Jetzt
+   `TOW_GRACE_TIME = 1,5 s`; die Reissleine misst ausserdem die Abweichung vom
+   Sollpunkt, nicht den Heckabstand (Heck liegt je nach Fahrzeug 0,6-2,8 m
+   hinter dem Ursprung).
+
+**Nebenbei:** Steuerungstabelle in `RUN_AND_OPTIMIZE.md` um V/Q/G/H/B/X
+ergaenzt (sie war seit 1.1-1.3 unvollstaendig).
+
+**Stand: 163 Tests / 2692 Asserts**, `mobile` und `gl_compatibility` je
+163/163.
+
+---
+
 ## 2026-12-02 — Brennbare Benzin-/Alkoholspur (Tasten G/H)
 
 `scripts/combat/fire_system.gd`, `shaders/flame.gdshader`,

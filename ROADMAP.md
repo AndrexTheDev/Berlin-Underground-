@@ -93,7 +93,7 @@ und füllen den Vorrat über `E` auf.
 * Die Spur brach im Spielbetrieb nach 0,5 m ab (der `_process`-Zweig stoppte
   sie, ohne den Vorrat zu verbrauchen).
 
-### 1.4 Skateboard (inkl. Anhängen an Fahrzeuge)
+### 1.4 Skateboard (inkl. Anhängen an Fahrzeuge) — ERLEDIGT
 
 **Was:** Ein Skateboard, das der Spieler aufnehmen, fahren und an fahrende
 Autos hängen kann („Skit"-Mechanik). Auf dem Board ist man schneller als zu
@@ -120,6 +120,19 @@ mitgezogen.
 Bewegungsmodi (Wandern, `_nav_dir`, Tod). Ein vierter („auf dem Board")
 sollte als eigener Zustand dazukommen, nicht als weiteres `if` — sonst wird
 die Funktion unwartbar.
+
+**Umgesetzt:** `scripts/actors/skateboard_system.gd` ist ein eigener Knoten mit
+Zustand (`OFF` / `RIDING` / `TOWED`); `PlayerController` fragt nur
+`speed_factor()`, `accel_factor()` und `is_towed()` ab statt einen vierten
+Zweig zu bekommen. Das Board ist eine Box mit vier Rollen (kein Fremd-Asset).
+
+**Gemessen:** Besteigen nur in Reichweite (2,5 m), `speed_factor` 1,8 /
+`accel_factor` 0,55; Board folgt auf Bodenhöhe +0,05 m; Anhängen nur an ein
+fahrrendes Fahrzeug (≥ 1,2 m/s, gemessen über ein Positionsfenster), Ziehen
+mit ~9 m/s bei 0,7–0,9 m Abweichung vom Sollpunkt (2,2 m hinter dem Heck);
+größter Schritt pro Frame < 1 m (kein Teleport); Sturz an einer Wand meldet
+`tow_ended(crashed = true)` genau einmal, danach RIDING; Polizeiauto = +1 Stern;
+Lösen per Taste meldet `crashed = false`.
 
 ---
 
