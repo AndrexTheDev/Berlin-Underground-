@@ -158,6 +158,41 @@ func _on_chunk_loaded(coord: Vector2i) -> void:
 	prop_count += spawned
 
 
+## Material und Mesh je Prop-Art. Vorher legte JEDER Prop sein eigenes
+## StandardMaterial3D und sein eigenes BoxMesh an (101 Materialien, 101 Meshes).
+##
+## Ehrlich gemessen: das senkt die Draw Call ZAHL NICHT (Benchmark vorher 203,
+## nachher 203). Godots automatisches Batching greift bei verschiedenen
+## Transforms/Instanzen nicht, und der Node-Zaehler misst ohnehin Instanzen,
+## nicht gerenderte Batches. Der Gewinn ist real, aber ein anderer:
+## 101 -> 6 Material- und Mesh-Ressourcen (weniger RAM, weniger
+## State-Sortieraufwand in der RenderingServer-Queue).
+static var _prop_materials: Dictionary = {}
+static var _prop_meshes: Dictionary = {}
+
+
+static func _prop_material(kind: Dictionary) -> StandardMaterial3D:
+	var id: StringName = kind["id"]
+	if _prop_materials.has(id):
+		return _prop_materials[id] as StandardMaterial3D
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = kind["color"]
+	mat.roughness = 0.75
+	mat.metallic = 0.25 if kind["material"] == &"metal" else 0.0
+	_prop_materials[id] = mat
+	return mat
+
+
+static func _prop_mesh(kind: Dictionary) -> BoxMesh:
+	var id: StringName = kind["id"]
+	if _prop_meshes.has(id):
+		return _prop_meshes[id] as BoxMesh
+	var box := BoxMesh.new()
+	box.size = kind["size"]
+	_prop_meshes[id] = box
+	return box
+
+
 func _spawn_prop(kind: Dictionary, pos: Vector3, parent: Node3D) -> PhysicsProp3D:
 	var prop := PhysicsProp3D.new()
 	prop.prop_id = kind["id"]
@@ -166,14 +201,8 @@ func _spawn_prop(kind: Dictionary, pos: Vector3, parent: Node3D) -> PhysicsProp3
 	prop.explosive = bool(kind.get("explosive", false))
 	var size: Vector3 = kind["size"]
 	var mi := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	mi.mesh = box
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = kind["color"]
-	mat.roughness = 0.75
-	mat.metallic = 0.25 if kind["material"] == &"metal" else 0.0
-	mi.material_override = mat
+	mi.mesh = _prop_mesh(kind)
+	mi.material_override = _prop_material(kind)
 	prop.add_child(mi)
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()

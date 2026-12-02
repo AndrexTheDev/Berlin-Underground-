@@ -67,6 +67,19 @@ Nebenbefund: `MultiMesh.get_instance_transform()` liefert im selben Frame
 Der Test prüft deshalb `LimbBatcher.transform_for()`, die einzige Quelle der
 Wahrheit für den Puffer.
 
+### Nachtrag: Prop-Materialien (ehrlich gemessen, kein Draw-Call-Gewinn)
+
+Jeder Straßen-Prop legte sein eigenes `StandardMaterial3D` und `BoxMesh` an.
+Jetzt teilen sich die 6 Prop-Arten je ein Material und ein Mesh
+(`static var` in `main.gd`).
+
+**Gemessen:** 101 Material- und Mesh-Ressourcen → 6. **Draw Calls: 203 → 203,
+unverändert.** Godots automatisches Batching greift bei unterschiedlichen
+Transforms nicht, und der Benchmark zählt Node-Instanzen, keine gerenderten
+Batches. Der Gewinn liegt bei RAM und `RenderingServer`-Sortieraufwand, nicht
+bei Draw Calls. Diese Unterscheidung steht so auch im Code-Kommentar, damit
+niemand später den falschen Schluss zieht.
+
 ### Grenzen
 
 * Kein Skinning: die Teile sind Boxen, die dem Knochen folgen. Für eine

@@ -317,10 +317,13 @@ Fehlerbalken ist ±35 % (Treiber, Speicherbandbreite, Auflösung, iGPU-Drosselun
 Das ersetzt **keine** Messung auf Zielhardware — es sagt nur, ob das
 Draw-Call- und Dreiecksbudget grundsätzlich passt.
 
-Verbleibender größter Posten sind jetzt die **101 Straßen-Props** (ein Mesh pro
-Physik-Prop). Der nächste Hebel wäre dort ein MultiMesh für statische Props
-( Laternen, Poller, Bäume) — die Physik-Props bleiben einzeln, weil sie
-beweglich sind.
+Verbleibender größter Einzelposten sind die **101 Straßen-Props** (ein Mesh pro
+Physik-Prop). Sie sind beweglich (werfbar, Physik), lassen sich also nicht wie
+die NPC-Teile in ein MultiMesh legen. Material- und Mesh-Sharing je Prop-Art
+ist umgesetzt (101 → 6 Ressourcen), senkt die Draw Calls aber **nicht** —
+gemessen 203 vorher wie nachher. Ein echter Hebel wäre nur, weit entfernte
+Props nicht zu rendern (Distanz-Culling wie bei den NPCs) oder sie bei
+Stillstand in ein MultiMesh zu überführen.
 
 ## 7. Lizenzübersicht (Kurzfassung)
 
