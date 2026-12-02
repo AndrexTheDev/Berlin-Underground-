@@ -126,16 +126,42 @@ func _spawn_car() -> void:
 	police_cars.append(car)
 
 
+## Sichtlinie vom Beamten zum Spieler (Wand dazwischen?).
+func _clear_line_to_player(from: Vector3) -> bool:
+	var space := (Engine.get_main_loop() as SceneTree).root.get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(
+		from + Vector3(0, 1.4, 0), player.global_position + Vector3(0, 1.2, 0))
+	q.collision_mask = 1 << 0  # nur StaticWorld (Gebaeude/Boden)
+	return space.intersect_ray(q).is_empty()
+
+
 func _tick_officers(_delta: float) -> void:
 	for o in officers:
 		if o == null or not is_instance_valid(o) or o.is_dead():
 			continue
 		var to_player: Vector3 = player.global_position - o.global_position
 		var dist: float = to_player.length()
+		var sees_player: bool = dist < SPAWN_DISTANCE and _clear_line_to_player(o.global_position)
 		if dist > 3.0:
-			o.global_position = o.global_position + to_player.normalized() * o.walk_speed * _delta * 3.2
-		# Schuesse: Reichweite 22 m, Feuerrate 1.2 s
-		if dist < 22.0 and _rng.randf() < _delta * 0.85:
+			# Frueher setzte die Polizei `o.global_position` direkt — die Beamten
+			# glitten mit 7 m/s durch Waende und Gebaeude. Jetzt laufen sie
+			# dieselbe Physik wie jeder Buerger.
+			var want: Vector3
+			if sees_player:
+				want = player.global_position
+			else:
+				# Keine Sichtlinie: der optimalen Route ueber die Strasse folgen
+				# statt in die Fassade zu laufen.
+				want = WorldBuilder.nearest_street_point(player.global_position, 12.0)
+			var move_dir: Vector3 = want - o.global_position
+			move_dir.y = 0.0
+			if move_dir.length() > 0.5:
+				# Beamte sind schneller als Buerger (sonst holen sie nie auf).
+				o.set_nav_direction(move_dir.normalized(), 1.55)
+			else:
+				o.clear_nav_direction()
+		# Schuesse: Reichweite 22 m, Feuerrate 1.2 s — nur mit Sichtlinie.
+		if sees_player and dist < 22.0 and _rng.randf() < _delta * 0.85:
 			var shotgun: bool = GameState.wanted_level >= 4
 			player.call("apply_hit", {
 				"damage": 14.0 if not shotgun else 34.0,

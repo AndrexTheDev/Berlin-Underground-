@@ -299,6 +299,13 @@ func _apply_npc_culling(actor: Node) -> void:
 		mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 
 
+## NPCs bleiben in der Naehe des Spielers: ausserhalb des geladenen 3x3-Grids
+## gibt es keinen Boden. 150 m Abstand + 75 m halbe Chunkbreite = 225 m Rand.
+const NPC_SPAWN_MAX: float = 110.0
+## Sicherheitsnetz gegen den Kartenrand (Welt ist +-750 m, Chunks bis +-675).
+const NPC_SPAWN_LIMIT: float = 600.0
+
+
 func _spawn_npcs() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 0x5A1A
@@ -317,9 +324,18 @@ func _spawn_npcs() -> void:
 		_apply_npc_culling(npc)
 		actor_root.add_child(npc)
 		var angle: float = rng.randf() * TAU
-		var dist: float = rng.randf_range(20.0, 160.0)
+		# Hoechstens NPC_SPAWN_MAX vom Spieler weg. Das geladene 3x3-Grid reicht
+		# rund 225 m weit; ein Buerger bei 160 m stand am Rand und lief beim
+		# Wandern aus der geladenen Welt — dort gibt es keine Bodenkollision,
+		# und er fiel ins Leere (gemessen: y = -17,5 in 300 Frames, weiter
+		# fallend). Beobachtet in 1 von 3 Laeufen.
+		var dist: float = rng.randf_range(20.0, NPC_SPAWN_MAX)
 		var spawn: Vector3 = player.global_position + Vector3(cos(angle), 0, sin(angle)) * dist
 		spawn = WorldBuilder.nearest_street_point(spawn)
+		spawn = Vector3(
+			clampf(spawn.x, -NPC_SPAWN_LIMIT, NPC_SPAWN_LIMIT),
+			0.0,
+			clampf(spawn.z, -NPC_SPAWN_LIMIT, NPC_SPAWN_LIMIT))
 		npc.global_position = spawn + Vector3(0, 1.0, 0)
 		npc.died.connect(_on_actor_died)
 

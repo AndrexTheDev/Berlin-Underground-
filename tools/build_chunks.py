@@ -104,7 +104,18 @@ def can_build_at(x: float, z: float) -> bool:
 
 
 def chunk_to_world(cx: int, cy: int):
-    return ((cx - GRID_DIM * 0.5) * CHUNK_SIZE, (cy - GRID_DIM * 0.5) * CHUNK_SIZE)
+    """Weltmitte eines Chunks.
+
+    Konvention: die STRASSEN liegen auf den Chunk-RAENDERN (Achsen alle
+    CHUNK_SIZE, ausgehend von -WORLD_HALF). Die Chunk-Mitte liegt damit eine
+    halbe Chunkbreite daneben. Vorher fehlte das `+ CHUNK_SIZE * 0.5` — Bebauung
+    und Strassennetz rechneten um eine halbe Chunkbreite auseinander, und 46 von
+    74 Gebaeuden standen in der Fahrbahn (bis 6,8 m Ueberstand).
+    """
+    return (
+        (cx - GRID_DIM * 0.5) * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+        (cy - GRID_DIM * 0.5) * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+    )
 
 
 # --- Bitgenauer Port von Godots RandomNumberGenerator (PCG32) ---------------

@@ -79,6 +79,11 @@ var _limbs: LimbBatcher = null
 var _last_attacker: Node = null
 var _wander_target: Vector3 = Vector3.ZERO
 var _wander_timer: float = 0.0
+## Von aussen gesetzte Laufrichtung (Polizei-Verfolgung). Solange gesetzt,
+## laeuft der NPC dorthin statt zu wandern.
+var _nav_dir: Vector3 = Vector3.ZERO
+var _nav_active: bool = false
+var _nav_speed_scale: float = 1.0
 
 
 func _ready() -> void:
@@ -299,13 +304,35 @@ func _physics_process(delta: float) -> void:
 		_limbs.sync()
 	if dead:
 		return
+	if _nav_active:
+		# Verfolgung hat Vorrang vor dem Wandern.
+		velocity.x = _nav_dir.x * walk_speed * _nav_speed_scale
+		velocity.z = _nav_dir.z * walk_speed * _nav_speed_scale
+		if _nav_dir.length_squared() > 0.01:
+			look_at(global_position + Vector3(_nav_dir.x, 0, _nav_dir.z), Vector3.UP)
+		if not is_on_floor():
+			velocity.y -= 24.0 * delta
+		move_and_slide()
+		_guard_void()
+		_tick_bleeding(delta)
+		return
 	_wander_timer -= delta
-	if _wander_timer <= 0.0:
+	if _wander_timer <= 0.0 or _reached_target():
 		_wander_timer = randf_range(3.0, 7.0)
 		var angle: float = randf() * TAU
-		_wander_target = global_position + Vector3(cos(angle), 0, sin(angle)) * randf_range(4.0, 14.0)
-		if not WorldBuilder.can_build_at(_wander_target.x, _wander_target.z):
-			_wander_target = WorldBuilder.nearest_street_point(global_position)
+		var candidate: Vector3 = global_position + Vector3(cos(angle), 0, sin(angle)) * randf_range(4.0, 14.0)
+		if WorldBuilder.can_build_at(candidate.x, candidate.z):
+			# Freie Flaeche (Hof, Park, Platz-Innenraum) — direkt hinlaufen.
+			_wander_target = candidate
+		else:
+			# In der Wand gelandet (die meisten Spawnpunkte liegen auf der
+			# Strasse). `nearest_street_point()` gab hierfrueher DIE EIGENE
+			# POSITION zurueck -> Distanz 0 -> Geschwindigkeit 0. Gemessen
+			# bewegte sich keiner der 18 Buerger. Jetzt laeuft der NPC ein
+			# Stueck die Strasse entlang.
+			_wander_target = WorldBuilder.street_point_near(
+				global_position, 6.0, 18.0, Vector3(cos(angle), 0, sin(angle)))
+		_wander_target.y = WorldBuilder.ground_height(_wander_target.x, _wander_target.z)
 	var to_target: Vector3 = _wander_target - global_position
 	to_target.y = 0.0
 	if to_target.length() > 0.6:
@@ -319,7 +346,52 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= 24.0 * delta
 	move_and_slide()
+	_guard_void()
 	_tick_bleeding(delta)
+
+
+## Externe Steuerung (Polizei): laeuft in `direction` statt zu wandern.
+## `speed_scale` 1.0 = normale Buerger-Geschwindigkeit (2,2 m/s).
+func set_nav_direction(direction: Vector3, speed_scale: float = 1.0) -> void:
+	var d: Vector3 = Vector3(direction.x, 0.0, direction.z)
+	if d.length_squared() < 0.0001:
+		return
+	_nav_dir = d.normalized()
+	_nav_speed_scale = maxf(speed_scale, 0.1)
+	_nav_active = true
+
+
+func clear_nav_direction() -> void:
+	_nav_active = false
+	_nav_dir = Vector3.ZERO
+	_nav_speed_scale = 1.0
+
+
+func has_nav_direction() -> bool:
+	return _nav_active
+
+
+## Steht der NPC auf seinem Ziel (oder hat es ueberlaufen)?
+## Sicherheitsnetz: faellt der Actor unter die Welt (z. B. weil er aus dem
+## geladenen Chunk-Grid gewandert ist), wird er auf den Boden darueber gesetzt.
+## Ohne das verschwindet ein Buerger still ins Nichts — gemessen: y = -17,5 m
+## und weiter fallend, ohne Fehlermeldung.
+const VOID_Y: float = -12.0
+
+
+func _guard_void() -> void:
+	if global_position.y > VOID_Y:
+		return
+	var surface: Vector3 = WorldBuilder.nearest_street_point(global_position)
+	surface.y = WorldBuilder.ground_height(surface.x, surface.z) + 1.0
+	global_position = surface
+	velocity = Vector3.ZERO
+
+
+func _reached_target() -> bool:
+	var to_target: Vector3 = _wander_target - global_position
+	to_target.y = 0.0
+	return to_target.length() < 1.2
 
 
 func _tick_bleeding(delta: float) -> void:

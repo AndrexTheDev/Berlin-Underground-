@@ -162,12 +162,18 @@ func test_chunks_are_placed_at_distinct_world_positions() -> void:
 			assert_ne(p, u, "zwei Chunks stehen auf derselben Position (%s)" % str(p))
 		unique.append(p)
 	# Abstand muss ein Chunk-Raster sein, nicht ein Vielfaches von 0.
+	#
+	# Seit der Strassen-Korrektur liegt der Chunk-Ursprung in der BLOCKMITTE
+	# zwischen zwei Strasenachsen (Strassen auf -750, -600, … 600, Chunk-Mitten
+	# auf -675, -525, … 675). Das Raster ist deshalb um CHUNK_SIZE/2 versetzt.
 	var expected: float = CHUNK_SIZE
+	var offset: float = CHUNK_SIZE * 0.5
 	for p in positions:
-		var on_grid_x: bool = is_zero_approx(fmod(p.x, expected))
-		var on_grid_z: bool = is_zero_approx(fmod(p.z, expected))
+		var on_grid_x: bool = is_zero_approx(fmod(p.x - offset, expected))
+		var on_grid_z: bool = is_zero_approx(fmod(p.z - offset, expected))
 		assert_true(on_grid_x and on_grid_z,
-			"Chunk steht auf dem %0.f-m-Raster: %s" % [expected, str(p)])
+			"Chunk steht auf dem %0.f-m-Raster (+%.0f m Versatz): %s"
+			% [expected, offset, str(p)])
 	# Aufraeumen VOR dem Assert-Ende: die Chunks haengen am Autoload, nicht an
 	# der Testszene. Werden sie erst nach dem Test freigegeben, trifft der
 	# Renderer sie beim Aufraeumen an ("Parameter material is null",

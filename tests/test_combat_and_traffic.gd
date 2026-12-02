@@ -127,3 +127,24 @@ func test_traffic_spawn_cache_rebuilds_after_player_moves() -> void:
 	assert_gte(fresh.global_position.distance_to(_player.global_position), 15.0,
 		"Neuer Spawn nicht direkt auf dem Spieler")
 	traffic.reset()
+
+
+func test_traffic_does_not_spawn_on_a_pedestrian() -> void:
+	# Buerger laufen auf denselben Strassenpunkten, auf denen Fahrzeuge spawnen.
+	# Vorher stand ein Auto im Extremfall auf einem Koerper und die Depenetration
+	# schob ihn meterweit weg (gemessen: 169 m).
+	var traffic := TrafficManager.new()
+	_world.add_child(traffic)
+	traffic.setup(_player)
+	await get_tree().physics_frame
+	traffic.call("_spawn_one")
+	assert_gt(traffic.get_active_count(), 0, "Erstes Fahrzeug spawnt")
+	var spawn: Vector3 = traffic.active_vehicles[0].global_position
+	# Buerger genau auf den naechsten Spawnpunkt der Route stellen.
+	var bystander := HumanoidActor.new()
+	_world.add_child(bystander)
+	bystander.global_position = spawn
+	assert_true(traffic.call("_spawn_is_occupied", spawn),
+		"Belegter Spawnpunkt wird erkannt")
+	bystander.queue_free()
+	traffic.reset()

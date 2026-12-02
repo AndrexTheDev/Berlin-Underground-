@@ -15,6 +15,8 @@ const MAX_LIVE_ACTIVE: int = 14
 const SPAWN_RADIUS: float = 190.0
 const DESPAWN_RADIUS: float = 320.0
 const POLICE_SHARE: float = 0.18
+## Mindestabstand zu einem Charakter beim Spawn (Fahrzeuglaenge + Puffer).
+const SPAWN_CLEARANCE: float = 4.5
 const SKINS: Array[StringName] = [&"civilian", &"civilian", &"taxi", &"bvg", &"police"]
 
 var player: Node3D = null
@@ -115,6 +117,12 @@ func _spawn_one() -> void:
 		return
 	if spawn.distance_to(player.global_position) < 18.0:
 		return
+	# Nicht auf einen Fussgaenger spawnen: Buerger laufen auf denselben
+	# Strassenpunkten. Steht schon jemand dort, schiebt die Depenetration des
+	# Fahrzeugs den Koerper meterweit weg (im Test gemessen: ein Buerger wurde
+	# 169 m weit geschleudert).
+	if _spawn_is_occupied(spawn):
+		return
 	var vehicle: VehicleController = _take_parked()
 	if vehicle == null:
 		vehicle = _create_vehicle(_pick_skin())
@@ -130,6 +138,17 @@ func _spawn_one() -> void:
 	vehicle.set_kinematic_traffic(true)
 	active_vehicles.append(vehicle)
 	vehicle_activated.emit(vehicle)
+
+
+## Steht an `spawn` schon ein Charakter (Buerger, Polizist, Spieler)?
+func _spawn_is_occupied(spawn: Vector3) -> bool:
+	for node in get_tree().get_nodes_in_group(&"humanoids"):
+		var actor := node as Node3D
+		if actor == null or not is_instance_valid(actor):
+			continue
+		if actor.global_position.distance_to(spawn) < SPAWN_CLEARANCE:
+			return true
+	return false
 
 
 func _rotate_route(route: PackedVector3Array, start: int) -> PackedVector3Array:

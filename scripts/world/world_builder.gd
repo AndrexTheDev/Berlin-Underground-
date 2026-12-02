@@ -17,6 +17,9 @@ const GRID_DIM: int = 10                    # 10 x 10 Chunks = 1.5 x 1.5 km
 const WORLD_HALF: float = CHUNK_SIZE * GRID_DIM * 0.5
 const STREET_WIDTH: float = 14.0            # Hauptstrasse inkl. Parkstreifen
 const SIDEWALK_WIDTH: float = 4.0
+## Wie weit `nearest_street_point()` die Strasse entlang rueckt, wenn die
+## Eingabe schon auf der Strassenmitte liegt (sonst kaeme sie selbst zurueck).
+const STREET_OFFSET_DEFAULT: float = 8.0
 const PARCEL_GAP: float = 1.6   # Mindestabstand zweier Gebaeude in einer Parzelle (m)
 const LANE_OFFSET: float = 3.4
 const RIVER_Z_CENTER: float = -390.0
@@ -43,11 +46,29 @@ func chunk_count() -> int:
 	return GRID_DIM * GRID_DIM
 
 
+## Weltmitte eines Chunks.
+##
+## ACHTUNG, Konvention: die Strassenachsen liegen auf den Chunk-RAENDERN, nicht
+## auf der Chunk-Mitte. `get_parcels()` haelt den Innenbereich
+## `CHUNK_SIZE - (STREET_WIDTH + 2 * SIDEWALK_WIDTH)` frei — das ergibt nur dann
+## einen freien Buergersteig, wenn der Chunk-Rand die Strassenmitte ist.
+##
+## Vorher lag der Chunk-Ursprung auf `(cx - 5) * CHUNK_SIZE`, also GENAU auf der
+## Strasse (z. B. x = 0 und x = 150 sind beides Strassenmitten). Damit rechneten
+## Bebauung und Strassennetz um eine halbe Chunkbreite auseinander: gemessen
+## standen **46 von 74 Gebaeuden in der Fahrbahn**, mit bis zu **6,8 m**
+## Ueberstand. Der 14 m breite Buergersteig-Ring schrumpfte auf 0,2 m — und die
+## Strassen waren nur auf einer 0,1 m breiten Linie begehbar. Folge: Buerger
+## blieben an Fassaden haengen, Polizisten kamen nicht durch.
+##
+## Die Strassen (10x10-Raster, Achsen alle 150 m) sind von der Verschiebung
+## unberuehrt — nur die Chunk-Mitten wandern um 75 m, damit sie in die
+## Blockmitten zwischen den Strassen fallen.
 func chunk_to_world(cx: int, cy: int) -> Vector3:
 	return Vector3(
-		(float(cx) - float(GRID_DIM) * 0.5) * CHUNK_SIZE,
+		(float(cx) - float(GRID_DIM) * 0.5) * CHUNK_SIZE + CHUNK_SIZE * 0.5,
 		0.0,
-		(float(cy) - float(GRID_DIM) * 0.5) * CHUNK_SIZE
+		(float(cy) - float(GRID_DIM) * 0.5) * CHUNK_SIZE + CHUNK_SIZE * 0.5
 	)
 
 
@@ -239,14 +260,73 @@ func build_road_waypoints() -> Dictionary:
 
 
 ## Naechster Strassenpunkt zu einer Position (Polizei-Navigation, Fahrzeug-Spawns).
-func nearest_street_point(pos: Vector3) -> Vector3:
+##
+## Rutscht die Position auf die naechste Strassenmitte in x ODER z — je
+## nachdem, welche Achse naeher liegt. Liegt die Position schon auf der
+## Strasse (dx UND dz zu klein), war das Ergebnis bisher DIE EINGABE SELBST
+## zurueck (auf y = 0). Genau daran ist die komplette NPC-KI gescheitert:
+## `humanoid_actor._physics_process()` setzt als Wanderziel
+## `nearest_street_point(global_position)` — das Ziel lag damit exakt auf dem
+## NPC, die Distanz war 0, die Geschwindigkeit 0. Gemessen bewegte sich keiner
+## der 18 Buerger ueber 3 Sekunden auch nur einen Meter.
+##
+## Jetzt wird in diesem Fall bewusst die NAECHSTE Strassenmitte gewaehlt, auch
+## wenn sie ein paar Meter entfernt liegt (oder, mit `offset_along`, ein Stueck
+## die Strasse entlang).
+func nearest_street_point(pos: Vector3, offset_along: float = 0.0) -> Vector3:
 	var snap_x: float = roundf((pos.x + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
 	var snap_z: float = roundf((pos.z + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
 	var dx: float = absf(pos.x - snap_x)
 	var dz: float = absf(pos.z - snap_z)
+	# Liegt die Position bereits auf der Strassenmitte, ist der naechste
+	# Strassenpunkt sie selbst. Dann ein Stueck die Strasse entlang ruecken,
+	# damit das Ergebnis nie die Eingabe ist (sonst hat ein Wanderziel die
+	# Distanz 0 — genau der Fehler, an dem die NPC-KI stand).
+	var lengthwise: float = offset_along if absf(offset_along) > 0.01 else STREET_OFFSET_DEFAULT
 	if dx < dz:
-		return Vector3(snap_x, 0.0, pos.z)
-	return Vector3(pos.x, 0.0, snap_z)
+		var z: float = pos.z + lengthwise
+		return Vector3(snap_x, 0.0, clampf(z, -WORLD_HALF + CHUNK_SIZE, WORLD_HALF - CHUNK_SIZE))
+	var x: float = pos.x + lengthwise
+	return Vector3(clampf(x, -WORLD_HALF + CHUNK_SIZE, WORLD_HALF - CHUNK_SIZE), 0.0, snap_z)
+
+
+## Ein Punkt auf der Strasse in der Naehe — garantiert NICHT die eigene
+## Position. `direction` gibt die Vorzugsrichtung vor (z. B. Blickrichtung);
+## ohne Richtung wird deterministisch eine Achse gewaehlt, damit Aufrufer mit
+## festem Seed reproduzierbar bleiben.
+func street_point_near(pos: Vector3, min_offset: float = 6.0, max_offset: float = 16.0,
+		direction: Vector3 = Vector3.ZERO, rng: RandomNumberGenerator = null) -> Vector3:
+	var step: float = clampf(min_offset, 1.0, CHUNK_SIZE * 0.5)
+	if rng != null:
+		step = rng.randf_range(min_offset, maxf(max_offset, min_offset))
+	var sign_x: float = 1.0
+	var sign_z: float = 1.0
+	if direction.length_squared() > 0.001:
+		sign_x = signf(direction.x) if absf(direction.x) > 0.01 else 1.0
+		sign_z = signf(direction.z) if absf(direction.z) > 0.01 else 1.0
+	elif rng != null:
+		sign_x = 1.0 if rng.randf() < 0.5 else -1.0
+		sign_z = 1.0 if rng.randf() < 0.5 else -1.0
+	# Achse waehlen: die, auf der die Position schon auf der Strasse liegt,
+	# sonst die naehere. So bleibt der Punkt auf dem Strassennetz.
+	var snap_x: float = roundf((pos.x + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
+	var snap_z: float = roundf((pos.z + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
+	var dx: float = absf(pos.x - snap_x)
+	var dz: float = absf(pos.z - snap_z)
+	var p: Vector3
+	if dx <= dz:
+		# Position liegt (naeherungsweise) auf einer Nord-Sued-Strasse: die
+		# Strasse entlang laufen heisst z verschieben.
+		p = Vector3(snap_x, 0.0, pos.z + step * sign_z)
+	else:
+		p = Vector3(pos.x + step * sign_x, 0.0, snap_z)
+	# Nicht aus dem Kartenrand laufen. WORLD_HALF - CHUNK_SIZE = 600 m, also
+	# mindestens eine Chunkbreite Abstand zur Weltkante (dort ist der Boden
+	# geladen, sobald der Spieler in der Naehe ist).
+	var limit: float = WORLD_HALF - CHUNK_SIZE
+	p.x = clampf(p.x, -limit, limit)
+	p.z = clampf(p.z, -limit, limit)
+	return Vector3(p.x, ground_height(p.x, p.z), p.z)
 
 
 func street_spawn_points() -> Array[Vector3]:

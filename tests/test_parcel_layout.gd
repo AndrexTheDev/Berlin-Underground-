@@ -36,7 +36,7 @@ func test_no_building_footprints_overlap() -> void:
 							% [cx, cy, i, j, ov.x, ov.y]
 						)
 	assert_eq(offenders.size(), 0, "Ueberlappende Grundflaechen: %s" % [offenders])
-	assert_gt(total, 700, "Welt sollte weiterhin ~790 Gebaeude enthalten")
+	assert_gt(total, 700, "Welt sollte weiterhin ~750 Gebaeude enthalten")
 
 
 func test_buildings_stay_inside_their_lot() -> void:
@@ -83,9 +83,14 @@ func test_parcel_layout_is_deterministic() -> void:
 ## Seit dem Fix portiert tools/build_chunks.py PCG32 bitgenau (inkl. float32-
 ## Rundung von real_t). Diese Pruefsummen stammen aus dem Python-Lauf und
 ## schlagen fehl, sobald eine Seite wieder abweicht.
+##
+## Neu abgeleitet nach der Chunk-Ursprungs-Korrektur (2026-12-02): die
+## Parzellenplätze liegen jetzt auf den Baublöcken ZWISCHEN den Straßen statt
+## auf den Straßenachsen. Dadurch sind zwei vorher leere Blockmitten bebaubar
+## geworden — 753 statt 763 Gebäude. GDScript und Python liefern identisch 753.
 const PY_CHECKSUMS := {
 	Vector2i(0, 0): 7,
-	Vector2i(4, 4): 9,
+	Vector2i(4, 4): 7,
 	Vector2i(9, 9): 5,
 }
 
@@ -107,4 +112,43 @@ func test_total_building_count_matches_bake() -> void:
 	for cx in WorldBuilder.get_grid_dim():
 		for cy in WorldBuilder.get_grid_dim():
 			total += WorldBuilder.get_parcels(cx, cy).size()
-	assert_eq(total, 763, "Gesamtzahl Gebaeude muss dem Bake entsprechen (tools/build_chunks.py)")
+	assert_eq(total, 753, "Gesamtzahl Gebaeude muss dem Bake entsprechen (tools/build_chunks.py)")
+
+
+## Regression: Bebauung und Strassennetz muessen dasselbe Raster benutzen.
+##
+## Fund vom 2026-12-02: `chunk_to_world()` legte die Chunk-Mitte GENAU auf die
+## Strassenachse (-750, -600, …, 600) — die Parzellenrechnung geht aber davon
+## aus, dass der Chunk-RAND die Strasse ist. Ergebnis: **46 von 74 Gebaeuden
+## standen in der Fahrbahn**, mit bis zu 6,8 m Ueberstand. Die Strassen waren
+## nur auf einer 0,1 m breiten Linie begehbar, Buerger blieben an Fassaden
+## haengen und Polizisten kamen nicht durch.
+func test_no_building_intrudes_into_the_carriageway() -> void:
+	var half_street: float = WorldBuilder.STREET_WIDTH * 0.5
+	var offenders: int = 0
+	var worst: float = 0.0
+	for cx in WorldBuilder.get_grid_dim():
+		for cy in WorldBuilder.get_grid_dim():
+			for p in WorldBuilder.get_parcels(cx, cy):
+				var c: Vector3 = p["center"]
+				var s: Vector2 = p["size"]
+				# Kuerzester Abstand jeder Gebäudekante zur naechsten Strassenachse.
+				for axis in ["x", "z"]:
+					var centre: float = c.x if axis == "x" else c.z
+					var extent: float = s.x if axis == "x" else s.y
+					var line: float = roundf(centre / WorldBuilder.CHUNK_SIZE) * WorldBuilder.CHUNK_SIZE
+					var gap: float = absf(centre - line) - extent * 0.5
+					if gap < half_street - 0.001:
+						offenders += 1
+						worst = maxf(worst, half_street - gap)
+	assert_eq(offenders, 0,
+		"Gebaeude ragen in die Fahrbahn (schlimmster Ueberstand %.2f m)" % worst)
+
+
+func test_chunk_origin_sits_between_streets() -> void:
+	# Chunk-Mitten muessen in den Blockmitten liegen, nicht auf den Strassen.
+	for cx in WorldBuilder.get_grid_dim():
+		var origin: Vector3 = WorldBuilder.chunk_to_world(cx, 0)
+		var offset: float = absf(origin.x - roundf(origin.x / WorldBuilder.CHUNK_SIZE) * WorldBuilder.CHUNK_SIZE)
+		assert_almost_eq(offset, WorldBuilder.CHUNK_SIZE * 0.5, 0.01,
+			"Chunk %d liegt auf der Strassenachse statt in der Blockmitte" % cx)
