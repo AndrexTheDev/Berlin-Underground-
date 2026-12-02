@@ -97,7 +97,23 @@ auftauchen.
 | Zusatz: Welt-Smoke | `tests/test_smoke_world.gd` | Szene baut, Chunks, Layer, AgX |
 | Zusatz: Gameplay | `tests/test_gameplay_systems.gd` | Waffenrad, Munition, Fahndung, Carry, Missionen, Polizei |
 | Zusatz: Geo-Pipeline | `tests/test_geo_pipeline.gd` | LoD2-Parser, Simplifier, Stadtlayout |
-| Zusatz: Parzellenlayout | `tests/test_parcel_layout.gd` | keine überlappenden Footprints, kein Bau im Straßenraum, Determinismus |
+| Zusatz: Parzellenlayout | `tests/test_parcel_layout.gd` | keine überlappenden Footprints, **kein Überstand in die Fahrbahn**, Chunk-Ursprung in der Blockmitte, Determinismus |
+| Zusatz: NPC-KI | `tests/test_npc_ai.gd` | Bürger läuft wirklich, Polizei läuft statt zu teleportieren, Zielfindung meidet Brücken, Actor wird aus dem Nichts geholt |
+
+---
+
+### Wichtig: Chunk-Konvention
+
+Die **Straßenachsen liegen auf den Chunk-Rändern** (−750, −600, … 600), die
+**Chunk-Mitten** entsprechend bei −675, −525, … 675. `WorldBuilder.chunk_to_world()`
+und `tools/build_chunks.py` müssen beide diesen Versatz von `CHUNK_SIZE / 2`
+rechnen — sonst steht die Bebauung eine halbe Chunkbreite neben dem Straßennetz.
+
+Genau das war bis 2026-12-02 der Fall: 46 von 74 Gebäuden standen in der
+Fahrbahn (bis 6,8 m Überstand), die Straßen waren nur auf einer 0,1 m breiten
+Linie begehbar, und die NPC-KI lief deshalb nicht. Zwei Tests halten das jetzt
+fest (`test_chunk_origin_sits_between_streets`,
+`test_no_building_intrudes_into_the_carriageway`).
 
 ---
 

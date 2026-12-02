@@ -320,6 +320,20 @@ func street_point_near(pos: Vector3, min_offset: float = 6.0, max_offset: float 
 		p = Vector3(snap_x, 0.0, pos.z + step * sign_z)
 	else:
 		p = Vector3(pos.x + step * sign_x, 0.0, snap_z)
+	# Nicht ueber die Bruecke laufen: an den Strassenkreuzungen ueber den Fluss
+	# fehlt die geraeumte Fahrbahn, dort faellt man am Gelaender vorbei 12 m
+	# tief (gemessen an (-152, 52)). `street_point_near` ist fuer Fussgaenger
+	# gedacht, also bleibt es beim Weg am Ufer.
+	if is_on_bridge(p.x, p.z):
+		var back: Vector3 = Vector3(pos.x, 0.0, pos.z)
+		if is_on_bridge(back.x, back.z) or is_river(back.x, back.z):
+			# Auch der Ausgangspunkt liegt im Fluss: zurueck auf den naechsten
+			# Punkt ausserhalb der Flusszone.
+			var side: float = 1.0 if pos.z >= river_center_z(pos.x) else -1.0
+			var z_out: float = river_center_z(pos.x) + side * (RIVER_WIDTH * 0.5 + 6.0)
+			p = Vector3(pos.x, 0.0, z_out)
+		else:
+			p = back
 	# Nicht aus dem Kartenrand laufen. WORLD_HALF - CHUNK_SIZE = 600 m, also
 	# mindestens eine Chunkbreite Abstand zur Weltkante (dort ist der Boden
 	# geladen, sobald der Spieler in der Naehe ist).

@@ -172,3 +172,17 @@ func test_npc_spawn_distance_stays_inside_loaded_area() -> void:
 	assert_eq(too_far, 0, "kein Buerger spawnt weiter als 160 m entfernt")
 	ChunkStreamer.reset()
 	await get_tree().process_frame
+
+
+func test_pedestrian_target_never_lands_on_a_bridge() -> void:
+	# An den Strassenkreuzungen ueber den Fluss fehlt die geraeumte Fahrbahn:
+	# ein Buerger, der dort hinlief, fiel 12 m tief (gemessen an (-152, 52)).
+	# Flussmitte bei x = -150 ist z = -390 + sin(-0.27) * 34 ≈ -399,2.
+	var river_z: float = WorldBuilder.river_center_z(-150.0)
+	var bridge_spot := Vector3(-150.0, 0.0, river_z)
+	assert_true(WorldBuilder.is_on_bridge(bridge_spot.x, bridge_spot.z),
+		"Testpunkt liegt wirklich auf einer Bruecke")
+	for i in 40:
+		var target: Vector3 = WorldBuilder.street_point_near(bridge_spot, 6.0, 18.0)
+		assert_false(WorldBuilder.is_on_bridge(target.x, target.z),
+			"Fussgaengerziel liegt nicht auf der Bruecke (%s)" % str(target))

@@ -6,6 +6,108 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — Die Bebauung lag in der Fahrbahn (und deshalb lief kein NPC)
+
+Nach dem Prop-Culling habe ich geprueft, ob die Systeme oberhalb der Welt
+ueberhaupt funktionieren. Sie taten es nicht — und der Grund war ein einzelner
+Rechenfehler im Weltursprung.
+
+### Befund 1: Buerger bewegen sich nicht
+
+| Messung | vorher |
+|---|---|
+| 18 Buerger, Bewegung in 3 s | **0,94 m — also nur das Absacken auf den Boden** |
+| Wanderziel des naechsten Durchlaufs | **die eigene Position** |
+| Geschwindigkeit | 0 m/s |
+
+Ursache: `_physics_process()` setzt als Wanderziel
+`WorldBuilder.nearest_street_point(global_position)`. Die Funktion suchte den
+naechsten Punkt auf der naechsten Strassenachse — und wenn die Position schon
+auf der Strasse lag (der Normalfall), lieferte sie **die Eingabe selbst**
+zurueck. Ziel = Standort. Die KI hat also korrekt 0 m/s gerechnet: 0 m
+Entfernung.
+
+### Befund 2 (der eigentliche Fehler): 46 von 74 Gebaeuden standen in der Fahrbahn
+
+Ich habe die Strassen mit einer Punktabtastung geprueft:
+
+| Position quer zur Strasse | blockierte Messpunkte (von 41) |
+|---|---|
+| −1,0 m | 24 |
+| **0,0 m (Mitte)** | **0** |
+| 0,2 … 6,9 m | 15 |
+
+Die Strasse war nur auf einer **0,1 m breiten Linie** begehbar. Die Ursache:
+
+* `chunk_to_world()` legte die Chunk-Mitte auf `(cx − 5) × 150` — also **genau
+  auf die Strassenachsen** (−750, −600, … 600).
+* `get_parcels()` hält aber den **Chunk-Rand** fuer die Strasse frei
+  (`inner = CHUNK_SIZE − (STREET_WIDTH + 2 × SIDEWALK_WIDTH)`).
+
+Damit rechneten Bebauung und Strassennetz um eine halbe Chunkbreite
+auseinander. Nachgerechnet: eine Parzelle in der Chunk-Mitte reicht bis
+37 m − 24,96 m = **12,04 m** von der Strassenmitte, bei einer 7 m breiten
+halben Fahrbahn. Gemessen standen **46 von 74 Gebaeuden in der Fahrbahn**, mit
+bis zu **6,8 m** Ueberstand.
+
+Fix: `chunk_to_world()` um `CHUNK_SIZE / 2` versetzt — in
+`scripts/world/world_builder.gd` **und** in `tools/build_chunks.py` (beide
+muessen dasselbe rechnen, sonst driften GLB und Laufzeit). Die GLBs sind neu
+gebacken (753 Gebaeude). Ergebnis:
+
+| Messung | vorher | nachher |
+|---|---|---|
+| Strassenachse frei | 0/41 (nur die Mittellinie) | **121/121** |
+| Ueberstand ins Fahrbahn | bis 6,8 m | **0 m** (konstruktiv) |
+| begehbare Breite | 0,1 m | **8 m** |
+
+### Befund 3: Polizisten teleportierten
+
+`_tick_officers()` setzte `o.global_position` direkt und schob die Beamten mit
+7 m/s durch Waende und Gebaeude. Neu: `set_nav_direction()` im
+`HumanoidActor`, ein Sichtlinien-Raycast gegen die statische Welt und — ohne
+Sichtlinie — eine Route ueber die Strasse. Messung nach dem Fix:
+**6 von 6 Beamten kommen naeher** (vorher 2 von 4, zwei standen still).
+
+### Vier weitere Fehler, die erst dadurch sichtbar wurden
+
+1. **Fahrzeuge spawnten auf Fussgaengern.** Buerger laufen auf denselben
+   Strassenpunkten. Gemessen wurde ein Buerger **169 m** weit geschleudert
+   (Depenetration). Neu: `_spawn_is_occupied()` mit 4,5 m Sicherheitsabstand.
+2. **Buerger wanderten aus der geladenen Welt.** Spawn bis 160 m, das geladene
+   3×3-Grid reicht ~225 m — am Rand gibt es keinen Boden. Gemessen: ein Buerger
+   fiel auf **y = −17,5 m** und weiter. Neu: Spawn ≤ 110 m plus
+   `_guard_void()` als Sicherheitsnetz.
+3. **Brueckenkreuzungen ohne Fahrbahn.** An den Strassenkreuzungen ueber den
+   Fluss fehlt die geraeumte Fahrbahn — dort faellt man am Gelaender vorbei
+   12 m tief. Fussgaengerziele meiden Bruecken jetzt.
+4. **Der Test fuer die Kreuzung lag an der falschen Stelle** (z = 52 statt
+   −399): der Fluss liegt bei `RIVER_Z_CENTER = −390`, nicht bei 0. Der Test
+   hat seinen eigenen Messpunkt geprueft, statt ihm zu glauben.
+
+### Ehrliche Einordnung
+
+Das war wieder kein Feature, sondern ein Bugfix — aber der mit der groessten
+Wirkung bisher: eine Stadt, in der 60 % der Haeuser in der Strasse stehen, ist
+keine Stadt, sondern eine Kollisionswueste. Dass es niemandem auffiel, liegt
+daran, dass die Geometrie *aussah* wie Berlin: die Gebaeude standen ja in
+Reihen, nur eben 12 m zu nah an der Mitte. Sichtbar wurde es erst, als NPCs
+laufen sollten.
+
+### Tests
+
+11 neue Tests: `test_npc_ai.gd` (Buerger laeuft, Geschwindigkeit, Richtung
+ueberschreibt Wandern, Polizei kommt naeher ohne Teleport, `nearest_street_point`
+gibt nie die Eingabe zurueck, Zielfindung respektiert Richtung und meidet
+Bruecken, Actor wird aus dem Nichts geholt, Spawn-Abstand) und zwei
+Regressionen in `test_parcel_layout.gd`, die den Ueberstand ins Fahrbahn und
+die Chunk-Ursprungs-Konvention festnageln.
+
+**90 Tests, 2430 Asserts; 6 von 6 Laeufen gruen in `mobile` und
+`gl_compatibility`.**
+
+---
+
 ## 2026-12-02 — Prop-Distanz-Culling: 215 → 133 Draw Calls
 
 Endlich der Hebel, der seit dem Anfang offen war. Vorher standen **alle** Props
