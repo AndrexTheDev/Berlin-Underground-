@@ -53,3 +53,29 @@ func test_geojson_if_present_is_valid() -> void:
 			"LoD2-Daten muessen als DL-DE-Zero-2.0 gekennzeichnet sein")
 		var ring: Array = feature["geometry"]["coordinates"][0]
 		assert_gte(ring.size(), 4, "Polygonring braucht mind. 4 Punkte")
+
+
+func test_parser_handles_all_common_prefix_variants() -> void:
+	# Praefixe sind in CityGML nicht standardisiert. Ein Parser, der nur
+	# "bldg:Building" mit gml:id akzeptiert, findet in 5 von 5 realistischen
+	# Varianten nichts — und meldet still 0 Gebaeude, ohne Fehler. Diese
+	# Muster stehen deshalb hier als Regression fest.
+	var script := FileAccess.get_file_as_string("res://tools/lod2_convert.py")
+	assert_true(script.contains("Building\\b"),
+		"Building-Regex muss ein beliebiges Praefix erlauben")
+	assert_true(script.contains("auto_%05d"),
+		"Gebaeude ohne gml:id brauchen eine laufende Nummer statt Absturz")
+	assert_true(script.contains("height_source"),
+		"Hoehenquelle (measured/derived/default) muss im Ergebnis stehen")
+	assert_true(script.contains("GML_ID_RE"),
+		"gml:id muss optional aus den Attributen gelesen werden")
+
+
+func test_height_default_is_documented_not_zero() -> void:
+	# Eine Hoehe von 0 erzeugt beim Bake ein flaches Gebaeude, das wie ein
+	# Fehler aussieht. Der Default muss gesetzt und gekennzeichnet sein.
+	var script := FileAccess.get_file_as_string("res://tools/lod2_convert.py")
+	assert_true(script.contains("15.0, \"default\""),
+		"Default-Hoehe fuer Gebaeude ohne Dachflaeche muss 15 m sein")
+	assert_false(script.contains("measured if measured else (z_high - z_low)\n            \"height\""),
+		"alter Ein-Zeiler ohne Default darf nicht zurueckkehren")

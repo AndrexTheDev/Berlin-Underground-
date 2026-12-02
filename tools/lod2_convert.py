@@ -93,9 +93,21 @@ SAMPLE_CITYGML = """<?xml version="1.0" encoding="UTF-8"?>
 
 POSLIST_RE = re.compile(
     r"<gml:posList[^>]*>([^<]+)</gml:posList>", re.IGNORECASE | re.DOTALL)
+# Praefixe sind NICHT standardisiert. Gesehen in freien CityGML-Quellen:
+#   bldg:Building  (OGC/AdV-Standard)
+#   BLDG:Building  (Grossschreibung wird ebenfalls benutzt)
+#   con:Building   (andere Validatoren)
+#   kons:Building  (CityGRID, teils mit doppeltem Praefix kons:Building)
+#   bldg:bldg:Building
+# Fruehere Fassung verlangte exakt "bldg:Building" MIT gml:id — damit fand der
+# Parser in 5 von 5 realistischen Varianten nichts (still 0 Gebaeude, ohne
+# Fehlermeldung). Jetzt: beliebiges Praefix, optionales gml:id.
 BUILDING_RE = re.compile(
-    r"<bldg:Building[^>]*gml:id=\"([^\"]+)\"[^>]*>(.*?)</bldg:Building>",
+    r"<(?:[A-Za-z_][\w.-]*:)*Building\b([^>]*)>(.*?)</(?:[A-Za-z_][\w.-]*:)*Building\s*>",
     re.IGNORECASE | re.DOTALL)
+GML_ID_RE = re.compile(r"gml:id\s*=\s*\"([^\"]+)\"", re.IGNORECASE)
+# Fallback, wenn kein gml:id existiert: laufende Nummer statt Absturz.
+POLYGON_RE = re.compile(r"<Polygon\b.*?</Polygon\s*>", re.IGNORECASE | re.DOTALL)
 HEIGHT_RE = re.compile(
     r"<bldg:measuredHeight[^>]*>([0-9.]+)</bldg:measuredHeight>", re.IGNORECASE)
 
@@ -121,8 +133,10 @@ def parse_citygml(path: str) -> list[dict]:
         text = f.read()
 
     buildings = []
-    for match in BUILDING_RE.finditer(text):
-        building_id, body = match.group(1), match.group(2)
+    for counter, match in enumerate(BUILDING_RE.finditer(text)):
+        attrs, body = match.group(1), match.group(2)
+        id_match = GML_ID_RE.search(attrs)
+        building_id = id_match.group(1) if id_match else "auto_%05d" % counter
         rings = [_parse_poslist(m.group(1)) for m in POSLIST_RE.finditer(body)]
         rings = [r for r in rings if len(r) >= 3]
         if not rings:
@@ -143,7 +157,17 @@ def parse_citygml(path: str) -> list[dict]:
 
         height_match = HEIGHT_RE.search(body)
         measured = float(height_match.group(1)) if height_match else None
-        height = measured if measured else (z_high - z_low)
+        if measured:
+            height, height_source = measured, "measured"
+        elif z_high - z_low > 0.5:
+            height, height_source = z_high - z_low, "derived"
+        else:
+            # Nur Waende ohne Dachflaeche (oder reines LOD1Solid ohne Hoehe):
+            # eine Hoehe von 0 wuerde beim Bake ein flaches Gebaeude erzeugen,
+            # das wie ein Fehler aussieht. Berliner Altbau-Mittel ~15 m,
+            # Plattenbau ~21 m -> konservativer Default, klar als solcher
+            # gekennzeichnet.
+            height, height_source = 15.0, "default"
 
         buildings.append({
             "id": building_id,
@@ -151,6 +175,7 @@ def parse_citygml(path: str) -> list[dict]:
             "ground_z": round(z_low, 3),
             "roof_z": round(z_high, 3),
             "height": round(height, 3),
+            "height_source": height_source,
             "area_m2": round(planar_area(footprint), 1),
         })
     return buildings

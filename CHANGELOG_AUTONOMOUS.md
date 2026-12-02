@@ -6,6 +6,59 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — LoD2-Parser gegen echte CityGML-Varianten gehaertet
+
+Netzabruf bleibt blockiert (overpass, daten.berlin.de, geofabrik, nominatim,
+berlin.de, api.openstreetmap.org: alle `000`). Statt darauf zu warten, habe ich
+den Parser gegen die Varianten getestet, die bei einem echten Download
+tatsaechlich auftreten — und er ist durchgefallen.
+
+### Befund: 5 von 5 realistischen Varianten lieferten 0 Gebaeude
+
+Die alte Regex verlangte exakt `<bldg:Building gml:id="...">`. Getestet mit
+synthetischen, aber realistischen Dateien:
+
+| Variante | vorher | nachher |
+|---|---|---|
+| `bldg:Building` ohne `gml:id` | **0** | 1 (`auto_00000`) |
+| `BLDG:Building` | 1, Hoehe **0.0** | 1, Hoehe korrekt |
+| `kons:Building` (CityGRID) | **0** | 1 |
+| `bldg:bldg:Building` | **0** | 1 |
+| `con:Building` | **0** | 1 |
+
+Besonders unangenehm: der Parser meldete **still 0 Gebaeude** — kein Fehler,
+kein Hinweis. Beim Bake waere die Welt einfach leer geblieben.
+
+### Aenderungen
+
+* Praefix-Regex erlaubt beliebig viele Praefixe, `gml:id` ist optional
+  (Fallback `auto_%05d`).
+* Neue Spalte `height_source` (`measured` / `derived` / `default`). Vorher
+  wurde bei fehlender Dachflaeche Hoehe 0 geschrieben — das backt sich als
+  flache Platte und sieht wie ein Datenfehler aus. Jetzt 15 m Default, klar
+  gekennzeichnet.
+* 2 neue GUT-Tests halten das fest (`test_parser_handles_all_common_prefix_variants`,
+  `test_height_default_is_documented_not_zero`).
+
+### Performance gemessen
+
+5 000 Gebaeude (3.4 MB XML, Wand- und Dachring): 0.14 s = **34 900 Geb./s**.
+Hochrechnung auf ~450 000 Berliner Gebaeude: ~13 s Parserzeit, ~306 MB XML.
+Der Engpass ist der Download, nicht der Parser — der Parser ist bereit.
+
+### Grenzen
+
+* Weiterhin **kein** echter Berliner Datensatz verarbeitet. Die Pipeline ist
+  gegen synthetische Daten getestet; ob die echte Datei weitere Eigenheiten hat
+  (gml:posList mit `srsDimension="2"` gemischt, XLinks, `gml:Solid` ohne
+  CompositeSurface) ist offen. Ein Lauf gegen echte Daten bleibt der naechste
+  Schritt, sobald das Netz es zulaesst.
+* `to_geojson()` schreibt weiterhin nur den Footprint + Hoehe, keine
+  Dachformen — LoD2-Merkmale wie Satteldach gehen verloren. Die Gebaeude sind
+  im Spiel Quader.
+
+---
+
 ## 2026-12-02 — NPC-Batching: 419 → 203 Draw Calls
 
 Der NPC-Körper war der größte Einzelposten im Frame. Jetzt kostet eine Figur

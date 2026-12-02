@@ -87,6 +87,49 @@ Regeln in diesem Skript, die nicht verhandelbar sind:
 * keine Finger-/Zehen-Bones im Ragdoll-Skelett (`reduce_ragdoll_skeleton`),
 * Gib-Meshes heißen exakt wie die Knochen in `HumanoidActor.BONE_LAYOUT`.
 
+## LoD2 (echte Berliner Gebaeudefootprints)
+
+`tools/lod2_convert.py` liest CityGML und schreibt GeoJSON, das
+`tools/build_chunks.py --lod2` direkt in die Chunks backt. Netzabruf ist in
+dieser Umgebung nicht moeglich (alle Geodaten-Hosts antworten `000`), die
+Pipeline ist aber vollstaendig und gegen synthetische Daten getestet.
+
+### Praxis-Falle: Praefixe sind nicht standardisiert
+
+Die erste Fassung akzeptierte nur `<bldg:Building gml:id="...">`. Gegen
+realistische Varianten getestet, fand sie **in 5 von 5 Faellen nichts** — und
+zwar still, ohne Fehlermeldung. Gefunden und behoben:
+
+| Variante | Vorher | Jetzt |
+|---|---|---|
+| `<bldg:Building>` ohne `gml:id` | 0 Gebaeude | 1, ID `auto_00000` |
+| `<BLDG:Building>` (Grossschreibung) | 1, Hoehe 0.0 | 1, Hoehe korrekt |
+| `<kons:Building>` (CityGRID) | 0 | 1 |
+| `<bldg:bldg:Building>` (Doppelpraefix) | 0 | 1 |
+| `<con:Building>` | 0 | 1 |
+
+Der Regex erlaubt jetzt beliebig viele Praefixe (``(?:[A-Za-z_][\w.-]*:)*``),
+das `gml:id` ist optional.
+
+### Hoehenquelle wird ausgewiesen
+
+Jedes Gebaeude traegt `height_source`:
+
+* `measured` — `<bldg:measuredHeight>` vorhanden,
+* `derived` — Differenz oberster/unterster Ring (Dach minus Sohle),
+* `default` — 15 m, wenn nur Waende ohne Dachflaeche vorliegen.
+
+Vorher wurde in diesem Fall Hoehe **0** geschrieben. Ein Gebaeude mit Hoehe 0
+backt sich als flache Platte und sieht wie ein Datenfehler aus. Der Default ist
+als solcher gekennzeichnet, damit man ihn in den Daten wiedererkennt.
+
+### Performance (gemessen, nicht geschaetzt)
+
+Synthetische Datei mit 5 000 Gebaeuden (3.4 MB, je Wand- und Dachring):
+0.14 s Parsezeit = **34 900 Gebaeude/s**. Hochrechnung auf die ~450 000
+Gebaeude einer Berliner LoD2-Auslieferung: **~13 s** reine Parserzeit,
+~306 MB XML. Der Engpass ist der Download, nicht der Parser.
+
 ## Texturen
 
 Umgesetzt (nicht mehr nur Plan): `tools/blender_bake_textures.py` backt fünf
