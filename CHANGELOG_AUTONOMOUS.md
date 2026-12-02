@@ -6,6 +6,92 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — Kampf und Verkehr waren kaputt (und der Streaming-Test flakte)
+
+Nach dem Weltfix (Kollision, Ragdoll) habe ich nachgemessen, ob die Systeme
+darueber auch funktionieren. Drei Fehler, die man im Spiel sofort gemerkt
+haette, waren messbar kaputt — keiner davon warf eine Fehlermeldung.
+
+### 1. Jeder Schuss traf den Spieler selbst
+
+Der Schuss-Ray hängt in der Kamera (Hoehe 1,55) und startet damit **im Inneren
+der eigenen Kapsel** (Radius 0,36, Layer 3 CharacterCapsules). Messung:
+
+| Pruefung | vorher | nachher |
+|---|---|---|
+| `_shoot_ray.get_collider()` | **`Player`** | Wand 10 m voraus |
+| Schaden an NPCs durch Schuss | **unmoeglich** | trifft |
+
+Fix: `add_exception(self)` fuer Schuss- und Interaktions-Ray.
+
+### 2. Ein Schuss auf eine Fassade hatte keinerlei Feedback
+
+Kein Marker, kein Staub — nur der Schussklang. Der Spieler konnte nicht sehen,
+wo er getroffen hat. Neu: `_spawn_impact_mark()` setzt eine helle,
+kalkstaubige Marke ueber den vorhandenen Decal-Pool (Ring-Buffer, 50 Slots,
+kein Node-Wachstum). Auf Zielen mit `apply_hit` entfaellt sie — dort ist der
+Bluteffekt zustaendig.
+
+### 3. Der KI-Verkehr spawnte praktisch nie
+
+`_spawn_one()` zog **einen Zufallspunkt aus allen 110 Routenpunkten** und
+verwarf ihn, wenn er nicht im 18–190-m-Fenster um den Spieler lag. Davon liegen
+aber nur **6** im Fenster — gemessen 1 von 12 Versuchen. Ergebnis: 0 Fahrzeuge
+nach 80 Frames. Die Strassen waren leer, ohne Fehler im Log.
+
+Fix: `_refresh_spawn_points()` cached alle brauchbaren `(Route, Punkt)`-Paare,
+neu gebaut bei > 40 m Spielerbewegung. Ergebnis: **8 Fahrzeuge** nach 150
+Frames (vorher 0).
+
+Beim Testen fielen zwei weitere Fehler auf:
+
+* **Fahrzeuge standen einen Frame auf (0,0,0).** `global_position` wurde erst
+  *nach* `set_route()` gesetzt — genau im Spieler. Jetzt vorher.
+* **`_spawn_one()` ignorierte `MAX_LIVE_ACTIVE`.** Ein direkter Aufruf umging
+  das Budget (gemessen 40 aktive Fahrzeuge bei Limit 14). Guard ergaenzt.
+* **`bvg`-Fahrzeuge waren unmoeglich.** `SKINS[_rng.randi() % 3]` griff nur die
+  ersten drei von fuenf Eintraegen ab; jetzt `% SKINS.size()`.
+
+### 4. Der Streaming-Test flakte (sporadisch, 1 von 5 Laeufen)
+
+`test_steady_state_node_count_across_five_chunks` wurde gelegentlich rot mit
+`unimplemented base type encountered in renderer scene cull` und
+`Parameter "m" is null` — obwohl die geprueften Zaehler stimmten. Zwei echte
+Ressourcen-Lebensdauer-Fehler im Streamer:
+
+* **Die geladene `PackedScene` wurde nicht gehalten.** `load_threaded_get()`
+  liefert sie nur zurueck; ohne Referenz gibt der Resource-Cache die Meshes
+  frei, waehrend die instanziierten Nodes noch im Baum stehen. `_box_size_of()`
+  las dann `mesh.get_surface_count()` auf einem freigegebenen Mesh (nil).
+  Fix: `_chunk_resources` haelt die Szene, solange der Chunk lebt.
+* **Ressource fiel im selben Frame wie `queue_free()`.** `queue_free()` raeumt
+  erst am Frame-Ende ab; fiel die Ressource sofort, fasste der Renderer-Cull
+  freigegebene Meshes an. Fix: entladene Ressourcen laufen 4 Frames in
+  `_retiring` nach. Zusaetzlich nimmt `_detach_and_free()` den Node sofort aus
+  dem Baum.
+
+Messung: mit sofortigem Freigeben **3 von 14** Laeufen rot, mit Nachlauf
+**0 von 12**. Voller Lauf danach 6/6 gruen in beiden Rendering-Methoden.
+
+### Ergebnis
+
+* **71 Tests, 2373 Asserts, alle gruen** (`tools/run_tests.sh`: „ALLE TESTS GRUEN"),
+  6 von 6 Wiederholungen in `mobile` und `gl_compatibility`.
+* 5 neue Tests in `tests/test_combat_and_traffic.gd`: Schuss trifft die Wand
+  statt den Spieler, Einschlag erzeugt einen Decal, NPC-Ziele bekommen keinen
+  Staubmarker, Verkehr spawnt im Fenster, Cache wird nach Bewegung neu gebaut.
+* Benchmark: `props 101` unveraendert, `draw_calls_estimate 203 → 215`
+  (`mesh_by_other 1 → 13`: die zusaetzlich sichtbaren Fahrzeuge),
+  `process_frame_avg 6,79 ms` (vorher 6,82 ms).
+
+### Ehrliche Einordnung
+
+Wieder kein Schritt in Richtung Draw-Call-Reduktion — aber der Verkehr war
+vorher schlicht nicht vorhanden, und der Schuss hat den Schuetzen getroffen
+statt das Ziel. Das Prop-Distanz-Culling bleibt der naechste offene Hebel.
+
+---
+
 ## 2026-12-02 — Kritischer Weltfehler: GLB-Welt war nicht begehbar
 
 Beim Vorbereiten der Prop-Optimierung ist ein Fehler aufgefallen, der das

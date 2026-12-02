@@ -98,6 +98,9 @@ static func _add_buildings(parent: Node3D, chunk: Node3D) -> int:
 ## Liest die Ausdehnung einer Box aus dem Mesh selbst (nicht aus bound_box:
 ## das waere 0, solange das Mesh noch nicht in der Szene steht).
 static func _box_size_of(mi: MeshInstance3D) -> Vector3:
+	# Kopf: Mesh kann fehlen, wenn die Chunk-Ressource nicht mehr gehalten wird.
+	if mi.mesh == null:
+		return Vector3.ONE * 6.0
 	for i in mi.mesh.get_surface_count():
 		var arrays: Array = mi.mesh.surface_get_arrays(i)
 		if arrays.size() <= Mesh.ARRAY_VERTEX:

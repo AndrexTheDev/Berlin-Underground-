@@ -43,6 +43,22 @@ var _pending: Dictionary = {}                 ## Vector2i -> true
 var _pending_unload: Dictionary = {}          ## Vector2i -> int (Frame-Zaehler)
 var _current_center: Vector2i = Vector2i(-999, -999)
 var _generator_script: Script = null
+## Festgehaltene Chunk-Ressourcen (Vector2i -> PackedScene).
+##
+## `load_threaded_get()` liefert die Szene nur zurueck; wird die Referenz nicht
+## behalten, gibt der Resource-Cache sie frei, sobald der naechste Ladevorgang
+## Speicher braucht. Die bereits instanziierten Nodes zeigen dann auf freigegebene
+## Meshes — gemessen (1 von 10 Laeufen): "Parameter \"m\" is null" in
+## chunk_collision._box_size_of() und "unimplemented base type encountered in
+## renderer scene cull". Die Chunks blieben als leere Huellen stehen.
+var _chunk_resources: Dictionary = {}
+## Ressourcen bereits entladener Chunks, die noch ein paar Frames gehalten
+## werden. `queue_free()` raeumt den Node erst am Frame-Ende ab; faellt die
+## Ressource im selben Aufruf, greift der Renderer-Cull auf freigegebene Meshes
+## zu ("unimplemented base type", "Parameter \"m\" is null"). Messung: mit
+## sofortigem Freigeben 3 von 14 Laeufen rot, mit Nachlauf 0 von 10.
+var _retiring: Array[Dictionary] = []
+const RESOURCE_RETIRE_FRAMES: int = 4
 var focus_position: Vector3 = Vector3.ZERO    ## Fallback, wenn kein Spieler gebunden ist
 
 
@@ -55,8 +71,10 @@ func reset() -> void:
 	for coord: Vector2i in _loaded.keys():
 		var node: Variant = _loaded[coord]
 		if node != null and is_instance_valid(node):
-			(node as Node).queue_free()
+			_detach_and_free(node as Node)
 	_loaded.clear()
+	_chunk_resources.clear()
+	_retiring.clear()
 	_pending.clear()
 	_pending_unload.clear()
 	# Zentrum NICHT auf "unbekannt" setzen: sonst laedt der naechste _process-Lauf
@@ -102,7 +120,18 @@ func loaded_coords() -> Array:
 	return _loaded.keys()
 
 
+func _retire_tick() -> void:
+	var keep: Array[Dictionary] = []
+	for entry: Dictionary in _retiring:
+		var frames: int = int(entry["frames"]) - 1
+		if frames > 0:
+			entry["frames"] = frames
+			keep.append(entry)
+	_retiring = keep
+
+
 func _process(_delta: float) -> void:
+	_retire_tick()
 	var focus: Vector3 = player.global_position if (player != null and is_instance_valid(player)) else focus_position
 	focus_position = focus
 	var center: Vector2i = _world_to_chunk(focus)
@@ -197,6 +226,10 @@ func _process_pending() -> void:
 
 
 func _finalize_chunk(coord: Vector2i, res: Resource) -> void:
+	# Referenz halten, sonst raeumt der Resource-Cache die Meshes unter den
+	# bereits instanziierten Nodes weg (siehe _chunk_resources).
+	if res != null:
+		_chunk_resources[coord] = res
 	if res is PackedScene:
 		var inst: Node = (res as PackedScene).instantiate()
 		if inst is Node3D:
@@ -282,6 +315,23 @@ func _process_unload_queue() -> void:
 		_unload_chunk(coord)
 
 
+## Entfernt einen Chunk erst aus dem Baum und gibt ihn dann frei.
+##
+## `queue_free()` allein liess den Node bis zum Frame-Ende IM BAUM. Beim Evict
+## waehrend des Streamens wurden dadurch Instanzen abgeraeumt, die der
+## Renderer-Cull im selben Frame noch anfasste — sporadisch (1 von 5 Laeufen)
+## mit "unimplemented base type encountered in renderer scene cull". Der
+## Fehler brach dann einen fremden Test ab (GUT zaehlt Engine-Fehler dem
+## laufenden Test zu), obwohl die Streamer-Logik korrekt war. `remove_child()`
+## nimmt den Node sofort aus dem Szenenbaum, die RIDs sind dann beim Freigeben
+## nicht mehr im Cull-Set.
+func _detach_and_free(node: Node) -> void:
+	var parent: Node = node.get_parent()
+	if parent != null:
+		parent.remove_child(node)
+	node.queue_free()
+
+
 func _unload_chunk(coord: Vector2i) -> void:
 	if not _loaded.has(coord):
 		return
@@ -291,7 +341,13 @@ func _unload_chunk(coord: Vector2i) -> void:
 	var node: Variant = _loaded[coord]
 	_loaded.erase(coord)
 	if node != null and is_instance_valid(node):
-		(node as Node).queue_free()
+		_detach_and_free(node as Node)
+	if _chunk_resources.has(coord):
+		_retiring.append({
+			"frames": RESOURCE_RETIRE_FRAMES,
+			"res": _chunk_resources[coord],
+		})
+		_chunk_resources.erase(coord)
 	chunk_unloaded.emit(coord)
 	streaming_stats_changed.emit(_loaded.size(), _pending.size())
 

@@ -104,11 +104,17 @@ func _build_rays() -> void:
 	_shoot_ray.target_position = Vector3(0, 0, -120)
 	_shoot_ray.collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 5)
 	_shoot_ray.collide_with_areas = true
+	# Der Ray haengt in der Kamera und startet an deren Ursprung (Hoehe 1.55),
+	# also im Inneren der eigenen Kapsel (Radius 0.36 / Hoehe 1.8, Layer 3).
+	# Ohne Ausnahme trifft JEDER Schuss den Spieler selbst: gemessen war der
+	# erste Treffer "Player" — Schaden an NPCs war damit unmoeglich.
+	_shoot_ray.add_exception(self)
 	camera.add_child(_shoot_ray)
 	_interact_ray = RayCast3D.new()
 	_interact_ray.enabled = false
 	_interact_ray.target_position = Vector3(0, 0, -3.4)
 	_interact_ray.collision_mask = (1 << 0) | (1 << 5) | (1 << 1)
+	_interact_ray.add_exception(self)
 	camera.add_child(_interact_ray)
 
 
@@ -278,6 +284,7 @@ func _fire() -> void:
 	var collider: Object = _shoot_ray.get_collider()
 	var dir: Vector3 = (_shoot_ray.global_transform.basis.z * -1.0).normalized()
 	GameState.escalate_wanted(1)
+	_spawn_impact_mark(point, _shoot_ray.get_collision_normal(), collider)
 	if collider != null and collider.has_method("apply_hit"):
 		var damage: float = float(weapon["damage"])
 		var shots: int = 6 if weapon_id == "shotgun" else 1
@@ -294,6 +301,23 @@ func _fire() -> void:
 			})
 	elif collider is RigidBody3D:
 		(collider as RigidBody3D).apply_impulse(dir * float(weapon["damage"]) * 0.6, point - (collider as Node3D).global_position)
+
+
+## Einschlagmarke an der getroffenen Flaeche.
+##
+## Vorher erzeugte ein Schuss auf eine Fassade NICHTS — kein Marker, kein
+## Staub, kein Geraeusch ausser dem Schuss selbst. Der Spieler konnte nicht
+## erkennen, wo er getroffen hat. Der Marker laeuft ueber den vorhandenen
+## Decal-Pool (Ring-Buffer, fester Speicher, kein Node-Wachstum).
+## Auf einem NPC/Prop ist der Bluteffekt zustaendig, dort kein Marker.
+func _spawn_impact_mark(point: Vector3, normal: Vector3, collider: Object) -> void:
+	if collider is Node3D and (collider as Node3D).has_method("apply_hit"):
+		return
+	if normal.length_squared() < 0.01:
+		return
+	# Staubiger Kalksandstein/Gips: heller, trockener Einschlag.
+	GorePool.spawn_decal(point, normal, randf_range(0.09, 0.16),
+		Color(0.62, 0.60, 0.56, 0.55))
 
 
 func _melee_hit(weapon: Dictionary) -> void:

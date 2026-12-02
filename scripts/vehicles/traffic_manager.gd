@@ -22,6 +22,10 @@ var active_vehicles: Array[VehicleController] = []
 var _parked: Array[VehicleController] = []
 var _respawn_timer: float = 0.0
 var _route_cache: Array[PackedVector3Array] = []
+## Alle (Routenindex, Punktindex)-Paare, die im Spawn-Radius um den Spieler
+## liegen. Wird einmal pro Spielerposition neu berechnet.
+var _spawn_points: Array[Vector2i] = []
+var _spawn_points_origin: Vector3 = Vector3(1e9, 0, 0)
 var _rng := RandomNumberGenerator.new()
 
 
@@ -75,11 +79,38 @@ func _cull_distant() -> void:
 		_park_vehicle(v)
 
 
+## Sammelt alle Routenpunkte im Spawn-Fenster um den Spieler.
+##
+## Vorher wurde pro Versuch EIN zufaelliger Punkt aus allen 110 Routenpunkten
+## gezogen. Davon liegen nur 6 im 18-190-m-Fenster um den Spawnpunkt, also
+## wurde 95 % der Versuche verworfen — gemessen im Test: nach 80 Frames fuhr
+## KEIN Fahrzeug, nach 20 manuellen Aufrufen genau eins. Der Verkehr existierte
+## praktisch nicht.
+func _refresh_spawn_points() -> void:
+	_spawn_points.clear()
+	_spawn_points_origin = player.global_position
+	for route_idx in _route_cache.size():
+		var route: PackedVector3Array = _route_cache[route_idx]
+		for point_idx in route.size():
+			var d: float = route[point_idx].distance_to(player.global_position)
+			if d <= SPAWN_RADIUS and d >= 18.0:
+				_spawn_points.append(Vector2i(route_idx, point_idx))
+
+
 func _spawn_one() -> void:
-	var route: PackedVector3Array = _route_cache[_rng.randi() % _route_cache.size()]
-	var start_idx: int = _rng.randi() % route.size()
+	# Budget-Guard: ohne ihn umging jeder direkte Aufruf MAX_LIVE_ACTIVE.
+	if active_vehicles.size() >= MAX_LIVE_ACTIVE:
+		return
+	if _spawn_points.is_empty() \
+			or _spawn_points_origin.distance_to(player.global_position) > 40.0:
+		_refresh_spawn_points()
+	if _spawn_points.is_empty():
+		return
+	var pick: Vector2i = _spawn_points[_rng.randi() % _spawn_points.size()]
+	var route: PackedVector3Array = _route_cache[pick.x]
+	var start_idx: int = pick.y
 	var spawn: Vector3 = route[start_idx]
-	# Nur in Spielernaehe spawnen, aber nicht direkt im Sichtfeld-Mittelpunkt.
+	# Erneut pruefen: der Spieler kann sich seit dem Cache bewegt haben.
 	if spawn.distance_to(player.global_position) > SPAWN_RADIUS:
 		return
 	if spawn.distance_to(player.global_position) < 18.0:
@@ -89,8 +120,13 @@ func _spawn_one() -> void:
 		vehicle = _create_vehicle(_pick_skin())
 	else:
 		vehicle.set_kinematic_traffic(false)
-		vehicle.global_position = spawn
+		vehicle.visible = true
+		vehicle.set_physics_process(true)
+	# Position MUSS vor set_route gesetzt sein: sonst steht das Fahrzeug bis zum
+	# naechsten Physik-Frame auf (0,0,0) — genau im Spieler.
+	vehicle.global_position = spawn
 	vehicle.set_route(_rotate_route(route, start_idx), _rng.randf_range(7.0, 12.0))
+	vehicle.global_position = spawn
 	vehicle.set_kinematic_traffic(true)
 	active_vehicles.append(vehicle)
 	vehicle_activated.emit(vehicle)
@@ -109,7 +145,9 @@ func _rotate_route(route: PackedVector3Array, start: int) -> PackedVector3Array:
 func _pick_skin() -> StringName:
 	if _rng.randf() < POLICE_SHARE:
 		return &"police"
-	return SKINS[_rng.randi() % 3]
+	# SKINS hat 5 Eintraege; der Modulo lief vorher ueber 3 und liess "bvg"
+	# nie zu, dafuer "police" doppelt so oft wie beabsichtigt.
+	return SKINS[_rng.randi() % SKINS.size()]
 
 
 func _create_vehicle(skin_id: StringName) -> VehicleController:
