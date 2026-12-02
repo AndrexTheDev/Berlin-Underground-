@@ -51,6 +51,12 @@ COST = {
     "shadow_draw_factor": 0.55,  # Shadow-Pass ist billiger als der Hauptpass
     "tri_per_1k_ms": 0.006,    # 1000 Dreiecke ~ 6 µs Vertexarbeit
     "material_switch_ms": 0.008,
+    # Textur-Sampling ist auf iGPUs bandwidth-limitiert, nicht ALU-limitiert:
+    # Kosten je gebundenem 512²-Texturpaar (Albedo + Normal) pro Frame,
+    # gemessen als Erfahrungswert bei 1080p mit trilinearer Filterung.
+    "texture_pair_ms": 0.004,
+    # Ein Texturbind kostet einen State-Wechsel, auch wenn das Material bleibt.
+    "texture_bind_ms": 0.006,
 }
 
 
@@ -79,26 +85,40 @@ def read_glb_stats(path: str) -> dict:
                 position = prim["attributes"].get("POSITION")
                 if position is not None:
                     triangles += doc["accessors"][position]["count"] // 3
+    # Texturen zaehlen: eingebettete Images (bufferView) und externe (uri).
+    images = doc.get("images", [])
+    normal_mapped = sum(1 for m in doc.get("materials", []) if "normalTexture" in m)
+    external_images = sum(1 for im in images if im.get("uri"))
     return {
         "nodes": len(doc.get("nodes", [])),
         "triangles": triangles,
         "materials": len(doc.get("materials", [])),
+        "images": len(images),
+        "normal_mapped": normal_mapped,
+        "external_images": external_images,
     }
 
 
 def collect_scene_stats(chunk_dir: str) -> dict:
     files = sorted(glob.glob(os.path.join(chunk_dir, "chunk_*.glb")))
     if not files:
-        return {"chunks": 0, "nodes": 0, "triangles": 0, "materials": 0, "bytes": 0}
-    worst = {"nodes": 0, "triangles": 0, "materials": 0}
-    total = {"nodes": 0, "triangles": 0, "materials": 0, "bytes": 0}
+        return {"chunks": 0, "nodes": 0, "triangles": 0, "materials": 0,
+                "bytes": 0, "images": 0, "normal_mapped": 0, "external_images": 0}
+    worst = {"nodes": 0, "triangles": 0, "materials": 0, "images": 0,
+             "normal_mapped": 0, "external_images": 0}
+    total = {"nodes": 0, "triangles": 0, "materials": 0, "bytes": 0,
+             "images": 0, "normal_mapped": 0, "external_images": 0}
     for path in files:
         stats = read_glb_stats(path)
         total["nodes"] += stats["nodes"]
         total["triangles"] += stats["triangles"]
         total["materials"] += stats["materials"]
+        total["images"] += stats["images"]
+        total["normal_mapped"] += stats["normal_mapped"]
+        total["external_images"] += stats["external_images"]
         total["bytes"] += os.path.getsize(path)
-        for key in ("nodes", "triangles", "materials"):
+        for key in ("nodes", "triangles", "materials", "images", "normal_mapped",
+                    "external_images"):
             worst[key] = max(worst[key], stats[key])
     return {
         "chunks": len(files),
@@ -106,6 +126,9 @@ def collect_scene_stats(chunk_dir: str) -> dict:
         "triangles": total["triangles"],
         "materials": total["materials"],
         "bytes": total["bytes"],
+        "images": total["images"],
+        "normal_mapped": total["normal_mapped"],
+        "external_images": total["external_images"],
         "worst_chunk": worst,
     }
 
@@ -155,7 +178,8 @@ def multimesh_draw_calls(active_chunks: int) -> int:
 
 
 def scene_budget(stats: dict, active_chunks: int = 9, moving_objects: int = 0,
-                 preset: str = "default", path: str = "runtime") -> dict:
+                 preset: str = "default", path: str = "runtime",
+                 textured: bool = True) -> dict:
     """Rechnet das Frame-Budget fuer den *worst case* im Spiel (3x3-Grid).
 
     path="runtime"  -> MultiMesh-Pfad (das, was im Spiel laeuft)
@@ -181,10 +205,21 @@ def scene_budget(stats: dict, active_chunks: int = 9, moving_objects: int = 0,
     moving_tris = 0 if path == "measured" else moving_objects * 900
     triangles = worst["triangles"] * active_chunks * scale + moving_tris
 
+    # Texturkosten: pro aktivem Chunk wird jedes dort benutzte Material
+    # gebunden. Materialien sind global geteilt (5 Fassadenstile + Boden), also
+    # steigt der Bind-Aufwand nicht mit der Chunk-Zahl, sondern mit der Zahl
+    # unterschiedlicher Materialien im Frame.
+    tex_pairs = min(materials, BUILDING_STYLES + 1)
+    texture_ms = (
+        tex_pairs * COST["texture_pair_ms"]
+        + tex_pairs * COST["texture_bind_ms"]
+    ) if textured else 0.0
+
     geometry = (
         draw_calls * COST["draw_call_ms"]
         + (triangles / 1000.0) * COST["tri_per_1k_ms"]
         + materials * COST["material_switch_ms"]
+        + texture_ms
     )
     shadow = geometry * COST["shadow_draw_factor"]
     # Blut-Decals/Partikel/HUD skalieren mit dem, was der Pool wirklich haelt
@@ -207,6 +242,8 @@ def scene_budget(stats: dict, active_chunks: int = 9, moving_objects: int = 0,
         "draw_calls": draw_calls,
         "triangles": int(triangles),
         "materials": materials,
+        "texture_pairs": tex_pairs,
+        "texture_ms": round(texture_ms, 3),
         "gpu_estimate_ms": round(gpu_total, 2),
         "gpu_budget_ms": round(sum(BUDGET_MS[k] for k in estimated), 2),
         "cpu_frame_ms": cpu_frame,
@@ -229,6 +266,8 @@ def main(argv=None) -> int:
                     default="all",
                     help="measured = Benchmark-Zahlen, glb_worst = 1 Mesh/Gebaeude,"
                          " theorie = MultiMesh fuer die Stadt")
+    ap.add_argument("--untextured", action="store_true",
+                    help="Rechnen als waeren keine Texturen gebunden (Vergleichswert)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
 
@@ -238,7 +277,8 @@ def main(argv=None) -> int:
         return 1
     paths = ["measured", "glb_worst", "theorie"] if args.path == "all" else [args.path]
     results = {
-        p: scene_budget(stats, args.active_chunks, args.moving_objects, args.preset, p)
+        p: scene_budget(stats, args.active_chunks, args.moving_objects, args.preset, p,
+                        textured=not args.untextured)
         for p in paths
     }
 
@@ -258,6 +298,11 @@ def main(argv=None) -> int:
           f"  (Ø {stats['bytes'] / 1024.0 / stats['chunks']:.1f} KiB)")
     print(f"schlimmster Chunk      {worst['nodes']} Meshes, {worst['triangles']} Dreiecke,"
           f" {worst['materials']} Materialien")
+    print(f"Texturen               {stats['images']} Bild-Referenzen,"
+          f" {stats['normal_mapped']} Materialien mit Normalmap,"
+          f" extern referenziert: {stats['external_images']}")
+    if stats["normal_mapped"] == 0:
+        print("WARNUNG: keine Normalmaps in den GLBs — Bake ohne --normal?")
     print()
     print(f"aktives 3x3-Grid       {result['active_chunks']} Chunks")
     print(f"Dreiecke pro Frame     {result['triangles']:,}".replace(",", " "))

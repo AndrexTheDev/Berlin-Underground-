@@ -6,6 +6,69 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — PBR-Texturen in der gebackenen Welt
+
+Ziel: die Stadt bestand aus einfarbigen Kaesten (`baseColorFactor`). Jetzt
+tragen alle 100 Chunks echte Albedo- und Normalmap-Texturen.
+
+### Was gebaut wurde
+
+| Schritt | Ergebnis |
+|---|---|
+| `tools/blender_bake_textures.py` | backt 5 prozedurale CC0-Kacheln (512²) per Cycles-CPU plus Sobel-Normalmaps nach `assets/textures/` (+ `manifest.json`) |
+| `tools/build_chunks.py` | `TEXCOORD_0`, `TANGENT`, `baseColorTexture`, `normalTexture`; Texturen werden **extern** referenziert (`images[].uri`) |
+| `worlds/chunks/` | 100 GLBs mit 5 Materialien, 763 Gebaeude, **2.0 MB** + 2.7 MB Texturen |
+| `tests/test_world_textures.gd` | 3 neue Tests: UV/Tangenten vorhanden, jedes Mesh hat Albedo- und Normalmap |
+
+### Gefundene und behobene Fehler
+
+1. **Texturen pro Chunk eingebettet.** Erster Bake: 813 KB/Chunk -> ~80 MB
+   fuer 100 Chunks, dieselbe Kachel 100x dekodiert. Umgestellt auf externe
+   `uri`: 19.7 KB/Chunk, 5.8 MB gesamt. `--embed-textures` haelt das alte
+   Verhalten fuer Einzeldateien.
+2. **`baseColorTexture` fehlte beim Boden.** `_add_texture()` lief nach
+   `material()`; der Material-Index ist gecacht, die Textur wurde nie
+   zugewiesen. Reihenfolge gedreht.
+3. **Fehlende Tangenten.** Ohne `TANGENT` muss der Loader raten; Godot ist
+   dabei bei achsenparallelen Boxen unzuverlaessig. Jetzt echter
+   VEC4-Accessor pro Flaeche.
+4. **Plattenbau sah wie Badezimmerfliesen aus.** Platten waren 1,6 x 0,9 m.
+   Echte WBS70-Fassadenplatten sind 3,6 x 2,8 m; Kachel jetzt 10,8 m = genau
+   3 Platten breit.
+5. **Altbau war "Pflastersteinmuster".** Vollstaendiges Voronoi-Rissnetz ueber
+   die ganze Kachel. Jetzt vereinzelte Risse in Zonen (feine Maske).
+6. **Altbau war eine flache Flaeche.** Ursache: drei per ADD verkettete
+   Noise-Oktaven clampen bei 1.0 -> std = 0.0000. Oktaven werden jetzt per
+   MULTIPLY gemischt.
+7. **Sichtbares Kachel-Raster im Render.** Zwei Ursachen: Normalmap-Sobel
+   klemmte am Bildrand (jetzt Wrap) und die Riss-Maske war groesser als die
+   Kachel (Scale 1.3 -> 5). Zusaetzlich Kachel von 6 auf 12 m.
+8. **Verworfen:** nachtraegliches Seamless-Blenden der Albedo — erzeugte
+   sichtbare rechteckige Blenden. Wieder entfernt.
+9. **`--only`-Bake loeschte fremde Manifest-Eintraege.** Manifest wird jetzt
+   ergaenzt statt ueberschrieben.
+
+### Verifikation
+
+* GUT **52/52**, 2 245 Asserts, `ALLE TESTS GRUEN`; gdlint sauber.
+* Godot-Audit aller 100 Chunks: **863/863 Meshes** mit Albedo *und* Normalmap.
+* Gegenprobe: Chunk ohne Texturen gebacken -> Test rot (14/24 Meshes). Der Test
+  ist also nicht vakuum-gruen.
+* `tools/render_world.py --check`: 85/85 Meshes texturiert, 0 fehlende Bilder.
+* Renderings: `docs/shots/textures_closeup.png` (Nahaufnahme),
+  `docs/shots/world_aerial.png`.
+* GPU-Budget mit Texturbindekosten: 9.52 ms statt 9.44 ms (Budget 11.90 ms).
+
+### Grenzen
+
+* Normalmaps sind aus der Albedo abgeleitet (Sobel), kein echter Height-Bake.
+* Kachelwiederholung ist bei < 2 m Abstand schwach sichtbar; ein periodisches
+  Material oder Atlas mit Varianten waere der naechste Schritt.
+* Keine Sichtpruefung im echten Godot-Renderer moeglich (headless ohne
+  Framebuffer) — Belege sind Godot-Materialinspektion + Cycles-Renderings.
+
+---
+
 ## 2026-12-01 — Sitzung 1: Fundament, Phasen 1–5 (erster Durchlauf)
 
 ### Umgebung / Werkzeuge

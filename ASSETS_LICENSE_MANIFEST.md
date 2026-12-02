@@ -25,6 +25,7 @@
 | Missionsdaten | `data/missions.json` | eigene Autorenschaft | CC0 | dieser Eintrag |
 | Icon | `icon.svg` | eigene Autorenschaft | CC0 | dieser Eintrag |
 | Props/Gibs/Fahrzeuge/Hero/Skyline | `assets/props/*.glb`, `assets/gibs/*.glb`, `assets/vehicles/*.glb`, `assets/hero/fernsehturm.glb`, `assets/skyline/far_skyline.glb` | **eigene Generierung** mit Blender über `tools/blender_export.py` (bpy) | CC0 (eigene Autorenschaft) | dieser Eintrag |
+| PBR-Texturen (Albedo + Normal) | `assets/textures/*_albedo.png`, `assets/textures/*_normal.png` (je 512²), Kopien in `worlds/chunks/` | **eigene prozedurale Bake-Arbeit** mit Blender/Cycles ueber `tools/blender_bake_textures.py`; keine Fremdtexturen, keine Sampler-Daten | CC0 (eigene Autorenschaft) | dieser Eintrag |
 | Renderings | `docs/shots/*.png` | **eigene Generierung** (`tools/render_shots.py`, `tools/render_world.py`, `tools/gore_mask.py`) | CC0 | dieser Eintrag |
 
 **Blender/bpy** wird ausschließlich als **Generator** benutzt (Bake der
@@ -51,7 +52,7 @@ Download-Skripte sind vorbereitet (`tools/asset_fetch.py`, siehe Abschnitt 5).
 
 | Quelle | Inhalt | Lizenz | URL |
 |---|---|---|---|
-| ambientCG | PBR-Texturen: Asphalt, Altbau-Putz, Klinker, Beton, Kopfsteinpflaster | CC0 1.0 | https://ambientcg.com/ |
+| ambientCG | PBR-Texturen: Asphalt, Altbau-Putz, Klinker, Beton, Kopfsteinpflaster | CC0 1.0 | https://ambientcg.com/ — **nicht mehr benoetigt**: die fuenf Fassaden-/Bodenmaterialien werden jetzt selbst gebacken (`tools/blender_bake_textures.py`); ambientCG bleibt Option fuer spaetere Detailstufen |
 | Poly Haven | HDRIs (Berlin-Dämmerung), zusätzliche PBR-Sets | CC0 1.0 | https://polyhaven.com/ |
 | Kenney | Props, Fahrzeuge, UI-Pakete („Car Kit", „City Kit") | CC0 1.0 | https://kenney.nl/assets |
 | Quaternius | Charaktere + Universal Animation Library | CC0 1.0 | https://quaternius.com/ |

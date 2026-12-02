@@ -145,7 +145,9 @@ werden.
 | `center_of_mass` unter Chassis | `vehicle_controller.gd` | kein Umkippen bei Raycast-Federung |
 | Jolt + Tree-Update-Modus 1 | `project.godot` | schnellere Broadphase als Godot-Physics |
 | `msaa_3d = 0`, `ssao` aus im Compatibility | `project.godot` / `world_environment_setup.gd` | iGPU-schonend, kein schwarzer Bildschirm |
-| Texturen ≤ 1024 px, VRAM-Kompression an | `project.godot` | 8-GB-RAM-Ziel |
+| Texturen 512 px, VRAM-Kompression an | `project.godot` | 8-GB-RAM-Ziel; 5 Materialien, ~2.6 MB VRAM gesamt |
+| Texturen **extern** statt eingebettet | `tools/build_chunks.py` | 19.7 statt 813 KB pro Chunk; jede Kachel wird einmal dekodiert statt 100× |
+| Materialien global geteilt (5 Stile) | `tools/build_chunks.py` | Texturbindekosten steigen nicht mit der Chunk-Zahl |
 
 ### Gemessene Werte (headless, 2 vCPU / 3,8 GB RAM Sandbox, Godot 4.7.2 custom build)
 

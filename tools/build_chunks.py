@@ -354,6 +354,51 @@ def box_geometry(w: float, h: float, d: float):
     return positions, normals, indices
 
 
+def box_geometry_uv(w: float, h: float, d: float, tile_m: float):
+    """Box mit TEXCOORD_0. Die UVs werden auf die physische Kantenlaenge
+    skaliert, damit eine Textur-Kachel exakt `tile_m` Meter abdeckt (kein
+    Verzerren bei unterschiedlich grossen Gebaeuden)."""
+    hw, hh, hd = w * 0.5, h * 0.5, d * 0.5
+    # (Normale, Verts, ue_span, v_span) je Flaeche
+    faces = [
+        ((0, 0, 1), [(-hw, -hh, hd), (hw, -hh, hd), (hw, hh, hd), (-hw, hh, hd)], w, h),
+        ((0, 0, -1), [(hw, -hh, -hd), (-hw, -hh, -hd), (-hw, hh, -hd), (hw, hh, -hd)], w, h),
+        ((1, 0, 0), [(hw, -hh, hd), (hw, -hh, -hd), (hw, hh, -hd), (hw, hh, hd)], d, h),
+        ((-1, 0, 0), [(-hw, -hh, -hd), (-hw, -hh, hd), (-hw, hh, hd), (-hw, hh, -hd)], d, h),
+        ((0, 1, 0), [(-hw, hh, hd), (hw, hh, hd), (hw, hh, -hd), (-hw, hh, -hd)], w, d),
+        ((0, -1, 0), [(-hw, -hh, -hd), (hw, -hh, -hd), (hw, -hh, hd), (-hw, -hh, hd)], w, d),
+    ]
+    positions, normals, uvs, tangents, indices = [], [], [], [], []
+    for normal, verts, u_span, v_span in faces:
+        base = len(positions)
+        uv_quad = [(0.0, 0.0), (u_span / tile_m, 0.0), (u_span / tile_m, v_span / tile_m), (0.0, v_span / tile_m)]
+        # Tangente = Richtung der +U-Kante. Ein echter TANGENT-Accessor spart
+        # dem Loader das Raten (Godot faellt sonst auf eigene Heuristik zurueck,
+        # was bei achsenparallelen Boxen sichtbar falsch aussehen kann).
+        tan = (verts[1][0] - verts[0][0], 0.0, verts[1][2] - verts[0][2])
+        tl = math.sqrt(tan[0] ** 2 + tan[2] ** 2) or 1.0
+        tangent = (tan[0] / tl, 0.0, tan[2] / tl, 1.0)
+        for vert, uv in zip(verts, uv_quad):
+            positions.append(vert)
+            normals.append(normal)
+            uvs.append(uv)
+            tangents.append(tangent)
+        indices += [base, base + 1, base + 2, base, base + 2, base + 3]
+    return positions, normals, uvs, tangents, indices
+
+
+def plane_geometry_uv(size: float, tile_m: float):
+    """Bodenplatte mit UVs, sodass eine Texturkachel `tile_m` Meter abdeckt."""
+    h = size * 0.5
+    span = size / tile_m
+    positions = [(-h, 0, -h), (h, 0, -h), (h, 0, h), (-h, 0, h)]
+    normals = [(0, 1, 0)] * 4
+    uvs = [(0.0, 0.0), (span, 0.0), (span, span), (0.0, span)]
+    tangents = [(1.0, 0.0, 0.0, 1.0)] * 4
+    indices = [0, 2, 1, 0, 3, 2]
+    return positions, normals, uvs, tangents, indices
+
+
 def plane_geometry(size: float):
     h = size * 0.5
     positions = [(-h, 0, -h), (h, 0, -h), (h, 0, h), (-h, 0, h)]
@@ -372,6 +417,28 @@ GROUND_COLOR = (0.16, 0.16, 0.17, 1.0)
 
 
 class GlbBuilder:
+    def _add_texture(self, image_name: str, png_bytes: bytes, sampler: int = 0,
+                     uri: str = None) -> int:
+        """Registriert ein PNG als GLB-Image und gibt den texture-Index zurueck.
+
+        Mit ``uri`` wird das Bild NICHT eingebettet, sondern als externe Datei
+        neben dem GLB referenziert. Wichtig fuer die Chunk-Welt: sonst liegt
+        dieselbe 512er-Kachel in jedem der 100 GLBs (-> ~80 MB statt ~1,3 MB)
+        und Godot dekodiert sie 100-mal.
+        """
+        key = uri or image_name
+        if key in self.texture_index:
+            return self.texture_index[key]
+        if uri:
+            self.images.append({"uri": uri, "mimeType": "image/png", "name": image_name})
+        else:
+            view = self._add_view(png_bytes, 0)  # kein target = Image-Daten
+            self.images.append({"bufferView": view, "mimeType": "image/png", "name": image_name})
+        self.textures.append({"sampler": sampler, "source": len(self.images) - 1})
+        idx = len(self.textures) - 1
+        self.texture_index[key] = idx
+        return idx
+
     def __init__(self):
         self.bin = bytearray()
         self.buffer_views = []
@@ -380,15 +447,19 @@ class GlbBuilder:
         self.materials = []
         self.nodes = []
         self.material_index = {}
+        self.images = []
+        self.textures = []
+        self.texture_index = {}
 
     def _add_view(self, data: bytes, target: int) -> int:
         while len(self.bin) % 4:
             self.bin.append(0)
         offset = len(self.bin)
         self.bin += data
-        self.buffer_views.append(
-            {"buffer": 0, "byteOffset": offset, "byteLength": len(data), "target": target}
-        )
+        view = {"buffer": 0, "byteOffset": offset, "byteLength": len(data)}
+        if target:
+            view["target"] = target
+        self.buffer_views.append(view)
         return len(self.buffer_views) - 1
 
     def _accessor_vec3(self, values, minmax=True) -> int:
@@ -406,6 +477,14 @@ class GlbBuilder:
         self.accessors.append(acc)
         return len(self.accessors) - 1
 
+    def _accessor_vec2(self, values) -> int:
+        packed = b"".join(struct.pack("<ff", v[0], v[1]) for v in values)
+        view = self._add_view(packed, 34962)
+        self.accessors.append(
+            {"bufferView": view, "componentType": 5126, "count": len(values), "type": "VEC2"}
+        )
+        return len(self.accessors) - 1
+
     def _accessor_indices(self, indices) -> int:
         packed = b"".join(struct.pack("<H", i) for i in indices)
         view = self._add_view(packed, 34963)
@@ -419,27 +498,37 @@ class GlbBuilder:
         )
         return len(self.accessors) - 1
 
-    def material(self, name: str, rgba) -> int:
+    def material(self, name: str, rgba, texture: int | None = None,
+                 normal_texture: int | None = None, roughness: float = 0.82) -> int:
         if name in self.material_index:
             return self.material_index[name]
-        self.materials.append(
-            {
-                "name": name,
-                "pbrMetallicRoughness": {
-                    "baseColorFactor": list(rgba),
-                    "metallicFactor": 0.05,
-                    "roughnessFactor": 0.82,
-                },
-                "doubleSided": False,
-            }
-        )
+        pbr = {
+            "baseColorFactor": list(rgba),
+            "metallicFactor": 0.05,
+            "roughnessFactor": roughness,
+        }
+        mat = {"name": name, "pbrMetallicRoughness": pbr, "doubleSided": False}
+        if texture is not None:
+            # TEXCOORD_0 wird von _mesh_from immer dann geschrieben, wenn UVs
+            # existieren — hier explizit, damit der Loader nicht raten muss.
+            pbr["baseColorTexture"] = {"index": texture, "texCoord": 0}
+        if normal_texture is not None:
+            mat["normalTexture"] = {"index": normal_texture, "texCoord": 0, "scale": 1.0}
+        self.materials.append(mat)
         idx = len(self.materials) - 1
         self.material_index[name] = idx
         return idx
 
-    def add_box(self, name: str, w: float, h: float, d: float, pos, material: int):
-        positions, normals, indices = box_geometry(w, h, d)
-        mesh_idx = self._mesh_from(name, positions, normals, indices, material)
+    def add_box(self, name: str, w: float, h: float, d: float, pos, material: int,
+                tile_m: float | None = None):
+        tangents = None
+        if tile_m:
+            positions, normals, uvs, tangents, indices = box_geometry_uv(w, h, d, tile_m)
+        else:
+            positions, normals, indices = box_geometry(w, h, d)
+            uvs = None
+        mesh_idx = self._mesh_from(name, positions, normals, indices, material, uvs,
+                                   tangents)
         self.nodes.append(
             {
                 "name": name,
@@ -448,21 +537,51 @@ class GlbBuilder:
             }
         )
 
+    def add_mesh_node(self, name: str, positions, normals, uvs, indices, material: int,
+                      tangents=None):
+        """Generischer Mesh-Node mit UVs (fuer die texturierte Bodenplatte)."""
+        mesh_idx = self._mesh_from(name, positions, normals, indices, material, uvs,
+                                   tangents)
+        self.nodes.append({"name": name, "mesh": mesh_idx})
+
     def add_plane(self, name: str, size: float, material: int):
         positions, normals, indices = plane_geometry(size)
         mesh_idx = self._mesh_from(name, positions, normals, indices, material)
         self.nodes.append({"name": name, "mesh": mesh_idx})
 
-    def _mesh_from(self, name, positions, normals, indices, material) -> int:
+    def _accessor_vec4(self, values) -> int:
+        packed = b"".join(struct.pack("<4f", *v) for v in values)
+        view = self._add_view(packed, 34962)
+        mins = [min(v[i] for v in values) for i in range(4)]
+        maxs = [max(v[i] for v in values) for i in range(4)]
+        self.accessors.append(
+            {
+                "bufferView": view,
+                "componentType": 5126,
+                "count": len(values),
+                "type": "VEC4",
+                "min": mins,
+                "max": maxs,
+            }
+        )
+        return len(self.accessors) - 1
+
+    def _mesh_from(self, name, positions, normals, indices, material, uvs=None,
+                   tangents=None) -> int:
         pos_acc = self._accessor_vec3(positions)
         nrm_acc = self._accessor_vec3(normals, minmax=False)
         idx_acc = self._accessor_indices(indices)
+        attributes = {"POSITION": pos_acc, "NORMAL": nrm_acc}
+        if uvs is not None:
+            attributes["TEXCOORD_0"] = self._accessor_vec2(uvs)
+        if tangents is not None:
+            attributes["TANGENT"] = self._accessor_vec4(tangents)
         self.meshes.append(
             {
                 "name": name,
                 "primitives": [
                     {
-                        "attributes": {"POSITION": pos_acc, "NORMAL": nrm_acc},
+                        "attributes": attributes,
                         "indices": idx_acc,
                         "material": material,
                         "mode": 4,
@@ -487,6 +606,15 @@ class GlbBuilder:
             "bufferViews": self.buffer_views,
             "buffers": [{"byteLength": len(self.bin)}],
         }
+        if self.textures:
+            gltf["samplers"] = [{
+                "magFilter": 9729,   # LINEAR
+                "minFilter": 9987,   # LINEAR_MIPMAP_LINEAR
+                "wrapS": 10497,      # REPEAT
+                "wrapT": 10497,
+            }]
+            gltf["images"] = self.images
+            gltf["textures"] = self.textures
         json_chunk = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
         json_chunk += b" " * ((4 - len(json_chunk) % 4) % 4)
         bin_chunk = bytes(self.bin)
@@ -553,21 +681,142 @@ def parcels_for_chunk(cx: int, cy: int):
     return real if real else get_parcels(cx, cy)
 
 
-def build_chunk_glb(cx: int, cy: int) -> bytes:
+# --- Gebackene PBR-Texturen (tools/blender_bake_textures.py) ----------------
+TEXTURE_DIR = os.path.join("assets", "textures")
+_texture_cache = None
+
+
+def load_texture_set():
+    """Liest manifest.json + die gebackenen PNGs (prozedural, CC0).
+
+    Fehlt der Ordner, bleibt das alte Verhalten (Farbfaktor statt Textur) —
+    der Bake funktioniert also auch ohne Blender.
+    """
+    global _texture_cache
+    if _texture_cache is not None:
+        return _texture_cache
+    manifest_path = os.path.join(TEXTURE_DIR, "manifest.json")
+    if not os.path.exists(manifest_path):
+        _texture_cache = {}
+        return _texture_cache
+    with open(manifest_path, "r", encoding="utf-8") as f:
+        manifest = json.load(f)
+    out = {}
+    for name, entry in manifest.get("materials", {}).items():
+        albedo = entry.get("albedo")
+        if not albedo:
+            continue
+        albedo_path = os.path.join(TEXTURE_DIR, albedo)
+        if not os.path.exists(albedo_path):
+            continue
+        with open(albedo_path, "rb") as f:
+            data = f.read()
+        normal = entry.get("normal")
+        normal_bytes = None
+        if normal and os.path.exists(os.path.join(TEXTURE_DIR, normal)):
+            with open(os.path.join(TEXTURE_DIR, normal), "rb") as f:
+                normal_bytes = f.read()
+        out[name] = {
+            "png": data,
+            "file": albedo,
+            "normal_png": normal_bytes,
+            "normal_file": normal if normal_bytes else None,
+            "tile_m": float(entry.get("tile_meters", 4.0)),
+            "roughness": float(entry.get("roughness", 0.82)),
+        }
+    _texture_cache = out
+    return out
+
+
+def build_chunk_glb(cx: int, cy: int, textured: bool = True,
+                    tex_uris: dict | None = None) -> bytes:
+    """Baut ein Chunk-GLB.
+
+    ``tex_uris``: optional {material: {"albedo_uri": ..., "normal_uri": ...}}.
+    Sind URIs gesetzt, werden die PNGs NICHT eingebettet, sondern extern
+    referenziert (siehe ``GlbBuilder._add_texture``).
+    """
     b = GlbBuilder()
-    ground_mat = b.material("asphalt", GROUND_COLOR)
-    b.add_plane("Ground", CHUNK_SIZE, ground_mat)
+    textures = load_texture_set() if textured else {}
+    tex_uris = tex_uris or {}
+
+    def _tex_index(name: str):
+        # Reihenfolge beachten: Textur vor material() anlegen, sonst bleibt
+        # baseColorTexture leer (Material-Index wird gecacht).
+        tex = textures.get(name)
+        if not tex:
+            return None, None, None
+        uris = tex_uris.get(name, {})
+        albedo = b._add_texture(name, tex["png"], uri=uris.get("albedo"))
+        normal = None
+        if tex.get("normal_png"):
+            normal = b._add_texture(name + "_normal", tex["normal_png"],
+                                    uri=uris.get("normal"))
+        return albedo, normal, tex
+
+    ground_tex_index, ground_nrm_index, ground_tex = _tex_index("asphalt")
+    ground_mat = b.material(
+        "asphalt",
+        GROUND_COLOR,
+        texture=ground_tex_index,
+        normal_texture=ground_nrm_index,
+        roughness=ground_tex["roughness"] if ground_tex else 0.82,
+    )
+    if ground_tex:
+        positions, normals, uvs, tangents, indices = plane_geometry_uv(
+            CHUNK_SIZE, ground_tex["tile_m"])
+        b.add_mesh_node("Ground", positions, normals, uvs, indices, ground_mat,
+                        tangents)
+    else:
+        b.add_plane("Ground", CHUNK_SIZE, ground_mat)
+
+    style_mats = {}
     for p in parcels_for_chunk(cx, cy):
-        mat = b.material(p["style"], STYLE_COLORS[p["style"]])
+        style = p["style"]
+        if style not in style_mats:
+            tex_index, nrm_index, tex = _tex_index(style)
+            style_mats[style] = (
+                b.material(
+                    style,
+                    STYLE_COLORS[style],
+                    texture=tex_index,
+                    normal_texture=nrm_index,
+                    roughness=tex["roughness"] if tex else 0.82,
+                ),
+                tex,
+            )
+        mat, tex = style_mats[style]
         b.add_box(
-            "B_%s_%.0f_%.0f" % (p["style"], p["cx"], p["cz"]),
+            "B_%s_%.0f_%.0f" % (style, p["cx"], p["cz"]),
             p["w"],
             p["height"],
             p["d"],
             (p["cx"], p["height"] * 0.5, p["cz"]),
             mat,
+            tile_m=tex["tile_m"] if tex else None,
         )
     return b.build("Chunk_%d_%d" % (cx, cy))
+
+
+def write_texture_files(out_dir: str) -> dict:
+    """Kopiert die gebackenen PNGs einmal neben die Chunks.
+
+    Rueckgabe: {material: {"albedo": filename, "normal": filename}}. Die
+    Dateien liegen damit genau dort, wohin die GLB-``uri`` zeigt; Godot
+    laedt jede Kachel so genau einmal statt 100-mal.
+    """
+    textures = load_texture_set()
+    uris = {}
+    for name, tex in textures.items():
+        for kind, key in (("albedo", "png"), ("normal", "normal_png")):
+            data = tex.get(key)
+            if not data:
+                continue
+            fn = tex["file"] if kind == "albedo" else tex["normal_file"]
+            with open(os.path.join(out_dir, fn), "wb") as f:
+                f.write(data)
+            uris.setdefault(name, {})[kind] = fn
+    return uris
 
 
 def write_manifest(path: str, out_dir: str, metas) -> None:
@@ -578,7 +827,9 @@ def write_manifest(path: str, out_dir: str, metas) -> None:
                 "chunk_size_m": CHUNK_SIZE,
                 "grid_dim": GRID_DIM,
                 "coord_convention": "chunk (cx,cy) -> world (x=cx*150-750, z=cy*150-750)",
-                "chunks": metas,
+                "textures_embedded": False,
+            "texture_dir": ".",
+            "chunks": metas,
             },
             f,
             indent=2,
@@ -591,6 +842,10 @@ def main(argv=None) -> int:
     ap.add_argument("--out", default="worlds/chunks")
     ap.add_argument("--chunks", type=int, default=GRID_DIM, help="grid dimension to bake (<= 10)")
     ap.add_argument("--verify", action="store_true", help="only print layout statistics")
+    ap.add_argument("--no-textures", action="store_true",
+                    help="Farbfaktor statt gebackener PBR-Texturen")
+    ap.add_argument("--embed-textures", action="store_true",
+                    help="PNGs in jedes GLB einbetten (Standalone-Dateien, ~40x groesser)")
     ap.add_argument("--lod2", default=LOD2_PATH,
                     help="GeoJSON mit echten Berlin-LoD2-Footprints (optional)")
     args = ap.parse_args(argv)
@@ -609,13 +864,18 @@ def main(argv=None) -> int:
     metas = []
     if not args.verify:
         os.makedirs(args.out, exist_ok=True)
+    tex_uris = None
+    if not args.verify and not args.no_textures and not args.embed_textures:
+        tex_uris = write_texture_files(args.out)
+        print("Texturen extern: %d Materialien -> %s" % (len(tex_uris), args.out))
     for cy in range(grid):
         for cx in range(grid):
             parcels = get_parcels(cx, cy)
             total_buildings += len(parcels)
             if args.verify:
                 continue
-            data = build_chunk_glb(cx, cy)
+            data = build_chunk_glb(cx, cy, textured=not args.no_textures,
+                                   tex_uris=tex_uris)
             fn = os.path.join(args.out, "chunk_%d_%d.glb" % (cx, cy))
             with open(fn, "wb") as f:
                 f.write(data)

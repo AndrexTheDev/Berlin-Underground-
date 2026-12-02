@@ -50,7 +50,9 @@ def reset() -> None:
 
 def import_chunks(chunk_dir: str, focus, radius: int, limit: int = 64):
     cx0, cy0 = focus
-    loaded, stats = [], {"objects": 0, "tris": 0, "materials": set(), "bytes": 0}
+    loaded, stats = [], {"objects": 0, "tris": 0, "materials": set(), "bytes": 0,
+                         "textured": 0, "normal_mapped": 0, "images": set(),
+                         "missing_images": set()}
     for dy in range(-radius, radius + 1):
         for dx in range(-radius, radius + 1):
             cx, cy = cx0 + dx, cy0 + dy
@@ -80,9 +82,57 @@ def import_chunks(chunk_dir: str, focus, radius: int, limit: int = 64):
                     for mat in me.materials:
                         if mat:
                             stats["materials"].add(mat.name)
+                            _collect_texture_stats(mat, stats)
             stats["bytes"] += os.path.getsize(path)
             loaded.append((cx, cy, path))
     return loaded, stats
+
+
+def _collect_texture_stats(mat, stats) -> None:
+    """Zaehlt Materialien mit echter Bildtextur/Normalmap.
+
+    Der glTF-Import baut ein Principled-BSDF und schiebt bei Normalmaps einen
+    eigenen NORMAL_MAP-Node dazwischen. Deshalb wird nicht der Node-Typ
+    geprueft, sondern ob am BSDF-Eingang "Base Color" bzw. "Normal" ueberhaupt
+    ein Bild haengt (rekursiv durch die Node-Kette).
+    """
+    if not mat.use_nodes or mat.node_tree is None:
+        return
+    nt = mat.node_tree
+    principled = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    if principled is None:
+        return
+
+    def _images_behind(socket_name):
+        found = set()
+        stack = []
+        if socket_name in principled.inputs:
+            stack = [(l.from_node, l.from_socket) for l in principled.inputs[socket_name].links]
+        seen = set()
+        while stack:
+            node, sock = stack.pop()
+            if node.name in seen:
+                continue
+            seen.add(node.name)
+            if node.type == "TEX_IMAGE" and node.image is not None:
+                found.add(node.image)
+            for inp in node.inputs:
+                for link in inp.links:
+                    stack.append((link.from_node, link.from_socket))
+        return found
+
+    albedo_imgs = _images_behind("Base Color")
+    normal_imgs = _images_behind("Normal")
+    if albedo_imgs:
+        stats["textured"] += 1
+    if normal_imgs:
+        stats["normal_mapped"] += 1
+    for img in albedo_imgs | normal_imgs:
+        stats["images"].add(img.name)
+        # Der glTF-Importor packt externe PNGs ein; size == 0 heisst, dass die
+        # Datei nicht gefunden wurde.
+        if img.size[0] == 0:
+            stats["missing_images"].add(img.name)
 
 
 def setup_world(bg=(0.42, 0.50, 0.58, 1.0), strength=0.55):
@@ -136,6 +186,10 @@ def main(argv=None) -> int:
     ap.add_argument("--samples", type=int, default=32)
     ap.add_argument("--check", action="store_true", help="nur importieren und auszaehlen")
     ap.add_argument("--no-ground", action="store_true")
+    ap.add_argument("--closeup", action="store_true",
+                    help="Nahaufnahme (Kamerahoehe 12 m, Blick auf ein Gebaeude) "
+                         "damit Texturdetails nicht im Mipmap-Mittel verschwinden")
+    ap.add_argument("--closeup-target", default="", help="Meschname fuer die Nahaufnahme")
     args = ap.parse_args(argv)
 
     focus = tuple(int(v) for v in args.focus.split(","))
@@ -150,6 +204,13 @@ def main(argv=None) -> int:
     log("%d Chunks importiert, %d Meshes, %d Dreiecke, %d Materialien, %.1f KiB"
         % (len(loaded), stats["objects"], stats["tris"], len(stats["materials"]),
            stats["bytes"] / 1024.0))
+    log("Texturen: %d Meshes mit Albedo-, %d mit Normalmap, %d Bilder (%s)"
+        % (stats["textured"], stats["normal_mapped"], len(stats["images"]),
+           ", ".join(sorted(stats["images"])) or "-"))
+    if stats["missing_images"]:
+        log("FEHLER: Bilder ohne Daten (externer Pfad nicht gefunden): %s"
+            % ", ".join(sorted(stats["missing_images"])))
+        return 1
     if stats["objects"] == 0:
         log("FEHLER: GLBs enthalten keine Meshes")
         return 1
@@ -184,6 +245,38 @@ def main(argv=None) -> int:
     add_sun()
     center = (bb_min + bb_max) * 0.5
     span = max(size.x, size.y)
+
+    if args.closeup:
+        target = None
+        if args.closeup_target:
+            target = bpy.data.objects.get(args.closeup_target)
+        if target is None:
+            # groesstes Gebaeude im Blickfeld waehlen (Bodenplatte ausnehmen)
+            best = 0.0
+            for ob in bpy.data.objects:
+                if ob.type != "MESH" or ob.name.lower().startswith(("ground", "plane")):
+                    continue
+                dim = ob.dimensions
+                vol = dim.x * dim.y * dim.z
+                if vol > best:
+                    best, target = vol, ob
+        if target is None:
+            log("FEHLER: kein Zielgebaeude fuer --closeup gefunden")
+            return 1
+        tc = target.matrix_world.translation
+        dim = target.dimensions
+        log("Nahaufnahme: %s (%.1f x %.1f x %.1f m) bei (%.1f, %.1f, %.1f)"
+            % (target.name, dim.x, dim.y, dim.z, tc.x, tc.y, tc.z))
+        # Kamera ~1.4x Gebaeudebreite entfernt, leicht erhoeht, auf Fassade
+        # gerichtet: so ist eine Texturkachel (2-8 m) viele Pixel breit.
+        dist = max(dim.x, dim.y) * 1.5 + 6.0
+        render(args.out,
+               Vector((tc.x + dist * 0.45, tc.y - dist, max(9.0, dim.z * 0.55))),
+               Vector((tc.x, tc.y, min(dim.z * 0.45, 14.0))),
+               samples=args.samples,
+               lens=52)
+        return 0
+
     render(args.out,
            Vector((center.x + span * 0.62, center.y - span * 0.72, span * 0.46)),
            Vector((center.x, center.y, bb_max.z * 0.25)),

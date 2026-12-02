@@ -89,7 +89,102 @@ Regeln in diesem Skript, die nicht verhandelbar sind:
 
 ## Texturen
 
-Ziel: 512–1024 px, PNG/TGA als Quelle, VRAM-Kompression an
-(`project.godot → rendering/textures/vram_compression/*`). Kein DDS.
-Atlas-Bildung passiert je Materialfamilie (Altbau-Putz, Klinker, Beton,
-Asphalt, Kopfsteinpflaster), damit ein Chunk mit einem Atlas auskommt.
+Umgesetzt (nicht mehr nur Plan): `tools/blender_bake_textures.py` backt fünf
+prozedurale CC0-Kacheln à 512² mit Cycles-CPU plus daraus abgeleitete
+Normalmaps (Sobel auf der Hoehenkarte) nach `assets/textures/`:
+
+| Material | Kachelgroesse | Roughness | Motiv |
+|---|---|---|---|
+| altbau | 12.0 m | 0.86 | Putz, koernig (Noise 40/90), vereinzelte Risse in Zonen |
+| klinker | 2.4 m | 0.82 | Ziegelverband 240 x 86 mm, Fuge 8 mm |
+| plattenbau | 10.8 m | 0.90 | WBS70-Fassadenplatten 3.6 x 2.8 m (3 Platten/Kachel), Waschbeton-Korn, Regenlaeufer |
+| beton | 3.6 m | 0.88 | Sichtbeton mit Schalungsfugen und Poren |
+| asphalt | 9.6 m | 0.72 | Splitt, Flickstellen |
+
+`manifest.json` daneben ist die einzige Wahrheit fuer Kachelgroesse und
+Roughness — Baker (`tools/build_chunks.py`) und Runtime lesen dieselben Werte.
+
+Aufruf:
+
+```
+tools/blender/run_bpy.sh tools/blender_bake_textures.py -- --out assets/textures --size 512
+tools/blender/run_bpy.sh tools/blender_bake_textures.py -- --only plattenbau
+```
+
+Ein `--only`-Lauf ergaenzt das Manifest, statt es zu ueberschreiben.
+
+### Warum die Texturen extern liegen
+
+`tools/build_chunks.py` bettet die PNGs **nicht** in die 100 Chunk-GLBs ein,
+sondern kopiert sie einmal nach `worlds/chunks/` und referenziert sie per
+`images[].uri`. Mit Einbettung lag dieselbe 512er-Kachel in jedem GLB:
+
+* eingebettet (Testlauf 3x3): 813 KB pro Chunk -> ~80 MB fuer 100 Chunks,
+* extern (100 Chunks): 19.7 KB pro Chunk, 1.9 MB GLBs + 2.7 MB Texturen = 5.7 MB.
+
+Zusaetzlich dekodiert Godot jede Kachel dann einmal statt 100-mal.
+`--embed-textures` stellt das alte Verhalten fuer Einzeldateien wieder her,
+`--no-textures` backt reine Farbfaktoren (funktioniert ohne Blender).
+
+### Tangentialraum
+
+Boxen und Bodenplatte bekommen `TEXCOORD_0` (UVs in Metern / `tile_meters`,
+also physisch korrekt) **und** einen echten `TANGENT`-Accessor. Ohne TANGENT
+muss der Loader Tangenten raten, was bei achsenparallelen Boxen sichtbar
+falsch aussehen kann; Oberflaechennormale und Tangente sind hier pro Flaeche
+konstant, weil alle Fassaden achsenparallel sind.
+
+### Kachel-Wiederholung: was gemessen wurde
+
+Prozedurale Bake-Texturen sind **nicht** periodisch. Sichtbar wird das nicht an
+der Kachelkante selbst, sondern an den niederfrequenten Strukturen: liegt die
+groesste Struktur in der Groessenordnung der Kachel, wiederholt sie sich an
+jeder Fassade im selben Rhythmus (im Render als "Tapete" erkennbar).
+
+Messung ueber den Anteil niederfrequenter Energie (16x16-Downsample gegen
+Gesamtstandardabweichung) vor und nach der Korrektur:
+
+| Material | vorher | nachher |
+|---|---|---|
+| altbau | 97 % (ein Fleck pro Kachel) | 94 %, aber Gesamtkontrast nur noch 0.017 — Struktur liegt bei 15-40 cm |
+| plattenbau | 68 % | 47 % |
+| asphalt | 66 % | 23 % |
+| klinker | 28 % | 28 % (gerastert, unveraendert) |
+| beton | 24 % | 24 % (gerastert, unveraendert) |
+
+Konkrete Regeln, die daraus folgen und im Skript als Kommentar stehen:
+
+* **Kein Noise-ADD.** `ShaderNodeMixRGB` mit blend_type `ADD` clampt bei 1.0;
+  drei addierte Oktaven ergaben eine komplett flache weisse Flaeche
+  (gemessen: std = 0.0000). Oktaven werden per MULTIPLY gemischt.
+* **Groesste Struktur <= 1/4 Kachel.** Altbau deshalb Noise-Scale 40/90 auf
+  12-m-Kachel, nicht Scale 2 (das war ein einziger Fleck).
+* **Riss-Masken muessen fein sein.** Eine Maske mit Scale 1.3 ist pro Kachel
+  eine einzige Flaeche und erzeugt genau den Tonsprung, den sie verhindern
+  soll; jetzt Scale 5.
+* **Normalmap-Sobel muss wrappen.** Mit geclampten Randpixeln ist die
+  Normalmap am Kachelrand flach — im Render ein hartes Raster. `(x-1) % w`
+  statt `max(x-1, 0)`.
+* **Verworfen:** nachtraegliches "seamless"-Blenden der Albedo (Offset +
+  weiche Maske). Ergebnis waren sichtbare rechteckige Blendenflecken. Das
+  Verfahren ist wieder entfernt, nicht als toter Code geblieben.
+
+Rest-Grenze, ehrlich: bei sehr naher Betrachtung (unter ~2 m Abstand) ist der
+Kachelrhythmus weiterhin schwach erkennbar. Vollstaendig loesen liesse das nur
+ein periodisch gebautes Material (z. B. 4D-Noise mit Ringschluss) oder ein
+groesserer Atlas mit mehreren Varianten je Stil.
+
+### Verifikation
+
+* `tests/test_world_textures.gd` prueft im Godot-Lauf: jedes Mesh in drei
+  Stichproben-Chunks hat `TEXCOORD_0`, `TANGENT`, eine Albedo-Textur und eine
+  Normalmap. Gegenprobe mit `--no-textures` macht den Test rot (14/24 Meshes).
+* `tools/render_world.py --check` zaehlt Materialien mit Bildtextur und
+  meldet Bilder ohne Daten (dann findet der Import die externe Datei nicht).
+* `tools/gpu_budget.py` weist Bild-Referenzen und Normalmap-Materialien aus
+  und rechnet Texturbindekosten mit.
+
+VRAM-Kompression bleibt an (`project.godot → rendering/textures/vram_compression/*`).
+Kein DDS. Ein Atlas ist mit dem jetzigen Stand **nicht** noetig: fünf
+Materialien teilen sich alle 763 Gebaeude, ein Chunk kommt mit 5 Materialien
+und 10 Bild-Referenzen aus.
