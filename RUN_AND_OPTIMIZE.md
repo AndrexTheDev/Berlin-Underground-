@@ -214,11 +214,42 @@ Python-Modul, ~373 MB) in `build/bpy/venv` und baut fehlende X11-/GL-Stubs
 `render_shots.py` und `render_world.py` ohne Blender-Binary und ohne Display.
 EEVEE ist nicht erreichbar (kein GL-Kontext); Cycles-CPU ist der Renderpfad.
 
-### Grenze C: Berlin LoD2/OSM nicht erreichbar → bestätigt, Fallback dokumentiert
+### Grenze C: Berlin LoD2/OSM nicht abrufbar → Verarbeitungskette fertig und getestet
 
-`overpass-api.de`, `daten.berlin.de`, `download.geofabrik.de` antworten nicht
-(`000`). Der Build nutzt den prozeduralen Fallback aus `WorldBuilder`. Sobald
-Daten lokal liegen (`data/lod2/`), läuft `--mode import-lod2` unverändert.
+Die Daten-Hosts antworten nicht (`000`): `overpass-api.de`, `daten.berlin.de`,
+`download.geofabrik.de`, `api.openstreetmap.org`, `nominatim.openstreetmap.org`,
+`download.bbbike.org`. Kein Download ist möglich — das lässt sich hier nicht
+lösen.
+
+**Was lösbar war, ist gelöst:** die gesamte *Verarbeitungskette* hinter dem
+Download. `tools/lod2_convert.py` liest CityGML jetzt selbst (kein Blender-
+Addon, keine GDAL-Installation nötig) und `tools/build_chunks.py` backt echte
+LoD2-Footprints, sobald sie vorliegen:
+
+```bash
+# 1. CityGML (aus data/lod2/, sobald heruntergeladen) -> GeoJSON
+python3 tools/lod2_convert.py --in data/lod2 --out data/lod2_buildings.geojson
+
+# 2. Konverter selbst pruefen (synthetisches CityGML, kein Netz)
+python3 tools/lod2_convert.py --selftest
+
+# 3. Chunks mit echten Footprints backen (sonst prozeduraler Fallback)
+python3 tools/build_chunks.py --lod2 data/lod2_buildings.geojson --out worlds/chunks
+```
+
+Verifiziert wurde der komplette Weg mit synthetischem CityGML (zwei Gebäude mit
+`lod2Solid` bzw. `lod2MultiSurface`): 18,6 m `measuredHeight`, 500 m² Footprint,
+geschlossener 5-Punkt-Ring → GeoJSON → GLB → Blender-Render zeigt die Gebäude
+an den erwarteten Weltkoordinaten.
+
+Alternativpfad über Fiona (Wheel mit gebündeltem GDAL 3.9.2 / GML-Treiber):
+`convert_pbf_with_fiona()` liest GML/GeoJSON/GPKG direkt, ohne GDAL-Installation
+(`gdal` und `pygdal` von PyPI scheitern hier an fehlendem `gdal-config`, Fiona
+bringt GDAL mit).
+
+Achtung bei echten Daten: die LoD2-EPSG:25833-Koordinaten werden im Konverter
+auf den Weltmittelpunkt verschoben (Konstanten `392460.0`/`5820560.0`); bei
+einem anderen Kartenausschnitt müssen sie angepasst werden.
 
 ### Grenze D: iGPU-Frame-Times → Draw-Call-Messung + Kostenbudget
 

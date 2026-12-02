@@ -392,3 +392,36 @@ Neu: `tools/gpu_budget.py` rechnet aus den gemessenen Zahlen ein Kostenbudget
 für die iGPU-Zielhardware (Draw Calls, Dreiecke, Kostenaufteilung, FPS-Schätzung
 mit Fehlerbalken) — als dokumentierter Ersatz für eine Messung, die in dieser
 Umgebung nicht möglich ist.
+
+### Grenze 3 (Geodaten): Download bleibt blockiert, Verarbeitungskette ist fertig
+
+Erneut geprüft und weiterhin gesperrt (`000`): `overpass-api.de`,
+`daten.berlin.de`, `download.geofabrik.de`, `api.openstreetmap.org`,
+`nominatim.openstreetmap.org`, `download.bbbike.org`.
+
+Statt nur zu dokumentieren, dass es nicht geht, wurde die Kette *hinter* dem
+Download gebaut und getestet:
+
+* `tools/lod2_convert.py` — eigener CityGML-Parser (Regex auf `bldg:Building`,
+  `gml:posList`, `bldg:measuredHeight`; Footprint = größter planarer Ring,
+  Dach-/Sohlhöhe aus den Z-Koordinaten, Höhe notfalls aus der Differenz).
+  Ausgabe: GeoJSON mit `height`, `ground_z`, `roof_z`, `area_m2`, Lizenz-Tag
+  `DL-DE-Zero-2.0`. `--selftest` läuft ohne Netzzugang.
+* `tools/lod2_convert.py:convert_pbf_with_fiona()` — zweiter Pfad über Fiona
+  (Wheel mit gebündeltem **GDAL 3.9.2**, GML-Treiber vorhanden). Verifiziert:
+  liest dasselbe synthetische CityGML. Wichtig, weil `pip install gdal` und
+  `pygdal` hier an fehlendem `gdal-config` scheitern.
+* `tools/build_chunks.py` — `parcels_for_chunk()` ersetzt pro Chunk die
+  prozeduralen Parzellen durch echte LoD2-Footprints, wenn
+  `data/lod2_buildings.geojson` existiert (`--lod2 <pfad>`). Der prozedurale
+  Pfad bleibt vollständiger Fallback.
+* `tests/test_lod2_convert.gd` — 3 Tests: Konvertervertrag, Baker-Umschaltpunkt
+  inkl. Fallback, Validierung der GeoJSON sobald sie vorliegt.
+
+Ende-zu-Ende verifiziert (synthetisches CityGML, 12 Gebäude): CityGML → GeoJSON
+→ 100 Chunks mit 5 reinen LoD2-Chunks → Blender-Render zeigt die Gebäudereihe an
+den erwarteten Koordinaten (`/tmp/lod2_view.png`, visuell geprüft).
+
+Ehrlich benannt: mit echten Berliner Daten ist das **noch nicht** gelaufen, weil
+der Download blockiert ist. Was fehlt, ist genau ein Schritt (`curl` auf
+daten.berlin.de); alles danach ist getestet.

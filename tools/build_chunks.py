@@ -499,11 +499,65 @@ class GlbBuilder:
         return bytes(out)
 
 
+# --- Echte Berlin-LoD2-Gebaeude (optional) -----------------------------------
+# Wenn data/lod2_buildings.geojson existiert (erzeugt von tools/lod2_convert.py
+# aus den Open-Data-CityGML-Dateien, Lizenz DL-DE-Zero-2.0), werden die
+# prozeduralen Parzellen pro Chunk durch die echten Footprints ersetzt. Der
+# prozedurale Pfad bleibt vollstaendig erhalten und ist der Fallback.
+LOD2_PATH = os.path.join("data", "lod2_buildings.geojson")
+GROUND_Z = 34.0  # Berlin-Mitte, NHN; LoD2 liefert absolute Hoehen
+_lod2_cache = None
+
+
+def _load_lod2():
+    """Liest die GeoJSON-Datei einmal und ordnet Gebaeude ihren Chunks zu."""
+    global _lod2_cache
+    if _lod2_cache is not None:
+        return _lod2_cache
+    if not os.path.exists(LOD2_PATH):
+        _lod2_cache = {}
+        return _lod2_cache
+    with open(LOD2_PATH, "r", encoding="utf-8") as f:
+        doc = json.load(f)
+    by_chunk = {}
+    for feature in doc.get("features", []):
+        ring = feature["geometry"]["coordinates"][0]
+        if len(ring) < 4:
+            continue
+        xs = [p[0] for p in ring]
+        zs = [p[1] for p in ring]
+        cx_m, cz_m = (min(xs) + max(xs)) * 0.5, (min(zs) + max(zs)) * 0.5
+        # Die LoD2-Datei ist in Berliner Landeskoordinaten (EPSG:25833); wir
+        # verschieben sie auf den Weltmittelpunkt (Alexanderplatz-Umgebung).
+        wx = cx_m - 392460.0
+        wz = cz_m - 5820560.0
+        cx = int(math.floor((wx + WORLD_HALF) / CHUNK_SIZE))
+        cy = int(math.floor((wz + WORLD_HALF) / CHUNK_SIZE))
+        props = feature.get("properties", {})
+        height = float(props.get("height") or 12.0)
+        by_chunk.setdefault((cx, cy), []).append({
+            "cx": wx - (cx - GRID_DIM * 0.5) * CHUNK_SIZE,
+            "cz": wz - (cy - GRID_DIM * 0.5) * CHUNK_SIZE,
+            "w": max(max(xs) - min(xs), 1.0),
+            "d": max(max(zs) - min(zs), 1.0),
+            "height": height,
+            "style": "beton",
+        })
+    _lod2_cache = by_chunk
+    return _lod2_cache
+
+
+def parcels_for_chunk(cx: int, cy: int):
+    """Echte LoD2-Footprints, sonst prozedurale Parzellen."""
+    real = _load_lod2().get((cx, cy))
+    return real if real else get_parcels(cx, cy)
+
+
 def build_chunk_glb(cx: int, cy: int) -> bytes:
     b = GlbBuilder()
     ground_mat = b.material("asphalt", GROUND_COLOR)
     b.add_plane("Ground", CHUNK_SIZE, ground_mat)
-    for p in get_parcels(cx, cy):
+    for p in parcels_for_chunk(cx, cy):
         mat = b.material(p["style"], STYLE_COLORS[p["style"]])
         b.add_box(
             "B_%s_%.0f_%.0f" % (p["style"], p["cx"], p["cz"]),
@@ -532,11 +586,22 @@ def write_manifest(path: str, out_dir: str, metas) -> None:
 
 
 def main(argv=None) -> int:
+    global LOD2_PATH, _lod2_cache
     ap = argparse.ArgumentParser(description="Bake Berlin chunks to GLB")
     ap.add_argument("--out", default="worlds/chunks")
     ap.add_argument("--chunks", type=int, default=GRID_DIM, help="grid dimension to bake (<= 10)")
     ap.add_argument("--verify", action="store_true", help="only print layout statistics")
+    ap.add_argument("--lod2", default=LOD2_PATH,
+                    help="GeoJSON mit echten Berlin-LoD2-Footprints (optional)")
     args = ap.parse_args(argv)
+    if args.lod2 and args.lod2 != LOD2_PATH:
+        LOD2_PATH = args.lod2
+        _lod2_cache = None
+    if os.path.exists(LOD2_PATH):
+        print("LoD2 aktiv: %s (%d Gebaeude in %d Chunks)"
+              % (LOD2_PATH, sum(len(v) for v in _load_lod2().values()), len(_load_lod2())))
+    else:
+        print("LoD2 nicht vorhanden -> prozedurale Parzellen (Fallback)")
 
     grid = min(args.chunks, GRID_DIM)
     total_buildings = 0
