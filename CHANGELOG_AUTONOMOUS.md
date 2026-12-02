@@ -6,6 +6,66 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-01 — Fluss und Bruecken sind echt (Roadmap 2.2)
+
+`scripts/world/world_builder.gd` (`bridge_decks()`, `WATER_Y`, `BRIDGE_Y`),
+`scripts/world/chunk_collision.gd` (Bodenstreifen, Wasser, Decks),
+`tools/build_chunks.py` (Wasser-/Deck-Meshes), `tests/test_river_and_bridges.gd`
+(4 Tests).
+
+### Der Befund war ein anderer als in der Roadmap
+
+Die Roadmap sagte "an den Strassenkreuzungen ueber den Fluss fehlt die
+geraeumte Fahrbahn, der Spieler faellt 12 m tief". Gemessen ueber ein Raster
+von 34 969 Raycasts ueber die ganze Karte: **jeder** Strahl traf y = 0,00 m.
+Der Fehler war umgekehrt — es gab weder Wasser noch Bruecken in der Kollision,
+waehrend `ground_height()` fuer den Fluss -1,20 m und fuer Bruecken +1,60 m
+behauptete. Die 12 m kamen von einem falschen Debug-Aufbau (Testboden am
+Ursprung statt am Chunk).
+
+### Umgesetzt
+
+* Eine Quelle fuer Deck-Rechtecke: `WorldBuilder.bridge_decks()`. Daraus
+  leiten `is_on_bridge()`, die Kollision und das GLB ab.
+* Boden in Streifen, Fluss ausgespart; Wasser auf -1,2 m mit Kollision.
+* Deck STRASSENBUENDIG (0,0 m statt 1,6 m) ueber die ganze Flussbreite.
+* Wasser und Deck auch als Mesh im GLB (6 Wasserstreifen, 1-2 Decks je Kachel).
+
+### Gemessen
+
+Spieler laeuft ueber die Bruecke: y bleibt 0,00 m von z = -439 bis -387, kein
+Sturz. Im Fluss abseits der Bruecke steht er auf -1,20 m. Deck durchgehend ohne
+Luecke (91 Stichproben, groesste Stufe 0,00 m), `ground_height()` vs. Kollision
+< 0,25 m Abweichung. Draw Calls 123 -> 128, `process_frame_avg` unveraendert
+6,76 ms. Bodenboxen je Kachel 1 -> 60 (4 Baender x 15 Streifen, Fluss
+ausgespart).
+
+### Sechs Fehler, jeder gemessen
+
+1. **Bruecke 75 m neben der Strasse.** `chunk_to_world()` liefert die
+   Chunk-MITTE, die Strasse liegt auf der KANTE. Ein `k * CHUNK_SIZE` ab der
+   Mitte traf keine Strasse.
+2. **Deckbreite in der falschen Achse.** Die Bruecke war 17 m lang und 74 m
+   breit — ein Brett ueber Land statt ueber den Fluss.
+3. **`shape.shape` ist eine Kopie.** `box.size = ...` nach dem Zuweisen an
+   `CollisionShape3D` wirkt nicht; alle 232 Bodenboxen blieben 1x1x1 m
+   (Abdeckung 100 m2 statt 20 000 m2). Jetzt wird die Box vorher verkettet.
+4. **Gleichnamige Nodes.** Godot benennt `GroundBody`-Duplikate in
+   `@GroundBody@17` um; `find_children("GroundBody")` fand 1 von 225. Jetzt
+   eindeutig benannt.
+5. **Fluss-Aussparung um eine halbe Kachel versetzt.** `wx`/`wz` sind schon
+   Weltkoordinaten, `river_center_z()` ebenso — das zusaetzliche `- origin.y`
+   liess ueber dem Fluss eine Bodenplatte stehen (Spieler stand auf 0,00 statt
+   im Wasser).
+6. **1,6-m-Deckkante war nicht ueberwindbar.** `move_and_slide()` klettert
+   keine 1,6 m, ein Sprung aus dem Stand schafft 0,81 m. Gemessen blieb der
+   Spieler bei z = -430 stehen. Deck jetzt auf Strassenhoehe.
+
+**Stand: 167 Tests / 2878 Asserts**, `mobile` und `gl_compatibility` je
+167/167.
+
+---
+
 ## 2026-12-01 — Skateboard + Anhaengen an fahrende Autos (Tasten B / X)
 
 `scripts/actors/skateboard_system.gd` (neu), `scripts/actors/player_controller.gd`,

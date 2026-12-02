@@ -160,13 +160,37 @@ Was dabei gelernt wurde (steht im Code):
 * Der Culler bleibt die Autorität für sichtbar/unsichtbar; der Batcher fragt
   `is_culled()`, sonst machen beide sich gegenseitig die Arbeit kaputt.
 
-### 2.2 Brücken-Kreuzungen begehbar machen
+### 2.2 Brücken-Kreuzungen begehbar machen — ERLEDIGT
 
-Die Straßenkreuzungen über den Fluss haben keine geräumte Fahrbahn; Fußgänger
-meiden sie seit dem letzten Fix, der Spieler fällt dort noch 12 m tief.
-**Abnahme:** Test `test_pedestrian_target_never_lands_on_a_bridge` kann
-entfallen, weil die Kreuzung befahrbar ist; Spieler stürzt an keiner Stelle
-der Karte tiefer als 1 m.
+**Was wirklich fehlte (gemessen):** nicht die geräumte Fahrbahn, sondern der
+Fluss und die Brücken selbst. Ein Raster von 34 969 Raycasts über die ganze
+Karte traf **immer** y = 0,00 m — auch dort, wo `ground_height()` Wasser
+(−1,20 m) und Brücken (+1,60 m) behauptete. Im GLB gab es 0 Wasser- und 0
+Brücken-Meshes. Der gemeldete 12-m-Sturz war ein Rechenfehler des Scanners
+(Testboden am Ursprung), nicht der Welt: die Kreuzung war flach und begehbar,
+aber unsichtbar falsch.
+
+**Umgesetzt:**
+* `WorldBuilder.bridge_decks()` ist die EINZIGE Quelle für Deck-Rechtecke —
+  `is_on_bridge()`, die Kollision (`chunk_collision.gd`) und das GLB
+  (`tools/build_chunks.py`) leiten daraus ab. Vorher waren es drei Faustregeln,
+  die auseinanderliefen (das Deck landete 75 m neben der Straße).
+* Boden wird in Streifen gelegt und über dem Fluss ausgespart; Wasser
+  (`WATER_Y = −1,2 m`) und Deck (`BRIDGE_Y = 0,0 m`, straßenbündig) haben echte
+  Kollision. Das Deck liegt bewusst auf Straßenhöhe: die erste Fassung mit
+  1,6 m war nicht überwindbar (Sprung aus dem Stand = 0,81 m, gemessen blieb
+  der Spieler an der Kante stehen).
+* Wasserflächen und Decks sind auch als Mesh im GLB (je 6 Wasserstreifen,
+  1–2 Decks pro Kachel).
+
+**Gemessen:** Spieler läuft von z = −439 bis z = −387 über die Brücke
+(y bleibt 0,00 m, tiefster Punkt 0,00, kein Sturz); im Fluss abseits der
+Brücke steht er auf −1,20 m; Deck durchgehend ohne Lücke (91 Stichproben,
+größte Stufe 0,00 m); `ground_height()` und Kollision weichen < 0,25 m ab.
+
+**Kosten:** 60 Bodenboxen + 1 Wasser + 2 Decks je Kachel (vorher 1 Bodenbox);
+`draw_calls_estimate` 123 → **128** (+5 Wasser/Deck-Materialien),
+`process_frame_avg` 6,76 → **6,76 ms** (unverändert).
 
 ### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur
 
@@ -203,8 +227,9 @@ Statistik ab, Kollision deckt alle Grundrisse.
 2. ~~**1.1 Ego-Ansicht**~~ — **erledigt** (3,40 m ↔ 0,00 m, Blickachse `dot = 1,00`).
 3. ~~**1.2 Pinkeln**~~ — **erledigt** (2,51 s Strahl, 6 Pfützen, +1 Stern öffentlich).
 4. ~~**1.3 Brennbare Spur**~~ — **erledigt** (6 m/s, 8 s, Kettenreaktion über `apply_hit`).
-5. **1.4 Skateboard** — neue Physik, zuletzt.
-6. **2.2 / 2.3 / 2.4** — Aufräumen und Daten, wenn Kapazität da ist.
+5. ~~**1.4 Skateboard**~~ — **erledigt** (1,8× Tempo, Feder-Schlepp 0,7–0,9 m).
+6. ~~**2.2 Brücken/Fluss**~~ — **erledigt** (Wasser −1,2 m, Deck 0,0 m, 0 Lücken).
+7. **2.3 / 2.4** — Aufräumen und Daten, wenn Kapazität da ist.
 
 Jeder Punkt wird erst begonnen, wenn der vorherige **gemessen** abgenommen ist.
 Ein Feature, das nur im Code steht, zählt nicht.

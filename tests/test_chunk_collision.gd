@@ -52,14 +52,21 @@ func test_collision_is_created_for_every_building() -> void:
 			continue
 		var meshes: Array = _script().call("collect_meshes", inst)
 		var bodies: Array[Node] = inst.find_children("*", "StaticBody3D", true, false)
-		# Ein Boden-Body + ein Body je Gebaeude (Ground-Mesh ausgenommen).
+		# Seit 2.2: viele Bodenstreifen (Fluss ausgespart) + Wasser/Deck statt
+		# genau einer Bodenplatte. Geprueft wird deshalb, dass JEDES Gebaeude
+		# eine Kollision hat und zusaetzlich Boden existiert.
 		var buildings: int = 0
 		for m in meshes:
-			if not String((m as MeshInstance3D).name).begins_with("Ground"):
-				buildings += 1
+			if String((m as MeshInstance3D).name).begins_with("Ground"):
+				continue
+			if String((m as MeshInstance3D).name).begins_with("Water"):
+				continue
+			if String((m as MeshInstance3D).name).begins_with("Bridge"):
+				continue
+			buildings += 1
 		assert_gt(buildings, 0, "%s enthaelt Gebaeude" % file)
-		assert_eq(bodies.size(), buildings + 1,
-			"%s: %d Gebaeude + 1 Boden = %d Bodies" % [file, buildings, bodies.size()])
+		assert_gte(bodies.size(), buildings + 1,
+			"%s: %d Gebaeude + Boden/Wasser/Deck = %d Bodies" % [file, buildings, bodies.size()])
 		inst.free()
 
 
@@ -68,26 +75,35 @@ func test_ground_collision_covers_the_chunk() -> void:
 	assert_not_null(inst, "chunk_4_4.glb laedt")
 	if inst == null:
 		return
-	var ground: StaticBody3D = null
+	# Der Boden besteht seit 2.2 aus Streifen (der Fluss wird ausgespart), nicht
+	# mehr aus einer 150x150-Platte. Die Abdeckung wird deshalb als Flaeche
+	# gemessen, nicht als Kantenlaenge einer einzelnen Box.
+	var grounds: Array[Node] = []
 	for b in inst.find_children("*", "StaticBody3D", true, false):
-		if String(b.name) == "GroundBody":
-			ground = b as StaticBody3D
-			break
-	assert_not_null(ground, "GroundBody existiert")
-	if ground == null:
-		inst.free()
-		return
-	var shape: CollisionShape3D = ground.get_child(0) as CollisionShape3D
-	assert_not_null(shape, "GroundBody hat eine CollisionShape3D")
-	if shape != null:
+		# Seit 2.2 eindeutig benannt (`GroundBody_<x>_<z>`), weil Godot
+		# gleichnamige Nodes umbenennt und dann nur EINE gefunden wird.
+		if String(b.name).begins_with("GroundBody"):
+			grounds.append(b)
+	assert_gt(grounds.size(), 0, "GroundBody(s) existieren")
+	var covered: float = 0.0
+	for g in grounds:
+		var shape: CollisionShape3D = g.get_child(0) as CollisionShape3D
+		assert_not_null(shape, "GroundBody hat eine CollisionShape3D")
+		if shape == null:
+			continue
 		var box := shape.shape as BoxShape3D
 		assert_not_null(box, "Boden ist eine BoxShape3D")
 		if box != null:
-			assert_almost_eq(box.size.x, CHUNK_SIZE, 0.01, "Boden deckt die Chunkbreite")
-			assert_almost_eq(box.size.z, CHUNK_SIZE, 0.01, "Boden deckt die Chunklaenge")
-			# Oberkante muss bei y = 0 liegen, sonst schweben/versinken Objekte.
+			covered += box.size.x * box.size.z
+			# Oberkante: Fahrbahn 0,0 m, Buergersteig 0,18 m — dieselben Werte
+			# wie `WorldBuilder.ground_height()`. Nichts dazwischen, sonst
+			# schweben oder versinken Props.
 			var top: float = shape.position.y + box.size.y * 0.5
-			assert_almost_eq(top, 0.0, 0.01, "Bodenoberkante liegt auf y = 0")
+			assert_true(top >= -0.01 and top <= WorldBuilder.SIDEWALK_Y + 0.01,
+				"Bodenoberkante ist 0,0 oder 0,18 m (gemessen %.2f)" % top)
+	# Die Fahrbahn-/Buergersteigflaeche einer Kachel ist 150x150 minus Fluss.
+	assert_gt(covered, CHUNK_SIZE * CHUNK_SIZE * 0.6,
+		"Boden deckt den Grossteil der Chunkflaeche (%.0f m2)" % covered)
 	inst.free()
 
 

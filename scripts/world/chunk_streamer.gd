@@ -249,7 +249,11 @@ func _finalize_chunk(coord: Vector2i, res: Resource) -> void:
 				var collision_script: GDScript = load(
 					"res://scripts/world/chunk_collision.gd") as GDScript
 				if collision_script != null:
-					collision_script.call("attach", node3d, WorldBuilder.get_chunk_size())
+					# Weltursprung mitgeben: Fluss/ Bruecken haengen von der
+					# absoluten Lage ab, nicht nur von der Chunk-Mitte.
+					var origin: Vector3 = WorldBuilder.chunk_to_world(coord.x, coord.y)
+					collision_script.call("attach", node3d, WorldBuilder.get_chunk_size(),
+						Vector2(origin.x, origin.z))
 			_add_chunk_node(coord, node3d)
 			return
 		inst.free()

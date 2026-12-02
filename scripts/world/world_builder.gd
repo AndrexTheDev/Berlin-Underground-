@@ -17,6 +17,9 @@ const GRID_DIM: int = 10                    # 10 x 10 Chunks = 1.5 x 1.5 km
 const WORLD_HALF: float = CHUNK_SIZE * GRID_DIM * 0.5
 const STREET_WIDTH: float = 14.0            # Hauptstrasse inkl. Parkstreifen
 const SIDEWALK_WIDTH: float = 4.0
+## Hoehe des Buergersteigs. Eigene Konstante, damit `ground_height()` und die
+## Kollision nicht auseinanderlaufen koennen.
+const SIDEWALK_Y: float = 0.18
 ## Wie weit `nearest_street_point()` die Strasse entlang rueckt, wenn die
 ## Eingabe schon auf der Strassenmitte liegt (sonst kaeme sie selbst zurueck).
 const STREET_OFFSET_DEFAULT: float = 8.0
@@ -82,20 +85,143 @@ func is_valid_chunk(cx: int, cy: int) -> bool:
 	return cx >= 0 and cy >= 0 and cx < GRID_DIM and cy < GRID_DIM
 
 
+## Wasseroberflaeche des Flusses. Die Kollision liegt hier — nicht bei y = 0.
+## Gemessen war die Welt vorher flach (Raycast ueber 34 969 Punkte: Boden immer
+## y = 0, Wasser und Bruecken gab es in der Kollision nicht), waehrend
+## `ground_height()` fuer den Fluss -1,2 m und fuer Bruecken 1,6 m behauptete.
+const WATER_Y: float = -1.2
+## Fahrbahnoberflaeche der Bruecken: STRASSENBUENDIG (0,0).
+##
+## Erste Fassung lag 1,6 m ueber dem Wasser. Gemessen blieb der Spieler an der
+## Kante stehen: `move_and_slide()` klettert keine 1,6-m-Stufe, und ein Sprung
+## aus dem Stand schafft 0,81 m. Das Deck liegt jetzt auf Strassenhoehe; das
+## Wasser (-1,2 m) darunter ist der einzige Hoehenunterschied.
+const BRIDGE_Y: float = 0.0
+## Das Deck ragt auf beiden Ufern ueber das Wasser hinaus: sonst bleibt an der
+## Fuge zwischen Deck und Buergersteig eine Kante, an der man in den Fluss
+## faellt (genau das war der gemeldete 12-m-Sturz).
+const BRIDGE_DECK_OVERHANG: float = 8.0
+## Halbe Breite des Brueckendecks quer zur Strasse (die Fahrbahn ist 14 m breit,
+## dazu je 1,5 m Geländer/Kappe). Das Deck ragt damit 1,5 m ueber die
+## Buergersteigkante, sonst faellt man an der Fuge zwischen Deck und Ufer.
+const BRIDGE_DECK_EXTRA: float = 1.5
+
+
+## Maximale Auslenkung der Flussmitte (sin-Amplitude). Wird gebraucht, um zu
+## entscheiden, wo eine Ost-West-Strasse das Wasser wirklich quert.
+const RIVER_MEANDER: float = 34.0
+
+
 ## Fluss fließt als Band in West-Ost-Richtung mit leichter Kruemmung.
 func river_center_z(x: float) -> float:
-	return RIVER_Z_CENTER + sin(x * 0.0018) * 34.0
+	return RIVER_Z_CENTER + sin(x * 0.0018) * RIVER_MEANDER
 
 
 func is_river(x: float, z: float) -> bool:
 	return absf(z - river_center_z(x)) < RIVER_WIDTH * 0.5
 
 
+## Abstand zur naechsten Hauptstrassen-Mittellinie, jeweils in X und Z.
+func street_distance_x(x: float) -> float:
+	var local: float = fposmod(x + WORLD_HALF, CHUNK_SIZE)
+	return minf(local, CHUNK_SIZE - local)
+
+
+func street_distance_z(z: float) -> float:
+	var local: float = fposmod(z + WORLD_HALF, CHUNK_SIZE)
+	return minf(local, CHUNK_SIZE - local)
+
+
+## Breite (quer) und Laenge (laengs) des Brueckendecks an einer Stelle.
+## Das Deck ist ueberall so breit wie die Fahrbahn plus Kappe; die Laenge
+## entspricht der Flussbreite, es deckt also das ganze Wasser ab.
+func bridge_half_width() -> float:
+	# Deckbreite = halbe Fahrbahn + halber Buergersteig + Kappe. Bewusst EINE
+	# Breite fuer beide Strassenrichtungen: die Kreuzung ist symmetrisch, und
+	# zwei verschiedene Breiten waeren zwei Gelegenheiten fuer eine Luecke.
+	return STREET_WIDTH * 0.5 + SIDEWALK_WIDTH * 0.5 + BRIDGE_DECK_EXTRA
+
+
+## Hauptstrassen liegen auf den Chunk-Kanten: x/z = k*CHUNK_SIZE - WORLD_HALF.
+func street_lines(lo: float, hi: float) -> Array[float]:
+	var out: Array[float] = []
+	var k: int = int(floor((lo + WORLD_HALF) / CHUNK_SIZE))
+	while true:
+		var line: float = float(k) * CHUNK_SIZE - WORLD_HALF
+		if line > hi:
+			break
+		if line >= lo:
+			out.append(line)
+		k += 1
+	return out
+
+
+## Steht an (x, z) eine Bruecke? Leitet sich aus `bridge_decks()` ab — den
+## DENSELBEN Rechtecken, aus denen Mesh und Kollision gebaut werden. Vorher
+## waren es zwei Faustregeln, die auseinanderliefen (gemessen: Deck 17 m breit
+## in der falschen Achse, 74 m ueber Land).
 func is_on_bridge(x: float, z: float) -> bool:
 	if not is_river(x, z):
 		return false
-	# Bruecken an jeder Hauptstrasse (Chunk-Kante) — 3 Bruecken im Startsektor.
-	return is_street_x(x) or is_street_z(z)
+	var probe := Rect2(x - 0.01, z - 0.01, 0.02, 0.02)
+	var list: Array[Rect2] = bridge_decks(Vector2(x - 1.0, z - 1.0), 2.0)
+	for r: Rect2 in list:
+		if r.intersects(probe):
+			return true
+	return false
+
+
+## Brueckendecks als Rechtecke (Weltkoordinaten x/z) fuer den Bereich
+## origin..origin+size. Genau diese Rechtecke werden gezeichnet (build_chunks)
+## und als Kollision gebaut (chunk_collision) — beide leiten sie hier ab.
+##
+## Deckbreite: Fahrbahn + Buergersteig + Kappe (`bridge_half_width()`), Laenge:
+## die Flussbreite plus Ueberstand auf beide Ufer. Das Deck ist damit breiter
+## als die Strasse — sonst faellt man an der Fuge zum Buergersteig ins Wasser.
+func bridge_decks(origin: Vector2, size: float) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	var hw: float = bridge_half_width()
+	var half_river: float = RIVER_WIDTH * 0.5
+	var area := Rect2(origin, Vector2(size, size))
+	# Das Deck endet genau am Ufer (also dort, wo das Wasser aufhoert) — der
+	# Buergersteig liegt 0,18 m hoeher, das Deck 1,42 m darueber. Ein Deck, das
+	# weiter aufs Land reicht, ist ein Wall mitten in der Stadt; eines, das
+	# kuendigt, hinterlaesst eine Kante ueber dem Wasser.
+	var over: float = 0.0
+	# Nord-Sued-Strassen: Deck laeuft ueber die ganze Flussbreite in Z.
+	for line: float in street_lines(origin.x - hw, origin.x + size + hw):
+		var cz: float = river_center_z(line)
+		var deck := Rect2(line - hw, cz - half_river - over,
+			hw * 2.0, (half_river + over) * 2.0)
+		if deck.intersects(area):
+			out.append(deck)
+	# Ost-West-Strassen: nur dort, wo die Strasse tatsaechlich Wasser quert.
+	# Die Amplituden-Spanne (RIVER_MEANDER) wird in 2-m-Schritten abgetastet.
+	# WICHTIG: nicht nur die eigene Kachel — der Fluss kann weit ausserhalb
+	# liegen, muss aber hier als Deck ankommen (sonst fehlt die Kollision an
+	# der Uferkante, gemessen: 20 m hoher Treffer eines Gebaeudes statt Deck).
+	for line: float in street_lines(origin.y - hw, origin.y + size + hw):
+		var run_start: float = NAN
+		var run_end: float = NAN
+		var x: float = origin.x - half_river - RIVER_MEANDER - over
+		var x_end: float = origin.x + size + half_river + RIVER_MEANDER + over
+		while x <= x_end:
+			var over_water: bool = absf(line - river_center_z(x)) < half_river
+			if over_water and is_nan(run_start):
+				run_start = x
+			elif not over_water and not is_nan(run_start):
+				run_end = x
+				out.append(Rect2(run_start, line - hw, run_end - run_start, hw * 2.0))
+				run_start = NAN
+			x += 2.0
+		if not is_nan(run_start):
+			out.append(Rect2(run_start, line - hw, x_end - run_start, hw * 2.0))
+	# Nur die Rechtecke zurueckgeben, die den Bereich wirklich treffen.
+	var kept: Array[Rect2] = []
+	for r: Rect2 in out:
+		if r.intersects(area):
+			kept.append(r)
+	return kept
 
 
 ## Hauptstrassen verlaufen auf den Chunk-Kanten.
@@ -369,14 +495,14 @@ func player_spawn() -> Vector3:
 	return Vector3(12.0, 1.2, 26.0)
 
 
-## Bodenhoehe an einer Position (flacher Startsektor, Bruecken leicht erhoeht).
+## Bodenhoehe an einer Position: Wasser im Fluss, Deck auf der Bruecke, sonst
+## Buergersteig (0,18 m) bzw. Fahrbahn (0,0 m). Diese Werte sind jetzt auch die
+## ECHTE Kollision — `chunk_generator`/`chunk_collision` bauen danach.
 func ground_height(x: float, z: float) -> float:
 	if is_on_bridge(x, z):
-		return 1.6
+		return BRIDGE_Y
 	if is_river(x, z):
-		return -1.2
+		return WATER_Y
 	if is_sidewalk(x, z):
-		return 0.18
-	if is_on_bridge(x, z):
-		return 0.0
+		return SIDEWALK_Y
 	return 0.0

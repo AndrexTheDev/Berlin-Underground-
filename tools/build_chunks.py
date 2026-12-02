@@ -37,7 +37,15 @@ PARCEL_GAP = 1.6      # Mindestabstand zweier Gebaeude in einer Parzelle (m)
 SIDEWALK_WIDTH = 4.0
 RIVER_Z_CENTER = -390.0
 RIVER_WIDTH = 62.0
+RIVER_MEANDER = 34.0
 PLAZA_RADIUS = 92.0
+# Muss zu Godots WorldBuilder passen (scripts/world/world_builder.gd).
+WATER_Y = -1.2
+BRIDGE_Y = 0.0
+SIDEWALK_Y = 0.18
+BRIDGE_HALF_WIDTH = STREET_WIDTH * 0.5 + SIDEWALK_WIDTH * 0.5 + 1.5
+# Deck ragt ueber das Wasser hinaus bis aufs Ufer (Fuge vermeiden).
+BRIDGE_DECK_OVERHANG = 6.0
 WORLD_HALF = CHUNK_SIZE * GRID_DIM * 0.5
 SKYLINE_SEED = 0xBEEF12
 
@@ -66,6 +74,29 @@ def is_street(x: float, z: float) -> bool:
 
 def is_on_bridge(x: float, z: float) -> bool:
     return is_river(x, z) and (is_street_x(x) or is_street_z(z))
+
+
+def street_distance_x(x: float) -> float:
+    local = (x + WORLD_HALF) % CHUNK_SIZE
+    return min(local, CHUNK_SIZE - local)
+
+
+def street_distance_z(z: float) -> float:
+    local = (z + WORLD_HALF) % CHUNK_SIZE
+    return min(local, CHUNK_SIZE - local)
+
+
+def is_bridge_deck(x: float, z: float) -> bool:
+    """Deckflaeche der Bruecke: so breit wie Fahrbahn + Kappe + Ueberstand.
+
+    Bewusst breiter als `is_street()`: sonst faellt man an der Fuge zwischen
+    Deck und Buergersteig in den Fluss (das war der gemeldete 12-m-Sturz an
+    der Kreuzung).
+    """
+    return (
+        is_river(x, z)
+        and min(street_distance_x(x), street_distance_z(z)) <= BRIDGE_HALF_WIDTH
+    )
 
 
 def is_river_only(x: float, z: float) -> bool:
@@ -781,6 +812,13 @@ def build_chunk_glb(cx: int, cy: int, textured: bool = True,
     else:
         b.add_plane("Ground", CHUNK_SIZE, ground_mat)
 
+    # Wasser im Fluss und Brueckendecks. Vorher war die Welt flach: der Boden
+    # lag auch dort auf y = 0, wo `ground_height()` Wasser (-1,2 m) und Bruecke
+    # (1,6 m) behauptete — gemessen ueber 34 969 Raycasts: 0 Loecher, aber auch
+    # 0 Wasser und 0 Bruecken.
+    _add_water(b, cx, cy)
+    _add_bridges(b, cx, cy)
+
     style_mats = {}
     for p in parcels_for_chunk(cx, cy):
         style = p["style"]
@@ -807,6 +845,119 @@ def build_chunk_glb(cx: int, cy: int, textured: bool = True,
             tile_m=tex["tile_m"] if tex else None,
         )
     return b.build("Chunk_%d_%d" % (cx, cy))
+
+
+def _quad(b: "GlbBuilder", name: str, x0: float, z0: float, x1: float, z1: float,
+          y: float, material: int, tile_m: float = 4.0):
+    """Achsenparallele Platte in Chunk-lokalen Koordinaten (Hoehe konstant)."""
+    positions = [(x0, y, z1), (x1, y, z1), (x1, y, z0), (x0, y, z0)]
+    normals = [(0.0, 1.0, 0.0)] * 4
+    w = (x1 - x0) / tile_m
+    d = (z1 - z0) / tile_m
+    uvs = [(0.0, 0.0), (w, 0.0), (w, d), (0.0, d)]
+    b.add_mesh_node(name, positions, normals, uvs, [0, 2, 1, 0, 3, 2], material)
+
+
+def _river_band_local(x0: float, x1: float, origin_z: float) -> tuple:
+    """Flussband (z_min, z_max) Chunk-lokal fuer einen X-Bereich.
+
+    Die Kruemmung ist innerhalb einer Kachel klein (max. 9 m auf 150 m), aber
+    sie wird je Streifen mitgenommen statt durch einen geraden Balken
+    angenaehert.
+    """
+    mid_x = (x0 + x1) * 0.5
+    cz = river_center_z(mid_x)
+    half = RIVER_WIDTH * 0.5
+    return cz - half - origin_z, cz + half - origin_z
+
+
+def _add_water(b: "GlbBuilder", cx: int, cy: int):
+    """Wasserflaeche des Flusses in diesem Chunk (y = WATER_Y)."""
+    ox, oz = chunk_to_world(cx, cy)
+    half = CHUNK_SIZE * 0.5
+    mat = b.material("water", (0.06, 0.14, 0.23, 1.0), roughness=0.08)
+    strips = 6
+    strip = CHUNK_SIZE / strips
+    placed = 0
+    for i in range(strips):
+        x0 = -half + i * strip
+        x1 = x0 + strip
+        # Fluss an der MITTE des Streifens (die Kruemmung ist lokal klein).
+        cz = river_center_z(ox + (x0 + x1) * 0.5)
+        z0, z1 = cz - RIVER_WIDTH * 0.5 - oz, cz + RIVER_WIDTH * 0.5 - oz
+        z0 = max(z0, -half)
+        z1 = min(z1, half)
+        if z1 - z0 < 0.1:
+            continue
+        _quad(b, "Water_%d" % i, x0, z0, x1, z1, WATER_Y, mat)
+        placed += 1
+    return placed
+
+
+def _street_lines(lo: float, hi: float) -> list:
+    """Hauptstrassen-Mittellinien im Bereich [lo, hi] (alle CHUNK_SIZE).
+
+    Falle aus der ersten Fassung: `chunk_to_world()` liefert die Chunk-MITTE,
+    die Strasse liegt aber auf der Chunk-KANTE. Ein `k * CHUNK_SIZE` ab der
+    Mitte traf deshalb keine Strasse — das Deck landete 75 m daneben.
+    """
+    out = []
+    k = math.floor((lo + WORLD_HALF) / CHUNK_SIZE)
+    while True:
+        line = k * CHUNK_SIZE - WORLD_HALF
+        if line > hi:
+            break
+        if line >= lo:
+            out.append(line)
+        k += 1
+    return out
+
+
+def _add_bridges(b: "GlbBuilder", cx: int, cy: int):
+    """Brueckendecks dort, wo eine Hauptstrasse den Fluss quert.
+
+    Dieselbe Regel wie Godots `WorldBuilder.is_on_bridge()`: Deck ueber die
+    ganze Flussbreite, so breit wie Fahrbahn + Buergersteig + Kappe.
+    """
+    ox, oz = chunk_to_world(cx, cy)
+    half = CHUNK_SIZE * 0.5
+    x_lo, x_hi = ox - half, ox + half
+    z_lo, z_hi = oz - half, oz + half
+    mat = b.material("bridge_deck", (0.34, 0.33, 0.32, 1.0), roughness=0.9)
+    placed = 0
+    # Nord-Sued-Strassen: Deck ueber die Flussbreite in Z.
+    for line_x in _street_lines(x_lo - BRIDGE_HALF_WIDTH, x_hi + BRIDGE_HALF_WIDTH):
+        center_z = river_center_z(line_x)
+        z0 = max(center_z - RIVER_WIDTH * 0.5, z_lo)
+        z1 = min(center_z + RIVER_WIDTH * 0.5, z_hi)
+        if z1 - z0 < 0.1:
+            continue
+        _quad(b, "Bridge_X_%.0f" % line_x, line_x - BRIDGE_HALF_WIDTH - ox, z0 - oz,
+              line_x + BRIDGE_HALF_WIDTH - ox, z1 - oz, BRIDGE_Y, mat)
+        placed += 1
+    # Ost-West-Strassen: nur dort, wo die Strasse wirklich Wasser quert — der
+    # Fluss schlaengelt sich um +-RIVER_MEANDER.
+    for line_z in _street_lines(z_lo - BRIDGE_HALF_WIDTH, z_hi + BRIDGE_HALF_WIDTH):
+        z0 = max(line_z - BRIDGE_HALF_WIDTH - oz, -half)
+        z1 = min(line_z + BRIDGE_HALF_WIDTH - oz, half)
+        run = None
+        x = x_lo - RIVER_MEANDER
+        x_end = x_hi + RIVER_MEANDER
+        while x <= x_end:
+            wet = abs(line_z - river_center_z(x)) < RIVER_WIDTH * 0.5
+            if wet and run is None:
+                run = x
+            elif not wet and run is not None:
+                _quad(b, "Bridge_Z_%.0f_%.0f" % (line_z, run), max(run, x_lo) - ox, z0,
+                      min(x, x_hi) - ox, z1, BRIDGE_Y, mat)
+                placed += 1
+                run = None
+            x += 2.0
+        if run is not None:
+            _quad(b, "Bridge_Z_%.0f_end" % line_z, max(run, x_lo) - ox, z0,
+                  min(x_end, x_hi) - ox, z1, BRIDGE_Y, mat)
+            placed += 1
+    return placed
 
 
 def write_texture_files(out_dir: str) -> dict:
