@@ -57,6 +57,31 @@ der im Spiel tatsächlich benutzt wird, nicht.
   eines Endtests "alle Props kommen zur Ruhe" und einer Prüfung, dass keine
   zwei Chunks auf derselben Position stehen.
 
+### Folgefehler, den die Kollision aufgedeckt hat: Ragdolls fielen durch den Boden
+
+Nach dem Kollisions-Fix fiel auf, dass tote NPCs **21 m tief** durch die Welt
+sanken (tiefster Knochen y = −21,2; 13 von 13 Knochen unter dem Boden).
+
+Ursache: `die()` rief `_set_collision_disabled_recursive()`, und die schaltete
+**alle** `CollisionShape3D` unter dem Actor ab — auch die der 13
+`PhysicalBone3D`. Der Simulator startete danach mit formlosen Knochen. Vorher
+war das nicht zu bemerken, weil es ohnehin keine Weltkollision gab.
+
+Fix: Formen unterhalb eines `PhysicalBone3D` bleiben aktiv; nur die
+Kapsel-Hitboxen (CombatHitboxes) werden abgeschaltet. Ergebnis: tiefster
+Knochen bei y = 0,05, also auf dem Boden liegend. Test:
+`test_ragdoll_bones_stay_above_ground`.
+
+### Weitere Prüfung nach dem Fix (gemessen)
+
+| Objekt | Ergebnis |
+|---|---|
+| Spieler | y = 0,00, `is_on_floor() = true` |
+| NPCs | 20/20 auf dem Boden, 0 unter dem Boden, 0 in Gebäuden |
+| Props | 101/101 ruhen |
+| Fahrzeuge | fahren (Taxi 12 m/s), auf dem Boden |
+| Ragdoll | liegt auf dem Boden |
+
 ### Nebenbefund
 
 Drei Chunks enthalten **keine Gebäude**: (5,5) ist der Alexanderplatz

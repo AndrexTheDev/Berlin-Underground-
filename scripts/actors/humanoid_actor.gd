@@ -448,10 +448,21 @@ func _impulse_bone(bone: StringName, direction: Vector3, strength: float) -> voi
 	pb.apply_central_impulse(dir * strength * pb.mass)
 
 
+## Deaktiviert die Kapsel-Hitboxen (CombatHitboxes) nach dem Tod — aber NICHT
+## die Formen der Ragdoll-Knochen.
+##
+## Vorher wurden ALLE CollisionShape3D unter dem Actor abgeschaltet, auch die
+## der 13 PhysicalBone3D. Startete dann der PhysicalBoneSimulator, fielen die
+## Knochen durch die Welt (gemessen: tiefster Knochen bei y = -21 m, 13 von 13
+## unter dem Boden). Sichtbar wurde das erst, nachdem die Welt ueberhaupt
+## Kollision hatte.
 func _set_collision_disabled_recursive(node: Node) -> void:
 	for child in node.get_children():
 		if child is CollisionShape3D and child != capsule:
-			(child as CollisionShape3D).disabled = true
+			# Formen unterhalb eines PhysicalBone3D gehoeren zur Ragdoll und
+			# muessen aktiv bleiben, damit die Leiche auf dem Boden liegt.
+			if not (child.get_parent() is PhysicalBone3D):
+				(child as CollisionShape3D).disabled = true
 		_set_collision_disabled_recursive(child)
 
 

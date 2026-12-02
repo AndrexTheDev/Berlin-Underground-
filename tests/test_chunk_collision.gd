@@ -220,3 +220,41 @@ func test_street_props_come_to_rest_on_the_ground() -> void:
 		await get_tree().process_frame
 	assert_eq(sleeping_count, total,
 		"alle %d Props sind zur Ruhe gekommen (%d schlafen)" % [total, sleeping_count])
+
+
+func test_ragdoll_bones_stay_above_ground() -> void:
+	# Nach dem Tod deaktivierte die Kapsel-Aufraeumroutine ALLE
+	# CollisionShape3D — auch die der 13 Ragdoll-Knochen. Der Simulator
+	# startete danach mit formlosen Knochen: die Leiche fiel durch die Welt
+	# (gemessen: tiefster Knochen y = -21 m). Sichtbar wurde das erst, als die
+	# Welt ueberhaupt Kollision hatte.
+	var main: Node = _main().instantiate()
+	add_child_autofree(main)
+	var streamer: Node = get_node_or_null("/root/ChunkStreamer")
+	for i in 180:
+		await get_tree().process_frame
+		if streamer != null and int(streamer.call("loaded_chunk_count")) >= 9:
+			break
+	for i in 60:
+		await get_tree().physics_frame
+	var actors: Array[Node] = get_tree().get_nodes_in_group(&"humanoids")
+	if actors.is_empty():
+		if streamer != null:
+			streamer.call("reset")
+		pass_test("keine Humanoiden in der Szene")
+		return
+	var victim := actors[0] as HumanoidActor
+	var start_y: float = victim.global_position.y
+	victim.die(Vector3(1, 0.3, 0), {"impulse": 120.0, "position": victim.global_position})
+	for i in 180:
+		await get_tree().physics_frame
+	var lowest: float = 999.0
+	for node in victim.find_children("*", "PhysicalBone3D", true, false):
+		lowest = minf(lowest, (node as PhysicalBone3D).global_position.y)
+	if streamer != null:
+		streamer.call("reset")
+	for i in 3:
+		await get_tree().process_frame
+	assert_gt(lowest, -1.0,
+		"tiefster Ragdoll-Knochen liegt auf dem Boden (y = %.2f, Start %.2f)"
+		% [lowest, start_y])
