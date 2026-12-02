@@ -12,6 +12,7 @@ var chunk_root: Node3D = null
 var actor_root: Node3D = null
 var prop_root: Node3D = null
 var traffic: TrafficManager = null
+var prop_culler: PropCuller = null
 var police: PoliceDirector = null
 var missions: MissionSystem = null
 var hud: GameHUD = null
@@ -76,6 +77,11 @@ func _build_containers() -> void:
 	prop_root = Node3D.new()
 	prop_root.name = "Props"
 	add_child(prop_root)
+	# Distanz-Culling fuer Props: gemessen lagen 83 von 101 Props weiter als
+	# 120 m vom Spieler und kosteten trotzdem Draw Call + Solver-Zeit.
+	prop_culler = PropCuller.new()
+	prop_culler.name = "PropCuller"
+	add_child(prop_culler)
 
 
 func _build_player() -> void:
@@ -87,6 +93,8 @@ func _build_player() -> void:
 
 
 func _build_systems() -> void:
+	if prop_culler != null and player != null:
+		prop_culler.setup(player)
 	traffic = TrafficManager.new()
 	traffic.name = "Traffic"
 	add_child(traffic)

@@ -274,8 +274,16 @@ Zwei Ersatzmessungen, die belastbar sind:
 | — davon Kollision | (83 Bodies) | zählen nicht als Draw Call, stehen aber im Baum |
    | Straßen-Props | 101 | ein `MeshInstance3D` pro Physik-Prop |
    | **NPCs** | **18** | 18 Figuren × **1** MultiMesh (13 Instanzen darin) |
-   | Sonstiges | 1 | |
-   | **Summe** | **203** | ohne NPC-Distanz-Culling gemessen |
+   | Sonstiges | 13 | Einschlagmarken, Fahrzeuge |
+   | **Summe** | **215** | ohne NPC- und Prop-Culling gemessen |
+
+   **Props sind seit 2026-12-02 distanzgecullt** (`scripts/world/prop_culler.gd`):
+   gemessen lagen 83 von 101 Props weiter als 120 m vom Spieler, kosteten aber
+   je einen Draw Call und einen aktiven Solver-Körper. Ausgeblendet wird ab
+   110 m, wieder eingeblendet ab 95 m (Hysterese gegen Flackern); getragene und
+   fliegende Props bleiben unangetastet. Ergebnis: `draw_calls_estimate`
+   **215 → 133**, `props_visible 101 → 19`, `props_frozen 82`. Ein gestaffelter
+   Durchlauf (25 Props pro Tick, 4 Hz) kostet 0,08 ms.
 
    > **Korrektur einer früheren Fehlmessung.** Bis hier standen 468 Draw Calls
    > für die NPCs (18 × 26) und 653 gesamt. Beides war falsch: der Zähler hat
@@ -309,11 +317,11 @@ python3 tools/gpu_budget.py --preset low
 
 | Szenario | Draw Calls | GPU-Schätzung | Frame (max CPU/GPU) |
 |---|---|---|---|
-| Praxis (GLB + NPC-Culling) | 189 | 7,98 ms | **7,98 ms → ~125 FPS** |
+| Praxis (GLB + NPC- und Prop-Culling) | **119** | 6,90 ms | **6,90 ms → ~145 FPS** |
 | nur Stadtgebäude, kein NPC-Culling | 246 | 9,87 ms | 9,87 ms |
 | theoretisch MultiMesh-Stadt | 201 | 9,17 ms | 9,17 ms |
 
-Das Budget liegt mit **7,98 von 11,90 ms** (60-FPS-Ziel) im Rahmen; der
+Das Budget liegt mit **6,90 von 11,90 ms** (60-FPS-Ziel) im Rahmen; der
 Fehlerbalken ist ±35 % (Treiber, Speicherbandbreite, Auflösung, iGPU-Drosselung).
 Das ersetzt **keine** Messung auf Zielhardware — es sagt nur, ob das
 Draw-Call- und Dreiecksbudget grundsätzlich passt.
@@ -323,13 +331,18 @@ brauchte zusätzlich eine Korrektur, damit sie überhaupt begehbar ist: der
 GLB-Pfad hatte **keine Kollision** und alle 9 Chunks standen auf (0,0,0).
 Details im Changelog; festgehalten in `tests/test_chunk_collision.gd`.
 
-Verbleibender größter Einzelposten sind die **101 Straßen-Props** (ein Mesh pro
-Physik-Prop). Sie sind beweglich (werfbar, Physik), lassen sich also nicht wie
-die NPC-Teile in ein MultiMesh legen. Material- und Mesh-Sharing je Prop-Art
-ist umgesetzt (101 → 6 Ressourcen), senkt die Draw Calls aber **nicht** —
-gemessen 203 vorher wie nachher. Ein echter Hebel wäre nur, weit entfernte
-Props nicht zu rendern (Distanz-Culling wie bei den NPCs) oder sie bei
-Stillstand in ein MultiMesh zu überführen.
+Der frühere größte Einzelposten — die **101 Straßen-Props** (ein Mesh pro
+Physik-Prop) — ist mit dem Distanz-Culling auf **19 sichtbare** geschrumpft
+(215 → 133 Draw Calls). Material- und Mesh-Sharing je Prop-Art ist zusätzlich
+umgesetzt (101 → 6 Ressourcen); es senkt die Draw Calls **nicht** (gemessen 203
+vorher wie nachher), spart aber RAM und Sortieraufwand.
+
+Nächster offener Hebel: **Props im Stillstand in ein MultiMesh überführen**
+(`MultiMeshInstance3D` je Prop-Art, Instanzen nur für ruhende Props innerhalb
+der Cull-Distanz). Das würde die 19 verbleibenden Prop-Draw-Calls auf ~6
+drücken, kostet aber einen Umbau von `PhysicsProp3D` (Node-Transform ↔ Instanz-
+Transform synchron halten, beim Aufwecken herausnehmen). Bewusst nicht in
+diesem Schritt: erst sollte das Culling messbar greifen.
 
 ## 7. Lizenzübersicht (Kurzfassung)
 

@@ -159,9 +159,10 @@ SINGLE_MESH_PER_CHUNK = 1    # Ground-Ebene
 # GLB-Pfad, weil worlds/chunks/*.glb im Repo liegt und Vorrang hat.
 MEASURED = {
     "chunks_glb": 83,
-    "props": 101,
-    "humanoids": 18,   # 18 NPCs x 1 MultiMesh (vorher 13 Einzel-Meshes = 234)
-    "other": 1,
+    "props": 101,          # vor dem Prop-Culling: alle Props im Baum
+    "props_visible": 19,   # NACH dem Prop-Distanz-Culling (gemessen)
+    "humanoids": 18,       # 18 NPCs x 1 MultiMesh (vorher 13 Einzel-Meshes = 234)
+    "other": 13,
 }
 # Ein NPC-Koerper ist EIN MultiMesh mit 13 Instanzen; die Stumpf-Kappen
 # entstehen erst bei einer Abtrennung. Frueher stand hier 26 (13 Koerper +
@@ -170,17 +171,23 @@ MEASURED = {
 NPC_DRAW_CALLS = 1
 
 
-def measured_draw_calls(npc_cull: bool = True, npc_visible_share: float = 0.22) -> int:
-    """Draw Calls wie im Benchmark gemessen (203 ohne Culling, 137 mit).
+def measured_draw_calls(npc_cull: bool = True, npc_visible_share: float = 0.22,
+                        prop_cull: bool = True) -> int:
+    """Draw Calls wie im Benchmark gemessen.
+
+    215 ohne jedes Culling, 133 mit Prop-Culling (headless gemessen; NPC-Culling
+    wirkt headless nicht, deshalb rechnet der Benchmark die 18 NPC-Meshes voll).
 
     npc_cull=True beruecksichtigt das Distanz-Culling in scripts/main.gd:
     NPCs werden ab 55 m abgeschaltet. Bei 18 NPCs im 20-160-m-Radius sind
     ~22 % gleichzeitig in Reichweite (gemessene Verteilung der Spawn-Distanzen).
-    Gemessen wurde ohne Culling, weil headless kein visibility_range wirkt.
+    prop_cull=True nimmt die 19 sichtbaren statt aller 101 Props an
+    (scripts/world/prop_culler.gd, CULL_DISTANCE = 110 m).
     """
     npc_nodes = MEASURED["humanoids"] * NPC_DRAW_CALLS
     npcs = npc_nodes if not npc_cull else int(round(npc_nodes * npc_visible_share))
-    return MEASURED["chunks_glb"] + MEASURED["props"] + npcs + MEASURED["other"]
+    props = MEASURED["props_visible"] if prop_cull else MEASURED["props"]
+    return MEASURED["chunks_glb"] + props + npcs + MEASURED["other"]
 
 
 def multimesh_draw_calls(active_chunks: int) -> int:
@@ -317,12 +324,13 @@ def main(argv=None) -> int:
     print(f"aktives 3x3-Grid       {result['active_chunks']} Chunks")
     print(f"Dreiecke pro Frame     {result['triangles']:,}".replace(",", " "))
     print(f"gemessene Draw Calls   {measured_draw_calls()} "
-          f"(davon {int(round(MEASURED['humanoids'] * 0.22))} von NPCs in Sichtweite)")
+          f"(davon {int(round(MEASURED['humanoids'] * 0.22))} von NPCs und "
+          f"{MEASURED['props_visible']} von Props in Sichtweite)")
     print()
 
     for name, res in results.items():
         label = {
-            "measured": "PRAXIS: gemessen im Benchmark (GLB-Pfad, NPC-Culling aktiv)",
+            "measured": "PRAXIS: gemessen im Benchmark (GLB-Pfad, NPC- und Prop-Culling aktiv)",
             "glb_worst": "theoretisch ohne NPC-Last (nur Stadtgebaeude)",
             "theorie": "theoretisch: MultiMesh fuer die Stadt",
         }.get(name, name)

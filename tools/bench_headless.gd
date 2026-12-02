@@ -25,7 +25,9 @@ func _ready() -> void:
 
 func _log(msg: String) -> void:
 	print(msg)
-	var f := FileAccess.open("res://build/test-results/bench.log", FileAccess.READ_WRITE) if FileAccess.file_exists("res://build/test-results/bench.log") else FileAccess.open("res://build/test-results/bench.log", FileAccess.WRITE)
+	var path: String = "res://build/test-results/bench.log"
+	var mode: int = FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE
+	var f := FileAccess.open(path, mode)
 	if f != null:
 		f.seek_end()
 		f.store_line(msg)
@@ -91,6 +93,39 @@ func _count_nodes(n: Node) -> int:
 	return c
 
 
+func _bench_prop_culling(main_node: Node) -> void:
+	var culler: Node = main_node.get("prop_culler")
+	if culler == null:
+		_results["props_culled"] = "culler fehlt"
+		return
+	culler.call("step")  # Aufwaermen: der Mesh-Cache wird beim ersten Lauf gefuellt
+	var t0: int = Time.get_ticks_usec()
+	culler.call("step")
+	var step_us: float = float(Time.get_ticks_usec() - t0) / 1000.0
+	var t1: int = Time.get_ticks_usec()
+	for i in 8:
+		culler.call("step_batched")
+	var batch_us: float = float(Time.get_ticks_usec() - t1) / 1000.0 / 8.0
+	var props: Array[Node] = get_tree().get_nodes_in_group(&"physics_props")
+	var visible_props: int = 0
+	var frozen_props: int = 0
+	for p in props:
+		var seen: bool = false
+		for mi: Node in p.find_children("*", "MeshInstance3D", true, false):
+			if (mi as MeshInstance3D).visible:
+				seen = true
+				break
+		if seen:
+			visible_props += 1
+		if (p as RigidBody3D).freeze:
+			frozen_props += 1
+	_results["props_visible"] = visible_props
+	_results["props_culled"] = props.size() - visible_props
+	_results["props_frozen"] = frozen_props
+	_results["prop_cull_step"] = "%.3f ms" % step_us
+	_results["prop_cull_batch"] = "%.3f ms" % batch_us
+
+
 func _bench_world() -> void:
 	var packed: PackedScene = load(MAIN_SCENE)
 	if packed == null:
@@ -125,6 +160,11 @@ func _bench_world() -> void:
 	_results["chunks_loaded"] = streamer_loaded
 	_results["nodes_total"] = _count_nodes(main_node)
 	_results["props"] = get_tree().get_nodes_in_group(&"physics_props").size()
+	# Prop-Distanz-Culling: vorher standen alle 101 Props mit Mesh + aktivem
+	# RigidBody im Baum, obwohl gemessen 83 weiter als 120 m weg lagen.
+	# Der Benchmark misst deshalb sichtbare und eingefrorene Props getrennt —
+	# sonst sieht der Prop-Anteil der Draw Calls besser aus, als er ist.
+	_bench_prop_culling(main_node)
 	_results["humanoids"] = get_tree().get_nodes_in_group(&"humanoids").size()
 	# Render-Kosten-Treiber: jeder MultiMeshInstance3D ist EIN Draw Call pro
 	# Surface, jede einzelne MeshInstance3D ebenfalls. Diese Zahlen fuettern

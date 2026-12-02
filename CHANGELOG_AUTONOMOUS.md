@@ -6,6 +6,81 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — Prop-Distanz-Culling: 215 → 133 Draw Calls
+
+Endlich der Hebel, der seit dem Anfang offen war. Vorher standen **alle** Props
+mit Mesh und aktivem `RigidBody3D` im Baum — auch die, die 200 m entfernt hinter
+dem Nebel lagen.
+
+### Befund (gemessen im 3x3-Grid am Spawnpunkt)
+
+| Distanz zum Spieler | Props |
+|---|---|
+| ≤ 40 m | 3 |
+| ≤ 60 m | 5 |
+| ≤ 80 m | 3 |
+| ≤ 120 m | 7 |
+| **> 120 m** | **83** |
+
+83 von 101 Props waren weiter als 120 m weg — und kosteten trotzdem je einen
+Draw Call und einen aktiven Solver-Koerper. Der Nebel (`fog_density 0,0028`)
+verschluckt sie optisch, technisch sind sie da.
+
+### Fix: `scripts/world/prop_culler.gd`
+
+Zwei Dinge auf einmal, weil eins ohne das andere witzlos waere:
+
+* **Mesh unsichtbar** → kein Draw Call.
+* **`RigidBody3D` eingefroren** (`FREEZE_MODE_STATIC`) → kein Solver-Aufwand,
+  keine Broadphase-Eintraege.
+
+Details, die noetig waren, damit das nicht nach hinten losgeht:
+
+* **Hysterese** (aus ab 110 m, an ab 95 m). Ohne sie flackert ein Prop an der
+  Grenze bei jeder Bewegung des Spielers.
+* **Getragene Props werden nie ausgeblendet**, und ein Prop, der sich schneller
+  als 1 m/s bewegt, wird nicht eingefroren — sonst friert der Spieler sein
+  eigenes Wurfgeschoss mitten im Flug ein.
+* **Gestaffelt**: 25 Props pro Tick, 4 Ticks/s. Ein voller Durchlauf waren
+  gemessen 1,8 ms; mit gestaffeltem Lauf und Mesh-Cache sind es 0,078 ms.
+* **Mesh-Cache**: `find_children("*", "MeshInstance3D", true, false)` pro Prop
+  und Tick war der eigentliche Kostenpunkt. Einmal je Prop gecacht: voller
+  Durchlauf 1,8 ms → 0,26 ms.
+
+### Ergebnis (Benchmark)
+
+| Kennzahl | vorher | nachher |
+|---|---|---|
+| `draw_calls_estimate` | 215 | **133** (−38 %) |
+| `mesh_instances_invisible` | 0 | **82** |
+| `props_visible` | 101 | **19** |
+| `props_culled` / `props_frozen` | — / 0 | **82 / 82** |
+| `prop_cull_batch` | — | **0,078 ms** |
+| `process_frame_avg` | 6,79 ms | 6,77 ms |
+
+`process_frame_avg` bewegt sich kaum — ehrlich gesagt erwartbar: der Gewinn
+liegt in der GPU (weniger Draw Calls) und im Physikraum, nicht in der
+GDScript-Frame-Zeit, und headless rendert nichts. Der Prop-Anteil der
+Draw-Call-Schaetzung fiel von 101 auf 19.
+
+### Tests
+
+6 neue Tests in `tests/test_prop_culling.gd`: ferner Prop wird ausgeblendet und
+eingefroren, naher nicht; Hysterese verhindert Flackern zwischen 95 und 110 m;
+getragene Props bleiben sichtbar und in Physik; fliegende Props frieren nicht
+ein; `step_batched()` prueft nicht alles in einem Frame, holt es aber nach;
+`reset()` macht alles rueckgaengig.
+
+### Ehrliche Einordnung
+
+Das ist der erste echte Draw-Call-Gewinn des Projekts (215 → 133). Er ist
+allerdings **nicht** kostenlos: an der Cull-Grenze poppt ein Prop ins Bild. Bei
+110 m mit Nebel und 74° FOV ist das in der Praxis nicht zu sehen, aber es ist
+eine Sichtbarkeitsentscheidung und keine reine Optimierung — deshalb steht sie
+hier so deutlich.
+
+---
+
 ## 2026-12-02 — Kampf und Verkehr waren kaputt (und der Streaming-Test flakte)
 
 Nach dem Weltfix (Kollision, Ragdoll) habe ich nachgemessen, ob die Systeme
