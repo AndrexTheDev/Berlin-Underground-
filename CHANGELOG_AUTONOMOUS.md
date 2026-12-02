@@ -6,6 +6,45 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — Brennbare Benzin-/Alkoholspur (Tasten G/H)
+
+`scripts/combat/fire_system.gd`, `shaders/flame.gdshader`,
+`tests/test_fire_trail.gd` (13 Tests). Benzinkanister liegen als Props in der
+Stadt (16 Stueck im 3x3-Grid) und fuellen den Vorrat ueber `E`.
+
+**Gemessen im echten Spiel:** 24 Segmente auf 12 m, 24 gleichzeitig brennend,
+erloschen nach 9,92 s, Fahndung +1 nur mit Polizei in der Naehe.
+Ausbreitung 6,0 m/s (Segment alle 0,083 s), Brenndauer 8 s, Darstellung in
+2 Draw Calls (Fluessigkeit + Flammen als MultiMesh, kein GPUParticles3D).
+
+### Sechs Fehler, jeder gemessen und dokumentiert
+
+1. **`PhysicsProp3D` hatte kein `apply_hit`** — die Roadmap setzte es voraus.
+   Props waren damit gegen Feuer immun. Jetzt: Struktur-HP aus Masse/Material,
+   Zerfall mit Decals ueber den GorePool statt eines neuen Schadensystems.
+2. Ausbreitung als Nachbarschafts-Ping-Pong blieb auf 2 Segmenten stehen ->
+   Fahrplan aus kumulativer Distanz / SPREAD_SPEED.
+3. `_damage_accum` global und pro Segment zurueckgesetzt -> **0 Schaden** an
+   allem. Jetzt genau ein Takt pro Frame.
+4. Freigegebenes Objekt `== null` ist in GDScript WAHR: im Feuersystem und im
+   GorePool fehlte `is_instance_valid` („Trying to cast a freed object", sobald
+   ein NPC im Feuer starb).
+5. `MultiMesh.use_custom_data` muss VOR `instance_count` gesetzt werden.
+6. Die Spur brach im Spielbetrieb nach 0,5 m ab: der `_process`-Zweig stoppte
+   sie, ohne den Kanister zu verbrauchen.
+
+### Nebenbei: Node-Churn im PropBatcher behoben
+
+Der Batcher zerstoerte leere Batches, die der Culler im naechsten Frame wieder
+brauchte. Gemessen: 24 statt 6 Batch-Knoten (16 davon schon in der
+Deferred-Queue). Jetzt bleiben leere Batches stehen (`visible_instance_count=0`
+kostet keinen Draw Call). **Nebenwirkung: `draw_calls_estimate` 138 -> 123.**
+
+**Stand: 151 Tests / 2655 Asserts**, `mobile` und `gl_compatibility` je
+151/151.
+
+---
+
 ## 2026-12-02 — Pinkeln (Postal-2-Mechanik, Taste Q)
 
 `scripts/actors/urination_system.gd`, 10 Tests in `tests/test_urination.gd`.

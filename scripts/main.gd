@@ -34,6 +34,9 @@ const PROP_KINDS: Array[Dictionary] = [
 	{"id": &"chair", "size": Vector3(0.5, 0.9, 0.5), "mass": 6.0, "material": &"plastic", "color": Color(0.30, 0.10, 0.10)},
 	{"id": &"bike", "size": Vector3(0.4, 1.0, 1.7), "mass": 12.0, "material": &"metal", "color": Color(0.12, 0.12, 0.16)},
 	{"id": &"sign", "size": Vector3(0.9, 1.6, 0.1), "mass": 9.0, "material": &"metal", "color": Color(0.75, 0.72, 0.35)},
+	# Benzinkanister: nicht nur Deko, sondern Nachschub fuer die brennbare Spur
+	# (`PlayerController.pickup_canister()`), aufgehoben mit E wie jeder Prop.
+	{"id": &"canister", "size": Vector3(0.34, 0.46, 0.22), "mass": 5.0, "material": &"metal", "color": Color(0.72, 0.22, 0.10)},
 ]
 
 
@@ -102,6 +105,15 @@ func _build_player() -> void:
 	add_child(player)
 	player.global_position = WorldBuilder.player_spawn()
 	player.died.connect(_on_player_died)
+
+
+## Polizei abraeumen (Benchmark/Reset). Die Streitkraefte sind eine Reaktion auf
+## Fahndung, kein Weltinhalt: ein Benchmark mit vier Beamten misst die Strafe
+## eines vorherigen Testlaufs statt die Stadt.
+func _clear_police() -> void:
+	if police != null and police.has_method("reset"):
+		police.call("reset")
+	GameState.set_wanted(0)
 
 
 func _build_systems() -> void:
@@ -279,6 +291,20 @@ func _overlaps_footprint(footprints: Array[AABB], pos: Vector3, margin: float) -
 	return false
 
 
+## Kanister sind interaktiv: E auf den Kanister fuellt den Vorrat des Spielers.
+##
+## Der Interakt-Ray des Spielers laeuft ueber `_interact_rail` -> `on_interact()`
+## auf dem Treffer. Statt jedem Prop eine Sonderrolle zu geben, haengt der
+## Kanister ein Callable an sein eigenes `on_interact`-Meta.
+func _make_interactive(prop: PhysicsProp3D) -> void:
+	prop.set_meta(&"interactive", true)
+	var picker: Callable = func(_who: Node3D) -> void:
+		if player != null and player.has_method("pickup_canister"):
+			player.call("pickup_canister")
+		prop.queue_free()
+	prop.set_meta(&"on_interact", picker)
+
+
 func _spawn_prop(kind: Dictionary, pos: Vector3, parent: Node3D) -> PhysicsProp3D:
 	var prop := PhysicsProp3D.new()
 	prop.prop_id = kind["id"]
@@ -304,6 +330,8 @@ func _spawn_prop(kind: Dictionary, pos: Vector3, parent: Node3D) -> PhysicsProp3
 		prop.global_position = pos
 	else:
 		prop.position = pos
+	if kind["id"] == &"canister":
+		_make_interactive(prop)
 	return prop
 
 

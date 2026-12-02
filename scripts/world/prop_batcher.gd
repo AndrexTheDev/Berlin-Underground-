@@ -58,6 +58,7 @@ var batched_count: int = 0
 var unbatched_count: int = 0
 var _scan_timer: float = 0.0
 var _scan_cursor: int = 0
+var _name_counter: int = 0
 ## Props, die im laufenden Frame wachgeworden sind. Waehrend der Iteration ueber
 ## `_batches` darf kein Batch zerstoert werden, deshalb erst sammeln.
 var _waking: Array[Node] = []
@@ -170,7 +171,8 @@ func _forget_slot(key: StringName, slot: int) -> void:
 		Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
 	batch["live"] = maxi(int(batch["live"]) - 1, 0)
 	if int(batch["live"]) <= 0:
-		_destroy_batch(key)
+		(batch["multimesh"] as MultiMesh).visible_instance_count = 0
+		(batch["node"] as Node).visible = false
 		return
 	_trim_tail(key)
 
@@ -273,6 +275,8 @@ func batch(prop: PhysicsProp3D) -> bool:
 	props[slot] = prop
 	ids[slot] = prop.get_instance_id()
 	batch["live"] = int(batch["live"]) + 1
+	# Wiederbelebter Batch: Knoten wieder einblenden (siehe Kommentar in `unbatch`).
+	(batch["node"] as Node).visible = true
 	batch["sizes"][prop.get_instance_id()] = _mesh_size(source, prop)
 	var xf: Transform3D = prop.global_transform
 	_write(multimesh, slot, prop,
@@ -315,8 +319,14 @@ func unbatch(prop: Node3D) -> bool:
 	_owner_of.erase(prop.get_instance_id())
 	unbatched_count += 1
 	prop_unbatched.emit(prop)
+	# Leere Batches NICHT zerstoeren: der Culler blendet Props im Sekundentakt
+	# ein und aus, jeder Zyklus wuerde einen neuen Knoten erzeugen (gemessen:
+	# 24 statt 6 Batches, 16 davon leere Leichen in der Deferred-Queue). Ein
+	# MultiMesh mit `visible_instance_count = 0` erzeugt KEINEN Draw Call — er
+	# darf also ruhig stehen bleiben. Maximal ein Knoten pro Prop-Art.
 	if int(batch["live"]) <= 0:
-		_destroy_batch(StringName(key))
+		(batch["multimesh"] as MultiMesh).visible_instance_count = 0
+		(batch["node"] as Node).visible = false
 	elif props.size() >= COMPACT_MIN_SLOTS and _dead_ratio(batch) >= COMPACT_THRESHOLD:
 		_compact(StringName(key))
 	return true
@@ -344,7 +354,13 @@ func _create_batch(key: StringName, source: MeshInstance3D) -> Dictionary:
 	multimesh.instance_count = CAPACITY_STEP
 	multimesh.visible_instance_count = 0
 	var node := MultiMeshInstance3D.new()
-	node.name = String(key)
+	# Name immer explizit: ein leerer StringName fuehrt zu einem automatischen
+	# Namen "@MultiMeshInstance3D@28314" — nicht lesbar und im Benchmark nicht
+	# zuzuordnen (gemessen: zwei solcher Knoten im PropBatcher).
+	# Eindeutig: Godot vergibt bei doppelten Namen "@MultiMeshInstance3D@N" und
+	# im Benchmark sind diese Knoten dann nicht zuzuordnen (gemessen: 16 Stueck).
+	node.name = "Batch_%s_%d" % [String(key), _name_counter]
+	_name_counter += 1
 	node.multimesh = multimesh
 	# Material der Art: die MultiMesh zeichnet alle Instanzen mit einem
 	# Material, genau wie vorher alle Props einer Art dasselbe Material teilten.
@@ -433,8 +449,6 @@ func _compact(key: StringName) -> void:
 	batch["ids"] = survivor_ids
 	batch["live"] = survivors.size()
 	multimesh.visible_instance_count = survivors.size()
-	if survivors.is_empty():
-		_destroy_batch(key)
 
 
 func _destroy_batch(key: StringName) -> void:

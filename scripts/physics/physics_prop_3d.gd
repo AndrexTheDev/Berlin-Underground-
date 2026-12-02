@@ -24,11 +24,22 @@ var carried: bool = false
 var last_impulse_speed: float = 0.0
 
 var _impact_lock: float = 0.0
+## Struktur-HP. Bewusst grob: Props sind keine Kaempfer, sie sollen nur auf
+## Feuer und Explosionen reagieren. Schwere Props halten mehr aus.
+var _max_hp: float = 0.0
+var _hp: float = 0.0
+var _hit_flash_left: float = 0.0
 var _original_layers: int = 1
 
 
 func _ready() -> void:
 	add_to_group(&"physics_props")
+	# HP mal Material und Masse: ein Stuhl (6 kg, Kunststoff) ist nach ~1 s im
+	# Feuer weg, ein Metallfass (34 kg) braucht laenger.
+	_max_hp = 40.0 + mass * 3.0
+	if material_hint == &"metal":
+		_max_hp *= 2.0
+	_hp = _max_hp
 	# HL2-Props kollidieren nie mit Ragdoll-Knochen (Layer 4) oder Charakterkapseln (3)?
 	# -> Doch, sie sollen Charaktere treffen, aber Ragdolls nicht durch extreme Impulse zerlegen.
 	collision_layer = 1 << 1  # Layer 2
@@ -48,6 +59,46 @@ func _physics_process(delta: float) -> void:
 
 func get_impact_force() -> float:
 	return last_impulse_speed
+
+
+## Interaktion (E) auf diesem Prop. Props koennen ein Callable im Meta
+## `on_interact` tragen (z. B. der Benzinkanister, der den Vorrat auffuellt).
+func on_interact(who: Node3D) -> void:
+	var handler: Variant = get_meta(&"on_interact", null)
+	if handler is Callable and (handler as Callable).is_valid():
+		(handler as Callable).call(who)
+
+
+## Schaden ueber die GEMEINSAME Schnittstelle, die auch NPCs und der Spieler
+## benutzen (`apply_hit` mit Dictionary). Props hatten sie bisher nicht: sie
+## hatten keine HP, waren also gegen Feuer immun. Ein Holzstuhl auf einer
+## Benzinspur muss aber verschmoren.
+##
+## Bewusst minimal: kein neues Schadenssystem, keine Trefferzonen. Ein Prop
+## „stirbt", indem er zerfaellt (kleine Gibs ueber den vorhandenen GorePool) —
+## dieselbe Optik wie ein getroffener Holzgegenstand in HL2.
+func apply_hit(info: Dictionary) -> void:
+	if _hp <= 0.0:
+		return
+	var damage: float = float(info.get("damage", 0.0))
+	if damage <= 0.0:
+		return
+	_hp -= damage
+	_hit_flash_left = 0.12
+	if _hp > 0.0:
+		return
+	# Zerfallen: Masse, Material und Position reichen dem GorePool.
+	AudioDirector.play_impact(material_hint, global_position, 0.7)
+	for i in 3:
+		var offset := Vector3(randf_range(-0.2, 0.2), randf_range(0.0, 0.3), randf_range(-0.2, 0.2))
+		GorePool.spawn_decal(global_position + offset, Vector3.UP, randf_range(0.25, 0.45),
+			Color(0.18, 0.16, 0.14, 0.7))
+	queue_free()
+
+
+## Strukturzustand: 1.0 = heil, 0.0 = zerfallen. Fuer Tests und Feuer.
+func health_fraction() -> float:
+	return clampf(_hp / maxf(_max_hp, 1.0), 0.0, 1.0)
 
 
 ## Vom Spieler geworfen/getreten: markiert Prop als Projektil fuer Schadensberechnung.

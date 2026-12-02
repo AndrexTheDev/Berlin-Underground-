@@ -161,6 +161,25 @@ func test_culling_a_batched_prop_removes_it_from_the_batch() -> void:
 	assert_false(_own_mesh_visible(near), "Mesh bleibt aus")
 
 
+func test_empty_batch_is_kept_without_drawing() -> void:
+	# Gegen Node-Churn: der Culler blendet im Sekundentakt ein/aus. Frueher
+	# wurde der leere Batch zerstoert und im naechsten Frame neu erzeugt
+	# (gemessen: 24 statt 6 Batch-Knoten im Benchmark).
+	var prop: PhysicsProp3D = _make_prop(Vector3(0, 0.5, 0))
+	await get_tree().physics_frame
+	prop.freeze = true
+	_batcher.call("scan")
+	assert_eq(int(_batcher.call("batched_group_count")), 1, "Ein Batch")
+	_batcher.call("unbatch", prop)
+	assert_eq(int(_batcher.call("batched_group_count")), 1,
+		"Der leere Batch bleibt stehen (kein Knoten-Churn)")
+	assert_eq(int(_batcher.call("instance_count_total")), 0, "zeichnet aber keine Instanz")
+	# Und er nimmt den Prop ohne neuen Knoten wieder auf.
+	_batcher.call("scan")
+	assert_eq(int(_batcher.call("live_instance_total")), 1, "Wiederaufnahme im selben Knoten")
+	assert_eq(int(_batcher.call("batched_group_count")), 1, "immer noch genau ein Knoten")
+
+
 func test_dead_prop_releases_its_slot() -> void:
 	var keep: PhysicsProp3D = _make_prop(Vector3(0, 0.5, 0))
 	var dying: PhysicsProp3D = _make_prop(Vector3(3, 0.5, 0))
@@ -193,4 +212,9 @@ func test_reset_restores_every_mesh_and_drops_all_batches() -> void:
 	for prop in props:
 		assert_true(_own_mesh_visible(prop), "reset() schaltet jedes eigene Mesh an")
 		assert_false(bool(_batcher.call("is_batched", prop)), "reset() loest die Bindung")
-	assert_eq(int(_batcher.call("batched_group_count")), 0, "Keine Batches mehr")
+	# Leere Batches bleiben als Knoten stehen (sie kosten keinen Draw Call, weil
+	# `visible_instance_count = 0`), aber keine Instanz ist mehr belegt.
+	assert_eq(int(_batcher.call("live_instance_total")), 0, "Keine belegte Instanz mehr")
+	for node: Node in _batcher.call("batch_nodes"):
+		assert_eq(int(((node as MultiMeshInstance3D).multimesh as MultiMesh).visible_instance_count), 0,
+			"Leerer Batch zeichnet nichts")

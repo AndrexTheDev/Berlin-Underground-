@@ -56,6 +56,12 @@ var _body_mesh: MeshInstance3D = null
 ## Postal-2-Mechanik "Pinkeln" (Taste Q). Optional: ohne das System laeuft das
 ## Spiel unveraendert weiter, `urination` bleibt dann null.
 var urination: UrinationSystem = null
+## Postal-2-Mechanik "brennbare Benzinspur" (Tasten G/H). Optional.
+var fire_system: FireSystem = null
+## Kanister-Vorrat: ohne Kanister legt man keine Spur. Wird durch Aufheben
+## eines Benzinkanisters in der Welt aufgefuellt (E auf den Kanister).
+var fuel_canisters: int = 0
+var _fuel_was_laying: bool = false
 
 
 func _ready() -> void:
@@ -67,6 +73,7 @@ func _ready() -> void:
 	_build_camera()
 	_build_rays()
 	_build_urination()
+	_build_fire_system()
 	health = max_health
 
 
@@ -143,6 +150,13 @@ func _build_urination() -> void:
 	urination.name = "Urination"
 	add_child(urination)
 	urination.setup(self)
+
+
+func _build_fire_system() -> void:
+	fire_system = FireSystem.new()
+	fire_system.name = "FireSystem"
+	add_child(fire_system)
+	fire_system.setup(self)
 
 
 func _build_rays() -> void:
@@ -236,11 +250,33 @@ func _process(_delta: float) -> void:
 		set_first_person(not first_person)
 	if Input.is_action_just_pressed("urinate") and urination != null:
 		urination.try_start()
+	if fire_system != null:
+		# GEDRUECKT HALTEN vergiesst die Spur. Der Kanister wird erst beim
+		# Loslassen verbraucht — und `stop_trail()` nur dann, wenn er ueberhaupt
+		# verbraucht wurde. Vorher stoppte der Aufruf die Spur nach dem ersten
+		# Segment (gemessen: 0,5 m statt 14 m), weil `is_laying()` durch das
+		# Loslassen im naechsten Frame false war, ohne dass der Vorrat sank.
+		if Input.is_action_pressed("lay_fuel") and fuel_canisters > 0:
+			if not fire_system.is_laying():
+				if not fire_system.start_trail():
+					fuel_canisters = 0
+			fire_system.tick(get_process_delta_time())
+			_fuel_was_laying = true
+		elif _fuel_was_laying:
+			fire_system.stop_trail()
+			fuel_canisters = maxi(fuel_canisters - 1, 0)
+			_fuel_was_laying = false
+		if Input.is_action_just_pressed("ignite_fuel"):
+			fire_system.ignite_nearest()
 
 
 func _try_interact() -> void:
 	if carry.is_holding():
 		carry.release(false)
+		return
+	# Benzinkanister zuerst: er ist klein und liegt am Boden, wo der Trage-Ray
+	# ihn sonst aufhebt statt ihn zu "benutzen".
+	if _try_pickup_canister():
 		return
 	if carry.try_grab():
 		return
@@ -250,6 +286,27 @@ func _try_interact() -> void:
 		interacted.emit(collider)
 		if collider != null and collider.has_method("on_interact"):
 			collider.call("on_interact", self)
+
+
+## Kanister im Blickfeld (3,4 m) aufheben. Gibt true zurueck, wenn einer
+## aufgehoben wurde — dann wird nicht zusaetzlich getragen/geprueft.
+func _try_pickup_canister() -> bool:
+	_interact_ray.force_raycast_update()
+	if not _interact_ray.is_colliding():
+		return false
+	var collider: Object = _interact_ray.get_collider()
+	if not (collider is PhysicsProp3D):
+		return false
+	var prop: PhysicsProp3D = collider
+	if prop.prop_id != &"canister":
+		return false
+	var handler: Variant = prop.get_meta(&"on_interact", null)
+	if handler is Callable and (handler as Callable).is_valid():
+		(handler as Callable).call(self)
+	else:
+		pickup_canister()
+	prop.queue_free()
+	return true
 
 
 func _try_enter_vehicle() -> void:
@@ -429,6 +486,14 @@ func _melee_hit(weapon: Dictionary) -> void:
 			(node as RigidBody3D).apply_central_impulse(-camera.global_transform.basis.z * 90.0)
 	if hit_any:
 		AudioDirector.play_at(&"flesh", global_position, 0.8, 1.0)
+
+
+## Kanister aufheben (E auf einen Benzinkanister). Gibt true zurueck, wenn
+## wirklich einer aufgehoben wurde.
+func pickup_canister() -> bool:
+	fuel_canisters += 1
+	AudioDirector.play_at(&"plastic", global_position, 0.6, 1.1)
+	return true
 
 
 func apply_hit(info: Dictionary) -> void:

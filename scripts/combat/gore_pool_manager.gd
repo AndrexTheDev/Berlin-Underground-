@@ -147,7 +147,20 @@ func spawn_decal(world_pos: Vector3, normal: Vector3, size: float = 1.0, tint: C
 	else:
 		# Ring-Buffer: aeltesten Spritzer recyceln (kein neuer Node, keine Allokation).
 		var idx: int = _decal_cursor
-		node = _decals[idx] as MeshInstance3D
+		# Ein Decal kann mit seiner Szene gestorben sein (Test, Szenenwechsel),
+		# steht aber noch im Puffer — die Instanz-ID bleibt in `_decals`.
+		# `_decals[idx] as MeshInstance3D` auf eine Leiche wirft dann
+		# "Trying to cast a freed object" (gemessen ueber das Feuersystem, das
+		# viele Decals in kurzer Zeit anfordert). In dem Fall neu aufbauen.
+		if not is_instance_valid(_decals[idx]):
+			node = MeshInstance3D.new()
+			node.mesh = _decal_mesh
+			node.layers = 1 << 2
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_container.add_child(node)
+			_decals[idx] = node
+		else:
+			node = _decals[idx] as MeshInstance3D
 		_decal_shaders[idx] = mat
 		_decal_ages[idx] = 0.0
 		_decal_cursor = (_decal_cursor + 1) % MAX_DECALS

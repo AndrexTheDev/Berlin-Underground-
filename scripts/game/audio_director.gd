@@ -68,6 +68,8 @@ func _build_streams() -> void:
 	_streams[&"voice_comment"] = _synth(320.0, 0.35, 0.18, 0.5)
 	# Nasses Plaetschern des Strahls.
 	_streams[&"piss"] = _synth(1150.0, 1.0, 0.4, 0.35)
+	# Anzuenden der Benzinspur: tiefes Wusch plus Rauschen.
+	_streams[&"fire_whoosh"] = _synth(220.0, 0.85, 0.55, 0.8)
 
 
 func _synth(freq: float, noise_mix: float, decay: float, volume: float) -> AudioStreamWAV:

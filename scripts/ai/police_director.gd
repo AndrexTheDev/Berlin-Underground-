@@ -112,6 +112,9 @@ func _spawn_officer(level: int) -> void:
 	officer.health = officer.max_health
 	officer.body_tint = Color(0.12, 0.18, 0.30)
 	officer.name = "Officer_%d" % (_rng.randi() % 9999)
+	# Eigene Gruppe fuer Zeugen-Abfragen (Feuer, HUD): wer in der Naehe ist,
+	# ohne durch den Director zu greifen.
+	officer.add_to_group(&"police_officers")
 	add_child(officer)
 	officer.global_position = _spawn_point()
 	officers.append(officer)
@@ -125,6 +128,7 @@ func _spawn_car() -> void:
 	var car := VehicleController.new()
 	car.skin = &"police"
 	car.name = "PoliceCar_%d" % (_rng.randi() % 9999)
+	car.add_to_group(&"police_cars")
 	add_child(car)
 	car.global_position = _spawn_point()
 	police_cars.append(car)

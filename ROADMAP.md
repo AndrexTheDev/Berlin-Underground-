@@ -58,35 +58,40 @@ Blutfarbe, keine neue Textur).
 Strahl bei 3,2 m Reichweite **5 mm über dem Boden** enden — Treffer „nichts".
 Mit 0,55 (~29°) trifft er nach ~2,1 m.
 
-### 1.3 Brennbare Benzin-/Alkoholspur
+### 1.3 Brennbare Benzin-/Alkoholspur — ERLEDIGT
 
-**Was:** Der Spieler kann eine brennbare Flüssigkeit vergießen (Benzinkanister
-aus der Welt aufheben, oder eine Flasche Hochprozentiges) und die Spur
-anzünden. Das Feuer läuft die Spur entlang, breitet sich auf brennbare Props
-aus und kann NPCs in Brand setzen.
+`scripts/combat/fire_system.gd` + `shaders/flame.gdshader` (Tasten `G` halten =
+vergießen, `H` = anzünden), Test in `tests/test_fire_trail.gd` (13 Tests).
 
-**Warum es hierher gehört:** Es verbindet drei vorhandene Systeme (Props,
-Decals, Gore-Pool) zu einer Kettenreaktion — und ist der übliche Grund, warum
-Leute in Postal 2 überhaupt Benzin mitnehmen.
+**Gemessen im echten Spiel (main.tscn):** 24 Segmente auf 12 m, alle 24 brennen
+gleichzeitig, Feuer erlischt nach 9,9 s, 16 Benzinkanister liegen in der Welt
+und füllen den Vorrat über `E` auf.
 
-**Abnahme:**
-* Kanister/Spur legen: Taste halten, Flüssigkeit läuft als Spur auf den Boden
-  (Ringpuffer, max. ~40 Segmente), Segment-Länge ~0,5 m.
-* Anzünden (Feuerzeug, Taste `F`): Flammen laufen die Spur entlang mit
-  ~6 m/s, jedes Segment brennt ~8 s.
-* Gegenstände im Feuer bekommen Schaden über die vorhandene
-  `apply_hit`-Schnittstelle (kein neues Schadenssystem).
-* Brennbare Props (`barrel`, `crate`, `material_hint` in
-  {wood, plastic}) fangen Feuer und explodieren ggf. über das vorhandene
-  `PhysicsProp3D._explode()`.
-* Feuer erzeugt Fahndung, wenn die Polizei es sieht.
-* Harte Obergrenze: max. 1 aktive Feuerspur, max. 40 Segmente, damit die
-  iGPU nicht in Flammen aufgeht (wörtlich).
+| Prüfung | Ergebnis |
+|---|---|
+| Segmentabstand | 0,5 m, Ringpuffer hart bei 40 |
+| Vorrat | 14 m pro Kanister, danach kein Nachlegen |
+| Ausbreitung | **6,0 m/s** (ein Segment à 0,5 m alle 0,083 s) |
+| Brenndauer | 8 s je Segment |
+| Props | Holz/Kunststoff fängt Feuer, explodierende Fässer detonieren über `_explode()` |
+| NPCs | nehmen Schaden über `apply_hit` |
+| Fahndung | +1 nur mit Polizei in 60 m, einmal pro Brand |
+| Darstellung | **2 Draw Calls** (Flüssigkeit + Flammen in je einer MultiMesh), kein `GPUParticles3D` |
 
-**Technischer Hinweis:** Feuer als `GPUParticles3D` ist im
-`gl_compatibility`-Renderer nicht verfügbar — die Tests laufen mit beiden
-Renderern. Also `CPUParticles3D` oder ein MultiMesh aus Flame-Quads, wie es
-der `GorePool` schon macht.
+**Was dabei nicht stimmte und repariert wurde:**
+* **`PhysicsProp3D` hatte kein `apply_hit`.** Die Roadmap setzte die „vorhandene
+  Schnittstelle" voraus — Props waren gegen Feuer immun. Jetzt haben sie
+  Struktur-HP (Masse + Material) und zerfallen mit Decals über den GorePool,
+  statt ein neues Schadenssystem zu bekommen.
+* Die Ausbreitung war als Nachbarschafts-Ping-Pong gebaut und blieb auf zwei
+  Segmenten stehen; jetzt ist sie ein Fahrplan (kumulative Distanz / 6 m/s).
+* `_damage_accum` war global und wurde pro Segment zurückgesetzt → gemessen
+  **0 Schaden** an allem. Jetzt ein Takt pro Frame (`_damage_ticked`).
+* Ein freigegebenes Objekt ist in GDScript `== null` **wahr**; im GorePool und
+  im Feuersystem fehlte `is_instance_valid` → „Trying to cast a freed object".
+* `MultiMesh.use_custom_data` muss **vor** `instance_count` gesetzt werden.
+* Die Spur brach im Spielbetrieb nach 0,5 m ab (der `_process`-Zweig stoppte
+  sie, ohne den Vorrat zu verbrauchen).
 
 ### 1.4 Skateboard (inkl. Anhängen an Fahrzeuge)
 
@@ -184,7 +189,7 @@ Statistik ab, Kollision deckt alle Grundrisse.
 1. ~~**2.1 MultiMesh-Props**~~ — **erledigt** (130 → 120 Draw Calls, gemessen).
 2. ~~**1.1 Ego-Ansicht**~~ — **erledigt** (3,40 m ↔ 0,00 m, Blickachse `dot = 1,00`).
 3. ~~**1.2 Pinkeln**~~ — **erledigt** (2,51 s Strahl, 6 Pfützen, +1 Stern öffentlich).
-4. **1.3 Brennbare Spur** — Kettenreaktion, braucht Partikel-Umbau.
+4. ~~**1.3 Brennbare Spur**~~ — **erledigt** (6 m/s, 8 s, Kettenreaktion über `apply_hit`).
 5. **1.4 Skateboard** — neue Physik, zuletzt.
 6. **2.2 / 2.3 / 2.4** — Aufräumen und Daten, wenn Kapazität da ist.
 

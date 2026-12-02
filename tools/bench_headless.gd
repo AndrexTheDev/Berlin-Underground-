@@ -195,6 +195,15 @@ func _bench_world() -> void:
 	# sonst sieht der Prop-Anteil der Draw Calls besser aus, als er ist.
 	_bench_prop_culling(main_node)
 	_results["humanoids"] = get_tree().get_nodes_in_group(&"humanoids").size()
+	# Die Polizei ist kein Weltinhalt, sondern eine REAKTION auf Fahndung. Der
+	# Benchmark darf sie nicht mitmessen, sonst haengt die Draw-Call-Zahl davon
+	# ab, ob ein Test vorher einen Stern vergeben hat (gemessen: 4 Polizisten
+	# aus einem vorherigen Testlauf standen noch in der Szene).
+	if GameState.wanted_level != 0:
+		_results["wanted_geleakt"] = GameState.wanted_level
+		GameState.set_wanted(0)
+	if main_node.has_method("_clear_police"):
+		main_node.call("_clear_police")
 	# Render-Kosten-Treiber: jeder MultiMeshInstance3D ist EIN Draw Call pro
 	# Surface, jede einzelne MeshInstance3D ebenfalls. Diese Zahlen fuettern
 	# tools/gpu_budget.py, damit die GPU-Schaetzung nicht geraten ist.
