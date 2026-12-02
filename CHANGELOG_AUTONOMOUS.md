@@ -46,6 +46,27 @@ kein Hinweis. Beim Bake waere die Welt einfach leer geblieben.
 Hochrechnung auf ~450 000 Berliner Gebaeude: ~13 s Parserzeit, ~306 MB XML.
 Der Engpass ist der Download, nicht der Parser — der Parser ist bereit.
 
+### End-to-End verifiziert
+
+Mit einer `kons:`-Datei (20 Gebaeude, nur Ringe, kein `measuredHeight`):
+
+```
+tools/lod2_convert.py --in x.gml --out x.geojson
+python3 tools/build_chunks.py --out /tmp/e2e/chunks --lod2 /tmp/e2e/lod2.geojson
+```
+
+`chunk_5_5.glb` enthaelt **genau die 20 LoD2-Gebaeude**, Hoehen 15/18/21/24 m
+exakt aus den Ringen, die anderen 99 Chunks prozedural.
+
+Dabei zwei weitere Fehler gefunden:
+
+1. **Konverter nahm nur Verzeichnisse**, keine einzelne Datei — eine
+   heruntergeladene `.gml` liess sich nicht direkt umwandeln. Jetzt beides.
+2. **Bake-Statistik zaehlte falsch**: `get_parcels()` statt
+   `parcels_for_chunk()`. Bei aktivem LoD2 meldete er 763 Gebaeude, geschrieben
+   wurden 783. Jetzt korrekt, plus Ausweis "davon N Chunks mit echten
+   LoD2-Footprints".
+
 ### Grenzen
 
 * Weiterhin **kein** echter Berliner Datensatz verarbeitet. Die Pipeline ist

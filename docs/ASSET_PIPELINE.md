@@ -123,6 +123,26 @@ Vorher wurde in diesem Fall Hoehe **0** geschrieben. Ein Gebaeude mit Hoehe 0
 backt sich als flache Platte und sieht wie ein Datenfehler aus. Der Default ist
 als solcher gekennzeichnet, damit man ihn in den Daten wiedererkennt.
 
+### End-to-End verifiziert (synthetische Daten)
+
+Mit einer CityGML-Datei im `kons:`-Format (20 Gebaeude, nur Ringe, kein
+`measuredHeight`) wurde die ganze Kette geprueft:
+
+```
+tools/lod2_convert.py --in /tmp/e2e/berlin_lod2.gml --out /tmp/e2e/lod2.geojson
+python3 tools/build_chunks.py --out /tmp/e2e/chunks --lod2 /tmp/e2e/lod2.geojson
+```
+
+Ergebnis: `chunk_5_5.glb` enthaelt **genau die 20 LoD2-Gebaeude** (alle als
+`beton`, weil der Konverter noch keinen Stil ableitet), die abgeleiteten Hoehen
+15/18/21/24 m liegen unveraendert in den GLB-Positionen, die uebrigen 99 Chunks
+bleiben prozedural.
+
+Dabei ist ein **Statistik-Fehler** aufgefallen: der Bake zaehlte
+`get_parcels()` (prozedural) statt `parcels_for_chunk()` (LoD2). Bei aktivem
+LoD2 meldete er 763 Gebaeude, geschrieben wurden aber 783. Behoben und die
+Ausgabe weist jetzt zusaetzlich aus, wie viele Chunks echte LoD2-Daten tragen.
+
 ### Performance (gemessen, nicht geschaetzt)
 
 Synthetische Datei mit 5 000 Gebaeuden (3.4 MB, je Wand- und Dachring):

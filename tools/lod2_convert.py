@@ -269,17 +269,28 @@ def main(argv=None) -> int:
     if args.selftest:
         return selftest()
 
-    if not os.path.isdir(args.input):
-        print("Eingabeverzeichnis fehlt: %s" % args.input, file=sys.stderr)
+    # Beides erlauben: ein Verzeichnis (so kommt ein Berlin-Download an) oder
+    # eine einzelne Datei. Vorher ging nur ein Verzeichnis - eine einzelne
+    # heruntergeladene Datei liess sich nicht direkt umwandeln.
+    if os.path.isdir(args.input):
+        candidates = [
+            os.path.join(args.input, name) for name in sorted(os.listdir(args.input))
+            if name.lower().endswith((".gml", ".xml", ".citygml"))
+        ]
+    elif os.path.isfile(args.input):
+        candidates = [args.input]
+    else:
+        print("Eingabe fehlt: %s" % args.input, file=sys.stderr)
         print("Berlin LoD2 herunterladen (Open Data, DL-DE-Zero-2.0) und dort ablegen.",
               file=sys.stderr)
         return 1
+    if not candidates:
+        print("keine .gml/.xml/.citygml-Datei in %s" % args.input, file=sys.stderr)
+        return 1
 
     all_buildings = []
-    for name in sorted(os.listdir(args.input)):
-        path = os.path.join(args.input, name)
-        if not name.lower().endswith((".gml", ".xml", ".citygml")):
-            continue
+    for path in candidates:
+        name = os.path.basename(path)
         try:
             parsed = parse_citygml(path)
             print("[lod2_convert] %s: %d Gebaeude" % (name, len(parsed)))

@@ -868,9 +868,16 @@ def main(argv=None) -> int:
     if not args.verify and not args.no_textures and not args.embed_textures:
         tex_uris = write_texture_files(args.out)
         print("Texturen extern: %d Materialien -> %s" % (len(tex_uris), args.out))
+    lod2_chunks = 0
     for cy in range(grid):
         for cx in range(grid):
-            parcels = get_parcels(cx, cy)
+            # Wichtig: parcels_for_chunk(), nicht get_parcels(). Vorher zaehlte
+            # die Statistik die prozeduralen Parzellen, waehrend der Bake die
+            # LoD2-Gebaeude schrieb — die gemeldete Gebaeudezahl war bei
+            # aktivem LoD2 schlicht falsch.
+            parcels = parcels_for_chunk(cx, cy)
+            if _load_lod2().get((cx, cy)):
+                lod2_chunks += 1
             total_buildings += len(parcels)
             if args.verify:
                 continue
@@ -888,6 +895,9 @@ def main(argv=None) -> int:
         "chunks=%d buildings=%d bytes=%d avg_per_chunk=%.1fKB"
         % (grid * grid, total_buildings, total_bytes, (total_bytes / max(len(metas), 1)) / 1024.0)
     )
+    if lod2_chunks:
+        print("davon %d Chunks mit echten LoD2-Footprints, %d prozedural"
+              % (lod2_chunks, grid * grid - lod2_chunks))
     return 0
 
 
