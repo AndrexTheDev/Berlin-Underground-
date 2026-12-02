@@ -6,6 +6,57 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — Missionskette hielt ihre eigenen Regeln nicht ein
+
+Weiter mit der systematischen Pruefung. Kampf, Fahrzeug-Diebstahl und
+Ein-/Aussteigen sind in Ordnung (gemessen: 26 Schaden pro Pistolentreffer,
+Tod nach 4 Schlgen, Ragdoll liegt bei y = 0,05, Ein-/Aussteigen und Fahren
+funktionieren). Das Missionssystem nicht.
+
+### Befund 1: `requires` hatte keine Wirkung
+
+`start_mission()` prueft die Vorbedingungen nicht. Gemessen: "kotti_prophet"
+liess sich ohne "alex_first_look" starten und gab `true` zurueck. Die
+Vorbedingungen standen also im JSON, wurden aber nie ausgewertet — die Kette
+war eine Liste, keine Progression.
+
+Fix: `_requirements_met()` vor dem Start; ohne erfuellte Vorbedingung `false`.
+Zusaetzlich bricht der Start einer zweiten Mission die laufende sauber ab
+(`abandoned` statt stillschweigend ueberschrieben).
+
+### Befund 2: Ereignis-Missionen schlossen nie ab
+
+`report_event()` zaehlte den Fortschritt, rief aber nur `objective_updated` auf.
+Der Abschluss haing an `tick()`. Gemessen: `dismember_count`-Mission aktiv mit
+Zielzahl 1, ein Ereignis gemeldet — Fortschritt 1/1, Mission blieb aktiv, keine
+Belohnung. Jeder Aufrufer, der `tick()` nicht weiterfaehrt, haette die Mission
+nie abgeschlossen.
+
+Fix: `report_event()` prueft den Abschluss direkt und ruft `_complete()`.
+
+### Ergebnis
+
+Die Kette laeuft jetzt vollstaendig durch:
+
+| Schritt | Ergebnis |
+|---|---|
+| Start | nur `alex_first_look` verfuegbar |
+| gesperrte Mission starten | `false` (vorher `true`) |
+| Ziel erreichen | 320 EUR, `kotti_prophet` + `taxi_wars` frei |
+| 1x Dismemberment | 780 EUR, `fernsehturm_heist` frei |
+| 1x Fahrzeugdiebstahl | 640 EUR |
+
+### Tests
+
+7 neue Tests in `tests/test_mission_chain.gd`: nur die Einstiegsmission ist
+offen, gesperrte Mission startet nicht, Vorbedingung schaltet frei,
+Ereignis-Mission schliesst ab und zahlt aus, Diebstahl-Mission schliesst ab,
+`reach`-Mission schliesst im Tick ab, zweiter Start bricht den ersten ab.
+
+**102 Tests, 2492 Asserts; 4 von 4 Laeufen gruen in beiden Renderern.**
+
+---
+
 ## 2026-12-02 — Kamera sass im Kopf: Schiessen und Greifen waren kaputt
 
 Systematische Pruefung der Systeme, die ich bisher nicht angefasst hatte.

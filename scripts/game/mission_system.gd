@@ -82,6 +82,15 @@ func start_mission(mission_id: String) -> bool:
 	for m: Dictionary in missions:
 		if String(m.get("id", "")) != mission_id:
 			continue
+		# Vorbedingungen pruefen. Vorher startete JEDE Mission, auch ohne
+		# erfuelltes `requires` — gemessen: "kotti_prophet" liess sich ohne
+		# "alex_first_look" starten (return true). Das Missionsrad war damit
+		# wirkungslos, das HUD zeigte nur die erste Mission.
+		if not _requirements_met(m):
+			return false
+		if not active_mission.is_empty():
+			# Nur eine Mission gleichzeitig: die alte sauber abbrechen.
+			GameState.set_mission_state(String(active_mission.get("id", "")), "abandoned")
 		active_mission = m
 		progress = 0
 		counter_events.clear()
@@ -90,6 +99,14 @@ func start_mission(mission_id: String) -> bool:
 		objective_updated.emit(mission_id, 0, int(m.get("objective_value", 1)))
 		return true
 	return false
+
+
+## Sind alle `requires` einer Mission erfuellt?
+func _requirements_met(mission: Dictionary) -> bool:
+	for r: Variant in mission.get("requires", []):
+		if not completed.has(String(r)):
+			return false
+	return true
 
 
 ## Wird pro Frame aufgerufen; prueft das Objective des aktiven Auftrags.
@@ -118,8 +135,17 @@ func report_event(event_key: String, amount: int = 1) -> void:
 	if active_mission.is_empty():
 		return
 	var objective: String = String(active_mission.get("objective", ""))
-	if objective == event_key:
-		objective_updated.emit(String(active_mission.get("id", "")), int(counter_events[event_key]), int(active_mission.get("objective_value", 1)))
+	if objective != event_key:
+		return
+	progress = int(counter_events[event_key])
+	var target: int = int(active_mission.get("objective_value", 1))
+	objective_updated.emit(String(active_mission.get("id", "")), progress, target)
+	# Abschluss direkt hier pruefen, nicht erst im naechsten `tick()`.
+	# Vorher blieb eine Ereignis-Mission offen, wenn der Aufrufer tick() nicht
+	# mehr aufrief (gemessen im Test: `dismember_count`-Mission blieb aktiv,
+	# obwohl die Zielzahl erreicht war, und die Belohnung wurde nie gutgeschrieben).
+	if progress >= target:
+		_complete()
 
 
 func _complete() -> void:
