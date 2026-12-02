@@ -24,6 +24,18 @@
 | UI | `scripts/ui/hud.gd` (Control-Nodes, keine Fontdateien) | eigene Generierung | CC0 | dieser Eintrag |
 | Missionsdaten | `data/missions.json` | eigene Autorenschaft | CC0 | dieser Eintrag |
 | Icon | `icon.svg` | eigene Autorenschaft | CC0 | dieser Eintrag |
+| Props/Gibs/Fahrzeuge/Hero/Skyline | `assets/props/*.glb`, `assets/gibs/*.glb`, `assets/vehicles/*.glb`, `assets/hero/fernsehturm.glb`, `assets/skyline/far_skyline.glb` | **eigene Generierung** mit Blender über `tools/blender_export.py` (bpy) | CC0 (eigene Autorenschaft) | dieser Eintrag |
+| Renderings | `docs/shots/*.png` | **eigene Generierung** (`tools/render_shots.py`, `tools/render_world.py`, `tools/gore_mask.py`) | CC0 | dieser Eintrag |
+
+**Blender/bpy** wird ausschließlich als **Generator** benutzt (Bake der
+`assets/**.glb` und Rendern der `docs/shots/*.png`). Es wird kein Blender-Code
+und kein Blender-Material ausgeliefert, die GPL wirkt daher nicht auf die
+Spieldaten. Die Ausgabe entsteht vollständig aus eigenen Skripten.
+
+Ausgelieferte Spieldaten bleiben CC0. Werkzeuge, die **nicht** ausgeliefert
+werden: Blender 4.5 LTS als pip-Modul `bpy==4.5.9` (pypi.org, GPL, nur
+Generator für `assets/**.glb` und `docs/shots/*.png`), Godot 4.7.2 (MIT),
+Gut 9.7.1 (MIT).
 
 **Fazit:** Der aktuelle Stand enthält **null Fremd-Assets**. Damit ist das Repo
 zu 100 % weiterverbreitbar, auch öffentlich und unter MIT.

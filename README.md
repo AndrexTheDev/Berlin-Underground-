@@ -24,6 +24,29 @@ export GODOT_BIN=/pfad/zu/godot-4.7.2
 
 Ausführlich: **[RUN_AND_OPTIMIZE.md](RUN_AND_OPTIMIZE.md)**
 
+## Echte Renderings (ohne GPU erzeugt)
+
+Die Bilder unten werden nicht nachgebaut, sondern mit Blender/Cycles-CPU aus
+den **echten** Dateien des Repos gerendert (`tools/render_world.py`,
+`tools/render_shots.py` — bpy-Wheel, kein Blender-Binary, kein Display):
+
+| Bild | Zeigt |
+|---|---|
+| `docs/shots/world_aerial.png` | 5 × 5 gestreamte Chunks (750 × 750 m) aus `worlds/chunks/*.glb` |
+| `docs/shots/city_shot.png` | Blockrand, Fensterraster, Spree mit Brücke |
+| `docs/shots/props_shot.png` | Straßen-Props aus `assets/props/*.glb` |
+| `docs/shots/gibs_shot.png` | Gib-Meshes mit Stumpf-Kappen (`assets/gibs/*.glb`) |
+| `docs/shots/hero_shot.png` | Fernsehturm-Silhouette (`assets/hero/`) |
+| `docs/shots/vehicles_shot.png` | Taxi/Polizei/BVG/Civilian-Skins |
+| `docs/shots/gore_mask.png` | gebackene Blut-Maske aus `shaders/blood_splat.gdshader` |
+
+Reproduzieren:
+
+```bash
+tools/blender/run_bpy.sh tools/render_shots.py -- --out docs/shots
+tools/blender/run_bpy.sh tools/render_world.py -- --focus 4,4 --radius 2
+```
+
 ## Dokumente
 
 | Datei | Inhalt |
@@ -31,7 +54,7 @@ Ausführlich: **[RUN_AND_OPTIMIZE.md](RUN_AND_OPTIMIZE.md)**
 | `RUN_AND_OPTIMIZE.md` | Engine-Build, Start, Tests, Performance-Stellschrauben, Messwerte |
 | `ASSETS_LICENSE_MANIFEST.md` | Jede Datei mit Quelle und Lizenz; Verbotsliste |
 | `CHANGELOG_AUTONOMOUS.md` | Arbeitsprotokoll inkl. Selbstheilungs-Ereignissen |
-| `docs/ASSET_PIPELINE.md` | Wie Chunks, Props, Gibs entstehen |
+| `docs/ASSET_PIPELINE.md` | Wie Chunks, Props, Gibs entstehen (inkl. bpy-Renderings) |
 | `docs/MCP_NOTES.md` | Status der `@satelliteoflove/godot-mcp`-Anbindung |
 | `docs/ATTRIBUTION.md` | Attributionsblock für Auslieferung mit OSM/LoD2 |
 

@@ -97,6 +97,7 @@ auftauchen.
 | Zusatz: Welt-Smoke | `tests/test_smoke_world.gd` | Szene baut, Chunks, Layer, AgX |
 | Zusatz: Gameplay | `tests/test_gameplay_systems.gd` | Waffenrad, Munition, Fahndung, Carry, Missionen, Polizei |
 | Zusatz: Geo-Pipeline | `tests/test_geo_pipeline.gd` | LoD2-Parser, Simplifier, Stadtlayout |
+| Zusatz: Parzellenlayout | `tests/test_parcel_layout.gd` | keine überlappenden Footprints, kein Bau im Straßenraum, Determinismus |
 
 ---
 
@@ -108,6 +109,13 @@ python3 tools/build_chunks.py --out worlds/chunks --chunks 10
 
 # Blender-Pipeline (Props, Fernsehturm, Skyline, Gibs, Fahrzeug-Skins)
 blender -b -P tools/blender_export.py -- --mode all --out assets
+# ... oder ohne Blender-Binary über das bpy-Wheel (verifizierter Weg):
+tools/blender/run_bpy.sh tools/blender_export.py -- --mode all --out assets
+
+# Sichtprüfung der Assets/Chunks ohne GPU (Cycles-CPU):
+tools/blender/run_bpy.sh tools/render_world.py -- --focus 4,4 --radius 2
+tools/blender/run_bpy.sh tools/render_shots.py -- --out docs/shots
+build/bpy/venv/bin/python tools/gore_mask.py --out docs/shots/gore_mask.png
 
 # CC0-Assets beschaffen (Netz nötig) + Manifest mit SHA256
 python3 tools/asset_fetch.py --list
@@ -152,7 +160,7 @@ auf dem Zielgerät den Ausschlag geben — reproduzierbar mit:
 | Messung | Ergebnis (Sandbox) | Einordnung für iGPU/8 GB |
 |---|---|---|
 | Chunk-Generierung, 9 Kacheln (MultiMesh + Kollision) | **20,2 ms total = 2,2 ms/Kachel** | Nachladen eines Chunks kostet ~2 ms Main-Thread; mit GLB + Threaded Load sogar 0 ms |
-| Gebäude in 9 Chunks | 57 | 791 Gebäude im gesamten 1,5-km-Sektor, 4 Draw Calls pro Chunk |
+| Gebäude in 9 Chunks | 57 | 763 Gebäude im gesamten 1,5-km-Sektor, 4 Draw Calls pro Chunk |
 | Szenenaufbau komplett (`main.tscn`, 3×3 Grid, Props, NPCs, HUD) | **137,8 ms** | einmalig beim Start; mit gebackenen Chunks + Ladebildschirm unsichtbar |
 | Nodes im steady-state (9 Chunks + Props + 18 NPCs + Fahrzeuge) | **2 413** | flach, weil Deko/Gehäuse in MultiMeshes stecken |
 | Straßen-Props aktiv | 101 (11 pro Chunk, deterministisch) | +14 RigidBodies pro zusätzlichem Chunk, hart an den Chunk gekoppelt |
@@ -181,20 +189,42 @@ Frame-Time-Ziel auf dem echten Gerät: Mobile-Renderer, 1280×720,
 
 ---
 
-## 6. Bekannte Grenzen dieses Builds
+## 6. Bekannte Grenzen dieses Builds — und was daraus wurde
 
-* Der hier gebaute Godot-Editor ist **headless-only** (`vulkan=no`, `opengl3=no`,
-  `x11=no`), weil in der Sandbox keine GPU/Treiber verfügbar sind. Das Spiel
-  startet headless fehlerfrei (`--quit-after`), aber ein *sichtbares* Fenster
-  braucht einen Godot-Build mit Grafiktreiber (Abschnitt 1, Variante A).
-* Blender ist in der Sandbox nicht installiert. Die bpy-Pipeline
-  (`tools/blender_export.py`) ist vollständig und lauffähig, aber hier nicht
-  ausgeführt; die GLB-Kacheln kommen deshalb aus `tools/build_chunks.py`, das
-  dieselbe Parzellierung erzeugt.
-* Berlin LoD2/OSM sind aus der Sandbox nicht erreichbar (`tools/geo_fetch.py
-  --probe` zeigt es). Der Build nutzt den dokumentierten prozeduralen Fallback.
-* Frame-Times auf echter iGPU-Hardware sind hier **nicht** messbar; Abschnitt 5
-  nennt die CPU-Kosten, die den Ausschlag geben, plus die Stellschrauben.
+### Grenze A: kein sichtbares Fenster in dieser Sandbox → gelöst durch Cycles-CPU
+
+Der hier gebaute Godot-Editor ist **headless-only** (`vulkan=no`, `opengl3=no`,
+`x11=no`), weil keine GPU/Treiber verfügbar sind. Auf Engine-Ebene ist das nicht
+umgehbar: `DisplayServerHeadless` meldet nur den Treiber `dummy`, `main.cpp`
+validiert Renderer↔Treiber strikt (`mobile` nur mit Vulkan/D3D12/Metal,
+`gl_compatibility` nur mit OpenGL). Ein sichtbares Fenster braucht einen
+Godot-Build mit Grafiktreiber (Abschnitt 1, Variante A).
+
+**Ersatz mit Beweiswert:** `tools/render_world.py` importiert die *echten*
+`worlds/chunks/*.glb` in Blender und rendert mit Cycles auf der CPU. Bilder in
+`docs/shots/` — darunter `world_aerial.png` mit 5 × 5 Chunks (750 × 750 m).
+`--check` liefert Maschinen-Statistik (Meshes, Dreiecke, Materialien,
+Bounding-Box) und bricht bei leeren GLBs ab.
+
+### Grenze B: „Blender ist nicht installiert" → gelöst über das bpy-Wheel
+
+`tools/blender/run_bpy.sh` installiert `bpy==4.5.9` (Blender 4.5 LTS als
+Python-Modul, ~373 MB) in `build/bpy/venv` und baut fehlende X11-/GL-Stubs
+(`tools/blender/make_stubs.py`). Dann laufen `blender_export.py`,
+`render_shots.py` und `render_world.py` ohne Blender-Binary und ohne Display.
+EEVEE ist nicht erreichbar (kein GL-Kontext); Cycles-CPU ist der Renderpfad.
+
+### Grenze C: Berlin LoD2/OSM nicht erreichbar → bestätigt, Fallback dokumentiert
+
+`overpass-api.de`, `daten.berlin.de`, `download.geofabrik.de` antworten nicht
+(`000`). Der Build nutzt den prozeduralen Fallback aus `WorldBuilder`. Sobald
+Daten lokal liegen (`data/lod2/`), läuft `--mode import-lod2` unverändert.
+
+### Grenze D: iGPU-Frame-Times nicht messbar → CPU-Kosten als Proxy
+
+Abschnitt 5 nennt die CPU-Kosten pro Frame; `process_frame_avg` liegt bei
+**6,8 ms** in der Sandbox. Für echte iGPU-Zahlen braucht es einen Lauf auf
+Zielhardware — die Stellschrauben dafür stehen in Abschnitt 5.
 
 ## 7. Lizenzübersicht (Kurzfassung)
 

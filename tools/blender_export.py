@@ -299,9 +299,8 @@ def reduce_ragdoll_skeleton(armature_name=None):
 
 def build_gib_meshes(out_dir):
     """Per-limb gib meshes + bloody stump caps, matching HumanoidActor bone names."""
-    reset_scene()
-    flesh = make_material("gib_flesh", (0.55, 0.12, 0.10, 1.0), 0.45)
-    bone_white = make_material("gib_bone", (0.86, 0.84, 0.76, 1.0), 0.6)
+    flesh_rgba = (0.55, 0.12, 0.10, 1.0)
+    bone_rgba = (0.86, 0.84, 0.76, 1.0)
     sizes = {
         "head": (0.22, 0.24, 0.28),
         "upperarm_l": (0.14, 0.32, 0.14),
@@ -316,7 +315,11 @@ def build_gib_meshes(out_dir):
         "spine": (0.32, 0.40, 0.24),
     }
     for bone, size in sizes.items():
+        # reset_scene() loescht alle Datenbloecke -> Materialien muessen pro
+        # Durchlauf neu erzeugt werden (sonst "StructRNA has been removed").
         reset_scene()
+        flesh = make_material("gib_flesh", flesh_rgba, 0.45)
+        bone_white = make_material("gib_bone", bone_rgba, 0.6)
         limb = add_box("gib_%s" % bone, size, (0, 0, size[1] * 0.5), flesh)
         # Bloody stump cap on the parent side.
         cap = add_box("cap_%s" % bone, (size[0] * 1.15, size[1] * 0.18, size[2] * 1.15),
@@ -341,9 +344,9 @@ def build_vehicle_skins(out_dir):
         "bvg": (0.95, 0.78, 0.08, 1.0),
         "civilian": (0.34, 0.36, 0.40, 1.0),
     }
-    reset_scene()
     body_size = (1.85, 4.35, 0.72)
     for name, rgba in skins.items():
+        reset_scene()
         mat = make_material("skin_%s" % name, rgba, 0.42, 0.35)
         obj = add_box("car_%s" % name, body_size, (0, 0, body_size[2] * 0.5), mat)
         set_origin_to_base(obj)

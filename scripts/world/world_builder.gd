@@ -17,6 +17,7 @@ const GRID_DIM: int = 10                    # 10 x 10 Chunks = 1.5 x 1.5 km
 const WORLD_HALF: float = CHUNK_SIZE * GRID_DIM * 0.5
 const STREET_WIDTH: float = 14.0            # Hauptstrasse inkl. Parkstreifen
 const SIDEWALK_WIDTH: float = 4.0
+const PARCEL_GAP: float = 1.6   # Mindestabstand zweier Gebaeude in einer Parzelle (m)
 const LANE_OFFSET: float = 3.4
 const RIVER_Z_CENTER: float = -390.0
 const RIVER_WIDTH: float = 62.0
@@ -136,6 +137,8 @@ func get_parcels(cx: int, cy: int) -> Array[Dictionary]:
 	if is_park(cx, cy):
 		return parcels
 	var rng := RandomNumberGenerator.new()
+	# Seed identisch zu tools/build_chunks.py (chunk_seed()): Godot-Vector2i-Hash
+	# xor SKYLINE_SEED. Der Python-Port bildet PCG32 bitgenau nach.
 	rng.seed = hash(Vector2i(cx, cy)) ^ SKYLINE_SEED
 	var origin: Vector3 = chunk_to_world(cx, cy)
 	# Innenbereich des Chunks (Strassen + Buergersteig freihalten).
@@ -169,6 +172,19 @@ func get_parcels(cx: int, cy: int) -> Array[Dictionary]:
 					continue
 				var depth: float = rng.randf_range(lot_size * 0.42, lot_size * 0.78)
 				var width: float = rng.randf_range(lot_size * 0.42, lot_size * 0.78)
+				# Disjunkte Zeilenzellen — identisch zu tools/build_chunks.py.
+				# Die Parzelle wird in `count` Streifen entlang X geteilt, jedes
+				# Gebaeude bekommt genau einen. Breite <= Streifenbreite - Abstand,
+				# Versatz auf den freien Rest geklemmt: Ueberlappung konstruktiv
+				# ausgeschlossen (sonst schwarze Dachflicken + Z-Fighting).
+				var stripe: float = lot_size / float(buildings_in_lot)
+				width = minf(width, stripe - PARCEL_GAP)
+				depth = minf(depth, lot_size - PARCEL_GAP)
+				var centre_x: float = lx - lot_size * 0.5 + (float(b) + 0.5) * stripe
+				var jitter_x: float = maxf(0.0, 0.5 * stripe - 0.5 * width - 0.2)
+				var jitter_z: float = maxf(0.0, 0.5 * lot_size - 0.5 * depth - 0.2)
+				bx = centre_x + clampf(offset.x, -jitter_x, jitter_x)
+				bz = lz + clampf(offset.y, -jitter_z, jitter_z)
 				var floors: int = _floors_for(style, rng)
 				parcels.append({
 					"center": Vector3(bx, 0.0, bz),
@@ -176,7 +192,11 @@ func get_parcels(cx: int, cy: int) -> Array[Dictionary]:
 					"floors": floors,
 					"style": style,
 					"height": float(floors) * 3.2 + 1.1,
-					"yaw": 0.0 if style == &"plattenbau" else rng.randf_range(-0.03, 0.03),
+					# yaw ist bewusst KEIN Zufallswert: die Rotation ist optisch
+					# < 2 Grad und wuerde einen zusaetzlichen rng-Aufruf kosten.
+					# Genau dieser Aufruf liess GDScript und tools/build_chunks.py
+					# auseinanderdriften (797 vs. 791 Gebaeude in 80 von 100 Chunks).
+					"yaw": 0.0,
 				})
 	return parcels
 

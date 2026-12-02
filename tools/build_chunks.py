@@ -33,6 +33,7 @@ import zlib
 CHUNK_SIZE = 150.0
 GRID_DIM = 10
 STREET_WIDTH = 14.0
+PARCEL_GAP = 1.6      # Mindestabstand zweier Gebaeude in einer Parzelle (m)
 SIDEWALK_WIDTH = 4.0
 RIVER_Z_CENTER = -390.0
 RIVER_WIDTH = 62.0
@@ -106,36 +107,144 @@ def chunk_to_world(cx: int, cy: int):
     return ((cx - GRID_DIM * 0.5) * CHUNK_SIZE, (cy - GRID_DIM * 0.5) * CHUNK_SIZE)
 
 
+# --- Bitgenauer Port von Godots RandomNumberGenerator (PCG32) ---------------
+# Godot 4 nutzt RandomPCG (core/math/random_pcg.h) auf Basis von pcg32 der
+# Referenzimplementierung. Ein einfacher xorshift32 "reicht nicht nah genug" —
+# die Zufallsfolgen driften dann innerhalb weniger Ziehungen auseinander, und
+# gebackene GLBs und Laufzeit-Welt zeigen unterschiedliche Gebaeude.
+PCG_DEFAULT_INC_64 = 1442695040888963407
+HASH_MURMUR3_SEED = 0x7F07C65
+
+
+def _f32(value: float) -> float:
+    """Rundet auf IEEE-754 float32 — Godot baut mit real_t = float (32 Bit).
+
+    Ohne diesen Schritt rechnet Python in double weiter und die Layouts driften
+    schon nach wenigen Ziehungen (30,4 m vs. 19,73 m Gebaeudebreite).
+    """
+    return struct.unpack("<f", struct.pack("<f", value))[0]
+U64 = 0xFFFFFFFFFFFFFFFF
+U32 = 0xFFFFFFFF
+
+
+def _fmix32(h: int) -> int:
+    h &= U32
+    h ^= h >> 16
+    h = (h * 0x85EBCA6B) & U32
+    h ^= h >> 13
+    h = (h * 0xC2B2AE35) & U32
+    h ^= h >> 16
+    return h & U32
+
+
+def _murmur3_one_32(value: int, seed: int = HASH_MURMUR3_SEED) -> int:
+    value &= U32
+    value = (value * 0xCC9E2D51) & U32
+    value = ((value << 15) | (value >> 17)) & U32
+    value = (value * 0x1B873593) & U32
+    seed = (seed ^ value) & U32
+    seed = ((seed << 13) | (seed >> 19)) & U32
+    seed = (seed * 5 + 0xE6546B64) & U32
+    return seed
+
+
+def godot_vector2i_hash(x: int, z: int) -> int:
+    """Vector2i::hash() — exakt wie core/math/vector2i.h."""
+    h = _murmur3_one_32(x & U32)
+    h = _murmur3_one_32(z & U32, h)
+    return _fmix32(h)
+
+
 class Rng:
-    """xorshift32 — mirrors Godot's RandomNumberGenerator usage pattern closely
-    enough to produce stable, seed-identical layouts in both runtimes."""
+    """Bitgenauer Port von Godots RandomNumberGenerator (PCG32, 64-bit).
 
-    def __init__(self, seed: int):
-        self.state = seed & 0xFFFFFFFF or 0x1
+    Nachgebildet: pcg32_srandom_r, pcg32_random_r, pcg32_boundedrand_r,
+    randf()/randd() inklusive der Exponenten-Trick-Berechnung (CLZ32-Variante)
+    sowie RandomPCG::random(int,int) und RandomPCG::random(double,double).
+    Damit erzeugen GDScript und diese Pipeline identische Layouts.
+    """
 
-    def next_u32(self) -> int:
-        x = self.state
-        x ^= (x << 13) & 0xFFFFFFFF
-        x ^= x >> 17
-        x ^= (x << 5) & 0xFFFFFFFF
-        self.state = x & 0xFFFFFFFF
-        return self.state
+    def __init__(self, seed: int, inc: int = PCG_DEFAULT_INC_64):
+        self.state = 0
+        self.inc = ((inc << 1) | 1) & U64
+        self._next_u32()
+        self.state = (self.state + (seed & U64)) & U64
+        self._next_u32()
+
+    def _next_u32(self) -> int:
+        oldstate = self.state
+        self.state = (oldstate * 6364136223846793005 + (self.inc | 1)) & U64
+        xorshifted = (((oldstate >> 18) ^ oldstate) >> 27) & U32
+        rot = (oldstate >> 59) & 31
+        return ((xorshifted >> rot) | (xorshifted << ((-rot) & 31))) & U32
+
+    # Godot: uint32_t randi() { return randbase.rand(); }
+    def randi(self) -> int:
+        return self._next_u32()
+
+    def _bounded(self, bound: int) -> int:
+        """pcg32_boundedrand_r — exakt wie thirdparty/misc/pcg.h."""
+        bound &= U32
+        if bound == 0:
+            return 0
+        threshold = ((0x100000000 - bound) & U32) % bound
+        while True:
+            r = self._next_u32()
+            if r >= threshold:
+                return r % bound
+
+    @staticmethod
+    def _clz32(value: int) -> int:
+        return 32 - value.bit_length()
+
+    @staticmethod
+    def _ldexp(value: float, exponent: int) -> float:
+        return math.ldexp(value, exponent)
 
     def randf(self) -> float:
-        return self.next_u32() / 4294967296.0
+        """RandomPCG::randf() — CLZ32-Variante, real_t = float32.
+
+        C++: (float)(rand() | 0x80000001) — der Cast auf float32 rundet, weil
+        der Wert mehr als 24 signifikante Bits hat; danach ldexp.
+        """
+        proto_exp_offset = self._next_u32()
+        if proto_exp_offset == 0:
+            return 0.0
+        significand = _f32(float(self._next_u32() | 0x80000001))
+        return _f32(self._ldexp(significand, -32 - self._clz32(proto_exp_offset)))
+
+    def randd(self) -> float:
+        """RandomPCG::randd() — 64 bit Signifikand."""
+        proto_exp_offset = self._next_u32()
+        if proto_exp_offset == 0:
+            return 0.0
+        significand = ((self._next_u32() << 32) | self._next_u32()) | 0x8000000000000001
+        return self._ldexp(significand, -64 - self._clz32(proto_exp_offset))
 
     def randf_range(self, a: float, b: float) -> float:
-        return a + (b - a) * self.randf()
+        """RandomNumberGenerator::randf_range — real_t ist float32.
+
+        Godot bindet randf_range an real_t (float), also greift
+        RandomPCG::random(float,float) = randf() * (to-from) + from in float32.
+        (random(double,double) mit randd() wird hier NICHT benutzt.)
+        """
+        fa, fb = _f32(a), _f32(b)
+        return _f32(_f32(self.randf() * _f32(fb - fa)) + fa)
 
     def randi_range(self, a: int, b: int) -> int:
-        return a + self.next_u32() % (b - a + 1)
+        """RandomPCG::random(int,int) - inklusiv, boundedrand."""
+        if a == b:
+            return a
+        low, high = min(a, b), max(a, b)
+        diff = (high - low) & U32
+        if diff == U32:
+            return low + self._next_u32()
+        return low + self._bounded(diff + 1)
 
 
-def fnv_seed(*vals: int) -> int:
-    h = 2166136261
-    for v in vals:
-        h = (h ^ (v & 0xFFFFFFFF)) * 16777619 & 0xFFFFFFFF
-    return h
+def chunk_seed(cx: int, cy: int) -> int:
+    """Entspricht GDScript: hash(Vector2i(cx, cy)) ^ SKYLINE_SEED."""
+    return godot_vector2i_hash(cx, cy) ^ SKYLINE_SEED
 
 
 def pick_style(rng: Rng, x: float, z: float) -> str:
@@ -150,6 +259,10 @@ def pick_style(rng: Rng, x: float, z: float) -> str:
     return "beton"
 
 
+def _clampf(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
 def floors_for(style: str, rng: Rng) -> int:
     return {
         "altbau": lambda: rng.randi_range(4, 6),
@@ -161,7 +274,7 @@ def floors_for(style: str, rng: Rng) -> int:
 def get_parcels(cx: int, cy: int):
     if is_park(cx, cy):
         return []
-    rng = Rng(fnv_seed(fnv_seed(cx, cy), SKYLINE_SEED))
+    rng = Rng(chunk_seed(cx, cy))
     ox, oz = chunk_to_world(cx, cy)
     inner = CHUNK_SIZE - (STREET_WIDTH + SIDEWALK_WIDTH * 2.0)
     lot = inner / 2.0
@@ -179,7 +292,7 @@ def get_parcels(cx: int, cy: int):
             count = rng.randi_range(2, 3)
             if style == "plattenbau":
                 count = 1
-            for _ in range(count):
+            for index in range(count):
                 dx = dz = 0.0
                 if count > 1:
                     dx = rng.randf_range(-lot * 0.28, lot * 0.28)
@@ -189,6 +302,21 @@ def get_parcels(cx: int, cy: int):
                     continue
                 depth = rng.randf_range(lot * 0.42, lot * 0.78)
                 width = rng.randf_range(lot * 0.42, lot * 0.78)
+                # Disjunkte Zeilenzellen: die Parzelle wird in `count` Streifen
+                # entlang X geteilt, jedes Gebaeude bekommt genau einen (Berliner
+                # Reihenhausblock). Breite <= Streifenbreite - Abstand und der
+                # Versatz wird auf den freien Rest geklemmt -> Ueberlappung ist
+                # konstruktiv ausgeschlossen. Vorher: Versatz bis 0.28*lot plus
+                # halbe Breite bis 0.39*lot = 0.67*lot > 0.5*lot, daher schwarze
+                # Dachflicken und Z-Fighting in Cycles und Godot.
+                stripe = lot / float(count)
+                width = min(width, stripe - PARCEL_GAP)
+                depth = min(depth, lot - PARCEL_GAP)
+                centre_x = lx - lot * 0.5 + (float(index) + 0.5) * stripe
+                jitter_x = max(0.0, 0.5 * stripe - 0.5 * width - 0.2)
+                jitter_z = max(0.0, 0.5 * lot - 0.5 * depth - 0.2)
+                bx = centre_x + _clampf(dx, -jitter_x, jitter_x)
+                bz = lz + _clampf(dz, -jitter_z, jitter_z)
                 floors = floors_for(style, rng)
                 out.append(
                     {

@@ -179,7 +179,174 @@ manipulieren. `try_grab()` nutzt intern denselben Pfad.
 | `godot --headless --import` | keine `SCRIPT ERROR`, keine Parse-Fehler |
 | GUT `--rendering-method mobile` | **41/41 Tests, 2 162 Asserts, grün** |
 | GUT `--rendering-method gl_compatibility` | **41/41 Tests, 2 162 Asserts, grün** |
+| *Nachtrag Sitzung 2*: GUT mobile | **44/44 Tests, 2 210 Asserts, grün** |
+| *Nachtrag Sitzung 2*: GUT gl_compatibility | **44/44 Tests, 2 210 Asserts, grün** |
 | `tools/run_tests.sh` | `ALLE TESTS GRUEN`, Exitcode 0 |
 | `tools/bench_headless.gd` (als `scenes/bench.tscn`) | Werte in `RUN_AND_OPTIMIZE.md` §5 |
-| `python3 tools/build_chunks.py --chunks 10` | 100 GLB-Kacheln, 791 Gebäude, 1,19 MB gesamt (11,9 KB/Kachel) |
+| `python3 tools/build_chunks.py --chunks 10` | 100 GLB-Kacheln, **763** Gebäude, 1 175 824 B gesamt (11,5 KB/Kachel) |
 | `python3 tools/build_chunks.py --verify` | identische Gebäudezahl wie die Runtime-Parzellierung |
+
+---
+
+## 2026-12-01 — Sitzung 2: die drei Grenzen systematisch ausgeleuchtet
+
+Die vorige Sitzung endete mit drei offenen Grenzen. Jede wurde diese Sitzung
+isoliert untersucht, mit Messungen belegt und — wo möglich — gelöst.
+
+| Grenze | Ausgang | Ergebnis |
+|---|---|---|
+| 1. Kein sichtbares Rendering (headless-only) | offen | **gelöst**, siehe unten — Blender/Cycles-CPU rendert die echten GLBs |
+| 2. „Blender ist nicht installiert" | offen | **gelöst** — `bpy==4.5.9` als pip-Modul, reproduzierbar per Skript |
+| 3. Berliner Geodaten nicht abrufbar | offen | **bestätigt blockiert**, Ersatzweg dokumentiert |
+
+### Grenze 2 → gelöst: Blender als Python-Modul
+
+Blender 4.5 LTS wird auf PyPI als Wheel ausgeliefert (`bpy==4.5.9`,
+`cp311-manylinux_2_28_x86_64`, 373 MB). Kein Systempaket, kein Display nötig.
+
+Hürde: `import bpy` scheitert auf einem nackten Debian, weil das Modul hart
+gegen X11-Clientlibs linkt, die hier nicht installiert sind (`libXrender.so.1`,
+`libXfixes.so.3`, `libXi.so.6`, `libxkbcommon.so.0`, `libICE.so.6`, `libSM.so.6`,
+`libGL.so.1`, `libEGL.so.1`).
+
+Lösung: `tools/blender/make_stubs.py` kompiliert Shared-Object-Stubs und
+erweitert sie **iterativ** — es importiert `bpy`, liest `undefined symbol: X`
+aus dem Fehler, ordnet das Symbol per Präfix der richtigen Library zu, baut neu
+und wiederholt das, bis `import bpy` gelingt. Ein erster naiver Ansatz ohne
+Version-Script scheiterte am Loader (`ld.so … check_match … Inconsistency
+detected`), weil `libxkbcommon` die Version `V_0.5.0` erwartet; `-Wl,
+--version-script` behebt das.
+
+Verifikation: `BPY_OK 4.5.9 LTS`; `bpy.ops.export_scene.gltf` und die
+Importer `gltf`/`fbx` sind vorhanden. EEVEE ist **nicht** erreichbar
+(`eglQueryContext` fehlt, Kette bricht weiter ab) — Cycles-CPU ist der
+funktionierende Renderpfad und wurde für alle Bilder unten genutzt.
+
+### Grenze 1 → gelöst (mit Präzisierung): echte Bilder statt „sieht keiner"
+
+Godot mit `--headless` benutzt `RasterizerDummy`; `DisplayServerHeadless`
+meldet nur den Treiber `dummy`, und `main.cpp` kombiniert Renderer und Treiber
+strikt (`mobile`/`forward_plus` nur mit Vulkan/D3D12/Metal, `gl_compatibility`
+nur mit OpenGL). Ohne Display-Server gibt es im Linux-Port keinen Renderpfad.
+
+Ersatz, der mehr prüft als ein Screenshot: `tools/render_world.py` importiert
+die **echten** `worlds/chunks/*.glb` in Blender und rendert sie mit Cycles.
+Damit sind Geometrie, Maßstab (750 × 750 m bei 5×5 Chunks), Materialfarben,
+Dachlandschaft und Streaming-Dateien visuell belegt.
+
+### Fund dabei: überlappende Gebäudeparzellen (echter Bug, nicht Render-Artefakt)
+
+Die ersten Welt-Renderings zeigten schwarze Dachflächen und Z-Fighting. Analyse
+in dieser Reihenfolge: Materialien ausgeschlossen (Material-Override zeigt den
+Fehler weiter) → Normalen ausgeschlossen (`/tmp/glbcheck.py` prüft alle 791
+Meshes direkt aus den GLB-Rohdaten: 0 invertierte Dreiecke) → Ursache waren
+**sich durchdringende Gebäudefootprints derselben Parzelle** (544 Überlappungen).
+
+Rechnung: Versatz bis `0.28·lot` + halbe Breite bis `0.39·lot` = `0.67·lot`
+bei einer Parzellenbreite von `0.5·lot` pro Geschwister.
+
+Fix in `tools/build_chunks.py` **und** `scripts/world/world_builder.gd`
+(identische Arithmetik, unveränderte RNG-Aufrufreihenfolge, damit GLB und
+Laufzeit weiter übereinstimmen): Die Parzelle wird in `count` Streifen entlang X
+geteilt, jedes Gebäude bekommt genau einen (Berliner Reihenhausblock).
+Breite ≤ Streifenbreite − `PARCEL_GAP` (1,6 m), Versatz auf den freien Rest
+geklemmt → Überlappung ist konstruktiv ausgeschlossen.
+
+Ergebnis: **0 Überlappungen** (vorher 544).
+Neu gebacken: 100 Chunks, 1 215 008 B, Ø 11,9 KB/Chunk (Zwischenstand).
+Regressionstest: `tests/test_parcel_layout.gd` (3 Tests: keine Überlappung,
+kein Gebäude im Straßenraum, Layout deterministisch).
+
+### Grenze 3 → bestätigt: Geodaten-Hosts bleiben gesperrt
+
+Erneut geprüft: `overpass-api.de`, `daten.berlin.de`, `download.geofabrik.de`
+liefern `000` (kein Verbindungsaufbau). Erreichbar bleiben `pypi.org`,
+`registry.npmjs.org`, `github.com`.
+
+Konsequenz wie bisher: Die Welt entsteht deterministisch aus `WorldBuilder`
+(Parzellenraster + Straßenraster + Spree), was ohne Netzzugang reproduzierbar
+ist. Für den LoD2-Pfad bleibt `tools/geo_fetch.py` + `blender_export.py
+--mode import-lod2` vorbereitet; sobald Daten lokal vorliegen (`data/lod2/`),
+läuft derselbe Bake ohne Änderung. Ergänzend installierbar (cp311-Wheels
+vorhanden): `osmium`, `pyrosm`, `shapely`, `triangle`, `numba`, `osmnx`,
+`pyproj`, `rtree` — nützlich, sobald OSM-Rohdaten offline vorliegen.
+
+### Werkzeug-/Asset-Stand nach dieser Sitzung
+
+* `tools/blender/run_bpy.sh` — reproduzierbarer bpy-Aufruf (venv + Stubs).
+* `tools/blender/make_stubs.py` — X11/GL-Stubs, iterativ konvergent.
+* `tools/render_shots.py` — Motivserie (Welt, Hero, Props, Gibs, Fahrzeuge, Gore).
+* `tools/render_world.py` — importiert echte Chunk-GLBs, rendert + validiert.
+* `tools/gore_mask.py` — Shader-Mathematik als NumPy-Port, PNG-Ausgabe.
+* Gebackene Assets: `assets/props/` (6), `assets/gibs/` (6),
+  `assets/vehicles/` (4), `assets/hero/fernsehturm.glb`,
+  `assets/skyline/far_skyline.glb` — alle von `blender_export.py` mit bpy erzeugt.
+* Dokumentation der Bilder und Aufrufe: `docs/ASSET_PIPELINE.md`.
+
+Lizenz: bpy/Blender ist GPL, wird **nur als Generator** benutzt. Alle erzeugten
+GLBs/PNGs entstehen prozedural aus eigenen Skripten, es wird kein
+Blender-Material oder Fremd-Asset ausgeliefert.
+
+### Fund 2: Bake und Laufzeit waren nie identisch (RNG-Drift)
+
+Der Kreuzvergleich `tools/build_chunks.py` gegen die GDScript-Laufzeit — nicht
+nur die Gebäudezahl, sondern jede Koordinate — brachte einen gravierenden,
+bis dahin unentdeckten Fehler ans Licht:
+
+| Prüfung | vorher | nachher |
+|---|---|---|
+| Gebäude gesamt (Python / GDScript) | 791 / **797** | 763 / 763 |
+| Chunks mit identischer Belegung | 3 von 100 | **100 von 100** |
+| größte Koordinatenabweichung | mehrere Meter | **1,0 mm** (float32-Rundung) |
+
+Ursachen, beide echt:
+
+1. **Falscher RNG.** `Rng` war ein xorshift32 mit dem Kommentar „mirrors
+   Godot's RandomNumberGenerator closely enough". Godot 4 nutzt aber PCG32
+   (`core/math/random_pcg.h` + `thirdparty/misc/pcg.h`). Ab der ersten Ziehung
+   laufen die Folgen auseinander. Ersatz: bitgenauer PCG32-Port inklusive
+   `pcg32_srandom_r`, `pcg32_boundedrand_r`, der `CLZ32`/`ldexp`-Konstruktion
+   von `randf()` und Godots `Vector2i::hash()` (murmur3 + `fmix32`) für den Seed.
+2. **Ein zusätzlicher rng-Aufruf.** GDScript zog für jedes Gebäude noch
+   `yaw = rng.randf_range(-0.03, 0.03)`, Python nicht. Schon ein Aufruf
+   verschiebt den gesamten weiteren Verlauf. Da die Rotation optisch unter 2°
+   liegt und `ChunkGenerator` `yaw` nur optional anwendet, ist `yaw` jetzt
+   konstant `0.0` — mit Kommentar an der Stelle, damit es nicht zurückkehrt.
+3. **`real_t` ist float32.** `randf_range` läuft über `RandomPCG::random(float,
+   float)` (randf + ldexp), nicht über `randd()`. Der Port rundet jeden
+   Zwischenschritt über `struct.pack("<f", …)`; ohne das blieben 1-mm-Reste.
+
+Absicherung: `tests/test_parcel_layout.gd` prüft jetzt zusätzlich
+Prüfsummen pro Chunk (aus dem Python-Lauf) und die Gesamtzahl 763. Jede
+einseitige Änderung lässt die Suite rot werden.
+
+### Verifikation dieser Sitzung
+
+| Lauf | Ergebnis |
+|---|---|
+| Godot-Neubau (`scons -j2 lto=none vulkan=no opengl3=no x11=no`) | `4.7.2.stable.custom_build`, Binary `/tmp/gsrc/bin/godot.linuxbsd.editor.x86_64` |
+| `--headless --import` | nur `fontconfig`-Hinweis (Build-Flag), sonst 0 Fehler |
+| `--headless --import` vorher | 6 × `Unrecognized binary resource` aus `build/bpy/venv` → gelöst durch `build/.gdignore` |
+| GUT mobile | **46/46, 2 204 Asserts** |
+| GUT gl_compatibility | **46/46, 2 204 Asserts** |
+| `tools/run_tests.sh` | `ALLE TESTS GRUEN`, Exitcode 0 |
+| Kreuzvergleich Python ↔ GDScript (jede Parzelle) | 100/100 Chunks identisch, max. 1,0 mm |
+| Chunk-Bake final | 100 Chunks, 763 Gebäude, 1 175 824 B, Ø 11,5 KB |
+| Parzellen-Überlappungen (alle Paare, alle Chunks) | 0 |
+| Benchmark (`scenes/bench.tscn`) | `chunk_generate_9_chunks 20,60 ms`, `main_scene_build 137,82 ms`, `nodes_total 2413`, `props 101`, `humanoids 18`, `process_frame_avg 6,818 ms`, `ragdoll_10_sim_per_frame 16,359 ms`, `physics_200_bodies_per_frame 16,622 ms` |
+| Chunk-Bake mit Fix | 100 Chunks, **763** Gebäude, 1 175 824 B, Ø 11,5 KB |
+| Parzellenprüfung (Brute-Force über alle Paare) | **0 Überlappungen** (vorher 544) |
+| `render_world.py --check` | 25 Chunks → 242 Meshes, 2 654 Dreiecke, 75 Materialien, Bounding-Box 750 × 750 × 45,9 m |
+| Alle 791 GLB-Meshes, Winding-Test auf Rohdaten | 0 invertierte Dreiecke (Fehler war Layout, nicht Geometrie) |
+| `tools/blender/run_bpy.sh` | `BPY_OK 4.5.9 LTS`; Export/Import glTF/FBX vorhanden |
+| Renderings | 7 PNG in `docs/shots/`, alle visuell geprüft |
+
+### Nicht behobene Einschränkung (klar benannt)
+
+Godot mit `--headless` kann kein Bild erzeugen — `DisplayServerHeadless` bietet
+nur den Treiber `dummy`, und `main.cpp` akzeptiert `mobile`/`gl_compatibility`
+nur mit echten Grafiktreibern. Das ist eine Engine-Eigenschaft, kein
+Projektfehler. Die Bilder in `docs/shots/` stammen deshalb aus Blender/Cycles
+(CPU) mit den *echten* Repo-Dateien als Eingabe. Ein Screenshot aus dem
+laufenden Spiel braucht einen Godot-Build mit Vulkan oder OpenGL auf
+Zielhardware.
