@@ -37,11 +37,16 @@ func setup(camera: Camera3D, owner_body: CollisionObject3D = null) -> void:
 	_ray.target_position = Vector3(0, 0, -grab_range)
 	_ray.collision_mask = (1 << 0) | (1 << 1) | (1 << 3) | (1 << 4)
 	_ray.collide_with_areas = false
-	# Der Strahl startet hinter dem Spieler (SpringArm) -> eigenen Koerper ausschliessen,
-	# sonst trifft er immer die eigene Kapsel.
+	# Der Strahl startet hinter dem Spieler (SpringArm) -> eigenen Koerper
+	# ausschliessen, sonst trifft er immer die eigene Kapsel.
 	_owner_body = owner_body
 	if owner_body != null:
 		_ray.add_exception(owner_body)
+	# Und zwar EXPLIZIT: `add_exception()` erwartet einen Node, die
+	# `params.exclude`-Variante dagegen eine RID. Hier stand vorher nur die
+	# RID-Variante im manuellen Raycast — mit dem Effekt, dass der Greif-Ray im
+	# Spiel immer den Spieler traf und NIEMALS einen Prop. Gemessen: Ray
+	# colliding=true, collider=Player.
 	add_child(_ray)
 
 

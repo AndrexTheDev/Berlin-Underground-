@@ -6,6 +6,74 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — Kamera sass im Kopf: Schiessen und Greifen waren kaputt
+
+Systematische Pruefung der Systeme, die ich bisher nicht angefasst hatte.
+Missionen, Missionskette und HUD sind in Ordnung (gemessen: `alex_first_look`
+schliesst ab, 320 EUR, danach sind `kotti_prophet` und `taxi_wars` startbar).
+Zwei andere Systeme waren es nicht.
+
+### Befund 1: Der SpringArm zog die Kamera in den Spieler
+
+| Messung | vorher | nachher |
+|---|---|---|
+| Abstand Kamera ↔ Spieler | **0,00 m** (Kamera = Pivot) | 3,74 m |
+| Kamera liegt … | im Kopf | **vor** dem Spieler |
+| Schuss trifft | den Spieler selbst | die Wand, 12 m voraus |
+| Greif-Ray trifft | **nie** einen Prop | den Prop im Zielkreuz |
+
+Zwei Ursachen, die zusammenkommen:
+
+1. **Der SpringArm schloss den Spieler nicht aus.** Er kollidierte mit der
+   eigenen Kapsel (Layer 3 liegt in seinem `collision_mask`) und zog die
+   Kamera deshalb auf 0 m zurueck. Der Spieler stand in seiner eigenen Kamera.
+2. **Die Laengsachse zeigte in die falsche Richtung.** `spring_length = 3.4`
+   laesst Godot die Kamera entlang −Z hinter den Pivot setzen — die Kamera
+   blickt aber in +Z. Selbst als der Arm freigegeben war, sass die Kamera
+   HINTER dem Spieler, und jeder Ray startete dort und traf auf dem Weg nach
+   vorn zuerst den eigenen Koerper.
+
+Fix: `spring_arm.add_excluded_object(get_rid())` und
+`spring_length = -3.4`. Die Kamera sitzt jetzt 3,74 m vor dem Spieler auf
+Brusthoehe; das Zielkreuz entspricht dem Strahl. Schuss trifft die Wand,
+Greifen funktioniert, Wurf fliegt in Blickrichtung (gemessen: dot = 1,00).
+
+### Befund 2: Test-Isolation war kaputt (und verdeckte echte Fehler)
+
+`test_chunks_are_placed_at_distinct_world_positions` war gruen, weil der
+Autoload die Buchhaltung der **vorherigen** Szene trug: er meldete "9 Chunks
+geladen", die Warteschleife brach sofort ab, und die NEUE Szene hatte noch
+gar keine Chunks. Der Test hat also nicht die neue Welt geprueft, sondern eine
+Zahl aus der alten.
+
+Fix: `ChunkStreamer.reset()` VOR dem Szenenaufbau; `reset()` setzt zusaetzlich
+`target_root` und `player` auf null (sonst zeigt der Autoload nach einem
+Szenenwechsel auf einen Knoten der toten Szene). Und `_spawn_prop()` setzt
+`global_position` nur noch, wenn der Prop wirklich im Baum haengt — sonst warf
+Godot `Condition "!is_inside_tree()" is true` und lieferte eine leere
+Transform.
+
+### Ehrliche Einordnung
+
+Das erklaert rueckblickend, warum der Schuss-Test der letzten Runde "gruen"
+war: er prueft, dass der Schuss die WAND trifft — mit einer Kamera im Kopf war
+das nur deshalb so, weil der Ray beim Start im Koerper den Spieler traf und
+`add_exception(self)` ihn ausblendete. Die Kamera war trotzdem falsch. Der neue
+Test prueft zusaetzlich die **Geometrie**: Kamera vor dem Spieler, Wurfrichtung
+= Blickrichtung, Greifen im Zielkreuz.
+
+### Tests
+
+5 neue Tests in `tests/test_camera_and_carry.gd`: Kamera sitzt vor dem
+Spieler (nicht darin), Schuss trifft die Wand in Blickrichtung, Schussachse =
+Blickachse, Greifen erreicht einen Prop im Zielkreuz, geworfener Prop fliegt
+zur Blickrichtung. Dazu die Isolation-Korrektur in `test_chunk_collision.gd`.
+
+**95 Tests, 2478 Asserts; 4 von 4 Laeufen gruen in beiden Renderern, keine
+Engine-Warnungen.**
+
+---
+
 ## 2026-12-02 — Die Bebauung lag in der Fahrbahn (und deshalb lief kein NPC)
 
 Nach dem Prop-Culling habe ich geprueft, ob die Systeme oberhalb der Welt

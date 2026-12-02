@@ -68,6 +68,14 @@ func _ready() -> void:
 
 
 func reset() -> void:
+	# Ziel-Root und Spieler zuruecksetzen: ein neues main.tscn setzt seinen
+	# eigenen chunk_root, aber der Autoload zeigt sonst weiter auf den Knoten
+	# der ALTEN Szene. Die ist zu diesem Zeitpunkt meist schon aus dem Baum
+	# (Beitritt/Austritt passiert verzoegert) — dann warnt der Renderer
+	# ("Condition !is_inside_tree() is true") und die Chunks landen im Nichts.
+	# `main._ready()` bindet beides direkt nach diesem Aufruf neu.
+	target_root = null
+	player = null
 	for coord: Vector2i in _loaded.keys():
 		var node: Variant = _loaded[coord]
 		if node != null and is_instance_valid(node):

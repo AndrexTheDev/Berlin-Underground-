@@ -140,6 +140,11 @@ func test_invisible_ground_has_collision() -> void:
 func test_chunks_are_placed_at_distinct_world_positions() -> void:
 	# Alle 9 GLB-Chunks trugen chunk-lokale Koordinaten und standen deshalb
 	# deckungsgleich auf (0,0,0) — gemessen: 17 GroundBodies uebereinander.
+	# Streamer ZUERST zuruecksetzen: der Autoload traegt die Buchhaltung der
+	# vorherigen Testszene (9 Chunks), waehrend deren Nodes mit der Szene
+	# gestorben sind. Ohne reset() sieht die Warteschleife sofort "9 geladen",
+	# bricht ab, und die NEUE Szene hat noch gar keine Chunks (gemessen: war 0).
+	ChunkStreamer.reset()
 	var main: Node = _main().instantiate()
 	add_child_autofree(main)
 	var streamer: Node = get_node_or_null("/root/ChunkStreamer")

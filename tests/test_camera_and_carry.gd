@@ -1,0 +1,142 @@
+extends GutTest
+## Abnahme: Kamera sitzt dort, wo sie soll — und Schuss/Greifen treffen das,
+## was im Zielkreuz steht.
+##
+## Befund: der SpringArm schloss den Spieler nicht aus und zog die Kamera
+## deshalb in die eigene Kapsel (0 m statt 3,4 m). Zusaetzlich zeigte die
+## Laengsachse in die falsche Richtung: bei positiver `spring_length` setzt
+## Godot die Kamera entlang -Z hinter den Pivot, die Kamera blickt aber in +Z.
+## Ergebnis: der Spieler stand in seiner eigenen Kamera, und jeder Ray startete
+## HINTER ihm — er traf auf dem Weg nach vorn zuerst den eigenen Koerper.
+## Schiessen traf den Spieler, Greifen traf NIE einen Prop.
+
+const CAMERA_BEHIND_TOLERANCE: float = 0.6
+
+var _world: Node3D
+var _player: PlayerController
+
+
+func before_each() -> void:
+	GameState.reset_session()
+	_world = Node3D.new()
+	add_child_autofree(_world)
+	var floor_body := StaticBody3D.new()
+	floor_body.collision_layer = 1
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(400, 1, 400)
+	cs.shape = box
+	cs.position = Vector3(0, -0.5, 0)
+	floor_body.add_child(cs)
+	_world.add_child(floor_body)
+	_player = PlayerController.new()
+	_world.add_child(_player)
+	_player.global_position = Vector3(0, 0.05, 0)
+	GameState.select_weapon(3)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+
+
+func after_each() -> void:
+	GameState.reset_session()
+	for p in get_tree().get_nodes_in_group(&"physics_props"):
+		if is_instance_valid(p):
+			p.queue_free()
+
+
+func _camera() -> Camera3D:
+	return _player.get("camera") as Camera3D
+
+
+func _forward() -> Vector3:
+	return -_camera().global_transform.basis.z
+
+
+func _make_prop(pos: Vector3) -> PhysicsProp3D:
+	var prop := PhysicsProp3D.new()
+	var mi := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(0.5, 0.5, 0.5)
+	mi.mesh = box
+	prop.add_child(mi)
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(0.5, 0.5, 0.5)
+	cs.shape = shape
+	prop.add_child(cs)
+	prop.mass = 12.0
+	_world.add_child(prop)
+	prop.global_position = pos
+	return prop
+
+
+func test_camera_sits_in_front_of_the_player_not_inside_it() -> void:
+	var cam: Camera3D = _camera()
+	var offset: Vector3 = cam.global_position - _player.global_position
+	assert_gt(offset.length(), 2.0,
+		"Kamera steht nicht im Spieler (Abstand %.2f m)" % offset.length())
+	assert_gt(offset.dot(_forward()), 0.0,
+		"Kamera liegt in BLICKrichtung vor dem Pivot, nicht dahinter")
+
+
+func test_shot_matches_forward_axis() -> void:
+	# Wand 12 m voraus (in Blickrichtung).
+	var wall := StaticBody3D.new()
+	wall.collision_layer = 1
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(8, 8, 1)
+	cs.shape = box
+	wall.add_child(cs)
+	_world.add_child(wall)
+	wall.global_position = _player.global_position + _forward() * 12.0 + Vector3(0, 2, 0)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	_player.call("_fire")
+	var ray: RayCast3D = _player.get("_shoot_ray") as RayCast3D
+	assert_true(ray.is_colliding(), "Schuss trifft die Wand")
+	assert_eq(ray.get_collider(), wall, "Schuss trifft die Wand in Blickrichtung")
+	assert_ne(ray.get_collider(), _player, "Schuss trifft nicht den Schuetzen")
+
+
+func test_camera_forward_matches_ray_direction() -> void:
+	# Die Blickachse der Kamera und die Schussrichtung muessen uebereinstimmen,
+	# sonst zeigt das Zielkreuz woanders hin als die Kugel fliegt.
+	var ray: RayCast3D = _player.get("_shoot_ray") as RayCast3D
+	var ray_dir: Vector3 = -ray.global_transform.basis.z
+	assert_almost_eq(ray_dir.dot(_forward()), 1.0, 0.02,
+		"Schussrichtung entspricht der Blickrichtung")
+
+
+func test_grab_reaches_a_prop_in_front() -> void:
+	var prop: PhysicsProp3D = _make_prop(Vector3.ZERO)
+	prop.global_position = _player.global_position + _forward() * 3.0
+	await get_tree().physics_frame
+	# Leicht nach unten schauen, damit der Strahl den Prop auf dem Boden trifft.
+	(_player.get("camera_pivot") as Node3D).rotation.x = -0.45
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var carry = _player.get("carry")
+	assert_true(carry.call("try_grab"), "Prop vor dem Spieler wird gegriffen")
+	assert_true(carry.call("is_holding"), "Prop wird gehalten")
+
+
+func test_thrown_prop_flies_towards_the_crosshair() -> void:
+	var prop: PhysicsProp3D = _make_prop(Vector3.ZERO)
+	prop.global_position = _player.global_position + _forward() * 3.0
+	await get_tree().physics_frame
+	(_player.get("camera_pivot") as Node3D).rotation.x = -0.45
+	await get_tree().physics_frame
+	var carry = _player.get("carry")
+	assert_true(carry.call("try_grab"), "Prop gegriffen")
+	# Nach dem Ausrichten liegt der Prop vor der Kamera auf Brusthoehe — ein
+	# nach unten geneigter Blick zeigt dann unter ihn. Fuer die Wurfrichtung
+	# geradeaus schauen, sonst wird der Wurf nach unten gemessen.
+	(_player.get("camera_pivot") as Node3D).rotation.x = 0.0
+	for i in 10:
+		await get_tree().physics_frame
+	carry.call("release", true)
+	await get_tree().physics_frame
+	assert_gt(prop.linear_velocity.length(), 4.0, "Prop wird geworfen")
+	assert_gt(prop.linear_velocity.normalized().dot(_forward()), 0.8,
+		"Wurfrichtung entspricht der Blickrichtung")

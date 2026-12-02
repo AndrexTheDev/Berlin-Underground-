@@ -75,12 +75,28 @@ func _build_camera() -> void:
 	add_child(camera_pivot)
 	spring_arm = SpringArm3D.new()
 	spring_arm.name = "SpringArm"
-	spring_arm.spring_length = 3.4
+	# NEGATIVE Laenge: der SpringArm zieht die Kamera dann in Blickrichtung
+	# VOR den Pivot statt dahinter. Godot zieht bei positiver Laenge entlang
+	# -Z, die Kamera schaut aber in +Z — bei +3,4 sass sie hinter dem Spieler
+	# und jeder Ray startete HINTER ihm. Gemessen: der Greif-Ray begann bei
+	# z = 29,4 (Spieler bei 26) und traf auf dem Weg nach vorn zuerst den
+	# eigenen Koerper. Bei -3,4 sitzt die Kamera auf Schritthoehe vor der
+	# Brust, das Zielkreuz entspricht dem Strahl und es gibt keine
+	# Selbsttreffer mehr (Kamera-Pivot ist der Kopf, nicht die Kapsel).
+	spring_arm.spring_length = -3.4
 	spring_arm.margin = 0.25
 	spring_arm.collision_mask = (1 << 0) | (1 << 1) | (1 << 5)
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.28
 	spring_arm.shape = sphere
+	# Ohne diese Ausnahme kollidiert der SpringArm mit der EIGENEN Kapsel und
+	# zieht die Kamera auf 0 m zurueck — sie sass damit direkt im Kopf des
+	# Spielers (gemessen: Kamera = Pivot = (0, 1.55, 0), statt 3,4 m dahinter).
+	# Folge: die dritte Person existierte nicht, der Spieler stand in seiner
+	# eigenen Kamera, und jede Blickrichtungsrechnung ueber `-basis.z` zeigte
+	# von der Kapsel weg nach hinten. Genau daran scheiterten Schiessen und
+	# Greifen (der Ray traf entweder den Spieler selbst oder ins Nichts).
+	spring_arm.add_excluded_object(get_rid())
 	camera_pivot.add_child(spring_arm)
 	camera = Camera3D.new()
 	camera.name = "Camera3D"

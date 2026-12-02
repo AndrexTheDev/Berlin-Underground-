@@ -284,7 +284,14 @@ func _spawn_prop(kind: Dictionary, pos: Vector3, parent: Node3D) -> PhysicsProp3
 	cs.shape = shape
 	prop.add_child(cs)
 	parent.add_child(prop)
-	prop.global_position = pos
+	# Nur setzen, wenn der Chunk wirklich im Baum haengt: `global_position` auf
+	# einem Knoten ohne Baum wirft "Condition !is_inside_tree() is true. "
+	# und liefert eine leere Transform zurueck. Passiert im Test, wenn das
+	# Reset des Streamers den Ziel-Root waehrend des Spawns zuruecksetzt.
+	if prop.is_inside_tree():
+		prop.global_position = pos
+	else:
+		prop.position = pos
 	return prop
 
 
