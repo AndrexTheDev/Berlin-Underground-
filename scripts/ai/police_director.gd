@@ -29,6 +29,10 @@ var _spawn_cooldown: float = 0.0
 var _rng := RandomNumberGenerator.new()
 
 
+func _ready() -> void:
+	add_to_group(&"police_director")
+
+
 func setup(p: Node3D) -> void:
 	player = p
 	_rng.seed = 0xC0FFEE

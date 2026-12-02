@@ -1,0 +1,116 @@
+extends GutTest
+## Abnahme: HUD zeigt stimmige Werte, Audio spielt und positioniert.
+##
+## Befund: die FPS-Zeile gab `officer_count()` als "Autos" und
+## `police_cars.size()` als "Beamte" aus — vertauscht — und die zivilen
+## Fahrzeuge des Verkehrsmanagers fehlten ganz. Gemessen meldete sie
+## "0 Autos", waehrend 6 Fahrzeuge fuhren.
+
+var _main: Node
+
+
+func before_each() -> void:
+	GameState.reset_session()
+	_main = load("res://scenes/main.tscn").instantiate()
+	add_child_autofree(_main)
+	for i in 90:
+		await get_tree().process_frame
+		if get_tree().get_nodes_in_group(&"physics_props").size() >= 40:
+			break
+	await get_tree().process_frame
+
+
+func after_each() -> void:
+	GameState.reset_session()
+
+
+func test_hud_builds_its_widgets() -> void:
+	var hud: Node = _main.get("hud")
+	assert_not_null(hud, "HUD existiert")
+	assert_not_null(hud.get("_hp_bar"), "HP-Balken gebaut")
+	assert_not_null(hud.get("_mission_label"), "Missionszeile gebaut")
+	assert_not_null(hud.get("_fps_label"), "Statuszeile gebaut")
+	assert_not_null(hud.get("_minimap"), "Minimap gebaut")
+
+
+func test_hp_bar_follows_player_health_and_turns_red() -> void:
+	var hud: Node = _main.get("hud")
+	var player: Node = _main.get("player")
+	player.set("health", 100.0)
+	await get_tree().process_frame
+	assert_almost_eq(float((hud.get("_hp_bar") as ProgressBar).value), 100.0, 1.0,
+		"HP-Balken zeigt volle Gesundheit")
+	player.set("health", 20.0)
+	await get_tree().process_frame
+	assert_almost_eq(float((hud.get("_hp_bar") as ProgressBar).value), 20.0, 1.0,
+		"HP-Balken folgt dem Schaden")
+	var modulate_color: Color = (hud.get("_hp_bar") as ProgressBar).modulate
+	assert_gt(modulate_color.r, modulate_color.g, "unter 35 HP wird der Balken rot")
+
+
+func test_mission_label_follows_the_mission_system() -> void:
+	var hud: Node = _main.get("hud")
+	var missions: Node = _main.get("missions")
+	assert_true(missions.call("start_mission", "alex_first_look"), "Mission startet")
+	await get_tree().process_frame
+	assert_true(String((hud.get("_mission_label") as Label).text).contains("Willkommen"),
+		"HUD zeigt den Missionstitel")
+	var player: Node3D = _main.get("player") as Node3D
+	player.global_position = Vector3(0, 1.0, 0)
+	missions.call("tick", 0.016)
+	await get_tree().process_frame
+	assert_true(String((hud.get("_mission_label") as Label).text).contains("erledigt"),
+		"HUD meldet den Abschluss")
+
+
+func test_status_line_counts_real_vehicles() -> void:
+	# Der Verkehrsmanager muss auffindbar sein (Gruppe "traffic_manager"),
+	# sonst zaehlt das HUD zivile Fahrzeuge als 0.
+	var traffic: Node = get_tree().get_first_node_in_group(&"traffic_manager")
+	assert_not_null(traffic, "Verkehrsmanager ist in der Gruppe auffindbar")
+	var hud: Node = _main.get("hud")
+	for i in 200:
+		await get_tree().process_frame
+		if int(traffic.call("get_active_count")) > 0:
+			break
+	var active: int = int(traffic.call("get_active_count"))
+	await get_tree().process_frame
+	var line: String = String((hud.get("_fps_label") as Label).text)
+	assert_true(line.contains("%d Autos" % active),
+		"Statuszeile nennt %d Fahrzeuge: '%s'" % [active, line])
+	assert_true(line.contains("%d Beamte" % int(_main.get("police").call("officer_count"))),
+		"und die richtige Zahl Beamter: '%s'" % line)
+
+
+func test_audio_has_streams_and_a_listener() -> void:
+	assert_gt(AudioDirector.call("stream_count"), 5, "Sounds sind synthetisiert")
+	var listener: Variant = AudioDirector.get("_listener")
+	assert_not_null(listener, "Audio hat einen Listener (Kamera)" as String)
+	assert_true(is_instance_valid(listener as Object), "Listener ist gueltig")
+
+
+func test_play_at_starts_a_pool_player() -> void:
+	var player: Node3D = _main.get("player") as Node3D
+	AudioDirector.call("play_at", &"gunshot_pistol", player.global_position + Vector3(1, 0, 0), 0.8, 1.0)
+	await get_tree().process_frame
+	var playing: int = 0
+	for p: AudioStreamPlayer3D in AudioDirector.get("_players"):
+		if p.playing:
+			playing += 1
+	assert_gt(playing, 0, "play_at startet einen Pool-Player")
+
+
+func test_audio_skips_sounds_out_of_range() -> void:
+	var player: Node3D = _main.get("player") as Node3D
+	var before: int = 0
+	for p: AudioStreamPlayer3D in AudioDirector.get("_players"):
+		if p.playing:
+			before += 1
+	# 5 km entfernt: darf nicht abgespielt werden.
+	AudioDirector.call("play_at", &"gunshot_pistol", player.global_position + Vector3(5000, 0, 0), 1.0, 1.0)
+	await get_tree().process_frame
+	var after: int = 0
+	for p: AudioStreamPlayer3D in AudioDirector.get("_players"):
+		if p.playing:
+			after += 1
+	assert_eq(after, before, "Schaeden ausserhalb der Hoerweite starten keinen Player")

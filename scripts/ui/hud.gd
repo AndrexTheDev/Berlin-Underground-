@@ -142,11 +142,21 @@ func _process(_delta: float) -> void:
 		var hp: float = float(player.get("health"))
 		_hp_bar.value = hp
 		_hp_bar.modulate = Color(0.9, 0.2, 0.2) if hp < 35.0 else Color(0.3, 0.85, 0.4)
+	# Reihenfolge war vertauscht: "Autos" zeigte officer_count() (also die
+	# Beamten zu Fuss) und "Beamte" die Polizeifahrzeuge. Zusaetzlich fehlten
+	# die zivilen Fahrzeuge des Verkehrsmanagers ganz. Gemessen: die Zeile
+	# meldete "0 Autos", waehrend 6 Fahrzeuge fuhren.
+	var civilian_cars: int = 0
+	var traffic: Node = get_tree().get_first_node_in_group(&"traffic_manager")
+	if traffic != null and traffic.has_method("get_active_count"):
+		civilian_cars = int(traffic.call("get_active_count"))
+	var police_officers: int = police.officer_count() if police != null else 0
+	var police_cars: int = police.police_cars.size() if police != null else 0
 	_fps_label.text = "%.0f FPS | %d Chunks | %d Autos | %d Beamte" % [
 		Engine.get_frames_per_second(),
 		ChunkStreamer.loaded_chunk_count(),
-		police.officer_count() if police != null else 0,
-		police.police_cars.size() if police != null else 0,
+		civilian_cars + police_cars,
+		police_officers,
 	]
 	_update_weapon_text()
 	_minimap.queue_redraw()

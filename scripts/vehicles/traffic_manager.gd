@@ -31,6 +31,10 @@ var _spawn_points_origin: Vector3 = Vector3(1e9, 0, 0)
 var _rng := RandomNumberGenerator.new()
 
 
+func _ready() -> void:
+	add_to_group(&"traffic_manager")
+
+
 func setup(p: Node3D) -> void:
 	player = p
 	_rng.seed = 0x5EED

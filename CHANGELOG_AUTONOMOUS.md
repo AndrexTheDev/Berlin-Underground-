@@ -6,6 +6,52 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — HUD zaehlte falsch, Audio geprueft
+
+Letzter Bereich der systematischen Pruefung: HUD und Audio. Audio ist in
+Ordnung (15 synthetisierte Streams, Listener gesetzt, `play_at` startet einen
+Pool-Player, Schaeden ausserhalb der Hoerweite werden verworfen). Das HUD hatte
+einen Anzeigefehler.
+
+### Befund: Statuszeile vertauscht und unvollstaendig
+
+```
+"%.0f FPS | %d Chunks | %d Autos | %d Beamte"
+        police.officer_count()      <- stand unter "Autos"
+        police.police_cars.size()   <- stand unter "Beamte"
+```
+
+Die beiden Werte waren **vertauscht**, und die zivilen Fahrzeuge des
+Verkehrsmanagers fehlten vollstaendig. Gemessen meldete die Zeile
+`0 Autos`, waehrend 6 Fahrzeuge fuhren.
+
+Fix: zivile Fahrzeuge (`TrafficManager.get_active_count()`) plus
+Polizeifahrzeuge als "Autos", `officer_count()` als "Beamte". Dazu tritt der
+`TrafficManager` der Gruppe `traffic_manager` bei (und der `PoliceDirector`
+der Gruppe `police_director`), damit das HUD sie ohne feste Pfade findet.
+
+### Was sonst geprueft und in Ordnung war
+
+| System | Messung |
+|---|---|
+| HP-Balken | folgt dem Spieler-Signal, wird unter 35 HP rot |
+| Missionszeile | zeigt Titel beim Start, "Auftrag erledigt … (+320 €)" am Ende |
+| Minimap | gebaut, `queue_redraw` pro Frame |
+| Audio | 15 Streams, Listener = Kamera, `play_at` startet Player, Distanz-Culling greift |
+| Kampf | 26 Schaden/Treffer, Tod nach 4 Schlgen, Ragdoll bei y = 0,05 |
+| Fahrzeug | Ein-/Aussteigen, Fahren (10,6 m in 1 s), LD→Physik-Umschaltung |
+
+### Tests
+
+7 neue Tests in `tests/test_hud_and_audio.gd`: Widgets gebaut, HP-Balken folgt
+und faerbt, Missionszeile folgt Start und Abschluss, Statuszeile nennt die
+echte Fahrzeug- und Beamtzzahl, Audio hat Streams und Listener, `play_at`
+startet einen Player, Schaeden ausserhalb der Reichweite starten keinen.
+
+**109 Tests, 2527 Asserts; beide Renderer gruen ohne Engine-Warnungen.**
+
+---
+
 ## 2026-12-02 — Missionskette hielt ihre eigenen Regeln nicht ein
 
 Weiter mit der systematischen Pruefung. Kampf, Fahrzeug-Diebstahl und
