@@ -14,32 +14,25 @@ Vorbild ist bewusst Postal 2: die Mechaniken sind **situativ komisch, nicht
 effizient**. Sie sollen die Welt lebendig machen, nicht das Balancing
 verschieben. Alle vier sind optional — das Spiel bleibt ohne sie spielbar.
 
-### 1.1 Optionale Ego-Perspektive
+### 1.1 Optionale Ego-Perspektive — ERLEDIGT
 
-**Was:** Umschalter zwischen dritter Person (aktuell) und Ego-Ansicht. Taste
-`V`, jederzeit, ohne Waffe neu zu ziehen. Die Kamera sitzt dann im Kopf des
-Spielers statt davor.
+Umschalter mit `V` (`PlayerController.set_first_person()`), HUD-Zielkreuz
+wechselt die Form (`hud.gd::_is_first_person()`), Tests in
+`tests/test_camera_and_carry.gd` (6 neue Tests).
 
-**Warum optional:** Die dritte Person ist derzeit Pflicht, weil das
-Kamera-Rig (SpringArm, Trageposition, Zielkreuz) auf „Kamera vor dem Körper"
-gebaut ist. Ein harter Umschalt-Fehler hat in dieser Sitzung schon zweimal
-Schießen und Greifen lahmgelegt — deshalb muss der Umschalter die vorhandene
-Logik **wiederverwenden**, nicht eine zweite Variante einführen.
+**Gemessen:**
 
-**Abnahme:**
-* `V` schaltet um; Kamera-Abstand zum Kopf wechselt zwischen ~3,4 m und ~0,1 m.
-* Schuss trifft in beiden Ansichten dieselbe Wand (bestehender Test
-  `test_shot_matches_forward_axis` läuft für beide Modi).
-* Greifen funktioniert in beiden Ansichten (Zielkreuz = Strahl).
-* Der eigene Körper ist in Ego-Ansicht unsichtbar, aber die Kapsel bleibt
-  kollidierbar (kein Durch-die-Wand-Schießen).
-* HUD-Zielkreuz wechselt die Form (Fadenkreuz statt Punkt).
+| Prüfung | Ergebnis |
+|---|---|
+| Kamera-Abstand zum Kopf | 3,40 m (3. Person) ↔ **0,00 m** (Ego) ↔ 3,40 m (zurück) |
+| Blickachse vor/nach Umschalten | `dot = 1,00` (unverändert) |
+| Schuss auf 12-m-Wand | trifft in **beiden** Modi dieselbe Wand |
+| Greifen (Ray 3 m) | funktioniert in beiden Modi, `is_holding = true` |
+| Eigener Körper | Ego unsichtbar, Kapsel bleibt auf Layer 3 mit Maske ≠ 0 |
+| Trageabstand | 2,6 m → 1,3 m (sonst schwebt das Objekt im Blickfeld) |
 
-**Technischer Hinweis:** `spring_arm.spring_length` ist aktuell **negativ**
-(−3,4), damit die Kamera vor dem Spieler sitzt. Ego = `0.0` plus
-`camera.near = 0.05`. Der Umschalter darf `_forward()` nicht verändern —
-alle vier Aufrufstellen (`_fire`, `_melee_hit`, Trageposition, Wurf) hängen
-daran.
+Der Umschalter ändert **nur** das Rig (SpringArm-Länge, Körper-Mesh-Sichtbarkeit,
+Trageabstand); `_forward()` und alle vier Aufrufstellen bleiben unangetastet.
 
 ### 1.2 Pinkeln (Bedürfnis-System)
 
@@ -190,7 +183,7 @@ Statistik ab, Kollision deckt alle Grundrisse.
 ## 4. Reihenfolge (Vorschlag)
 
 1. ~~**2.1 MultiMesh-Props**~~ — **erledigt** (130 → 120 Draw Calls, gemessen).
-2. **1.1 Ego-Ansicht** — klein, aber berührt Kamera-Rig (Vorsicht).
+2. ~~**1.1 Ego-Ansicht**~~ — **erledigt** (3,40 m ↔ 0,00 m, Blickachse `dot = 1,00`).
 3. **1.2 Pinkeln** — nutzt vorhandenes Decal-System, hohe Wirkung/ Aufwand.
 4. **1.3 Brennbare Spur** — Kettenreaktion, braucht Partikel-Umbau.
 5. **1.4 Skateboard** — neue Physik, zuletzt.

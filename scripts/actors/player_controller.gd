@@ -27,6 +27,24 @@ var spring_arm: SpringArm3D = null
 var carry: GravityCarryComponent = null
 var weapon_holder: Node3D = null
 var current_vehicle: Node3D = null
+## Ego-Ansicht (Taste V). Standard ist die dritte Person; der Umschalter ist
+## rein optional und aendert NUR das Kamera-Rig, nicht die Blickachsen.
+var first_person: bool = false
+
+## Kamera-Abstand in der dritten Person (negativ = vor dem Pivot, siehe
+## `_build_camera`). In der Ego-Ansicht sitzt die Kamera im Kopf: 0.0.
+const THIRD_PERSON_SPRING: float = -3.4
+const FIRST_PERSON_SPRING: float = 0.0
+## Radius der Charakterkapsel. In der Ego-Ansicht muss die Near-Plane INNERHALB
+## der Kapsel liegen, sonst sieht man beim Anlehnen an eine Wand durch sie
+## hindurch (0,05 m < 0,36 m).
+const FIRST_PERSON_NEAR: float = 0.05
+const THIRD_PERSON_NEAR: float = 0.05
+## Trageabstand der dritten Person (vorher fest in GravityCarryComponent).
+const THIRD_PERSON_CARRY_DISTANCE: float = 2.6
+## Trageabstand in der Ego-Ansicht: naeher, sonst schwebt das Objekt dort, wo
+## in der dritten Person die Kamera war.
+const FIRST_PERSON_CARRY_DISTANCE: float = 1.3
 
 var _pitch: float = 0.0
 var _gravity: float = 24.0
@@ -34,6 +52,7 @@ var _weapon_cooldown: float = 0.0
 var _shoot_ray: RayCast3D = null
 var _interact_ray: RayCast3D = null
 var _hud: Node = null
+var _body_mesh: MeshInstance3D = null
 
 
 func _ready() -> void:
@@ -56,6 +75,7 @@ func _build_body() -> void:
 	shape.position = Vector3(0, 0.9, 0)
 	add_child(shape)
 	var mesh := MeshInstance3D.new()
+	_body_mesh = mesh
 	var cap := CapsuleMesh.new()
 	cap.radius = 0.36
 	cap.height = 1.8
@@ -201,6 +221,8 @@ func _process(_delta: float) -> void:
 		GameState.cycle_weapon(1)
 	if Input.is_action_just_pressed("weapon_prev"):
 		GameState.cycle_weapon(-1)
+	if Input.is_action_just_pressed("toggle_view"):
+		set_first_person(not first_person)
 
 
 func _try_interact() -> void:
@@ -265,6 +287,33 @@ func exit_vehicle() -> void:
 
 func get_camera() -> Camera3D:
 	return camera
+
+
+## Umschalten zwischen dritter Person und Ego-Ansicht.
+##
+## Bewusst NUR das Rig: `_forward()` und alle vier Aufrufstellen (Schiessen,
+## Nahkampf, Trageposition, Wurf) haengen an der Kamera-Blickachse und bleiben
+## unveraendert. Genau daran sind fruehere Kamera-Fixes gescheitert.
+func set_first_person(enabled: bool) -> void:
+	first_person = enabled
+	if spring_arm != null:
+		spring_arm.spring_length = FIRST_PERSON_SPRING if enabled else THIRD_PERSON_SPRING
+		# In der Ego-Ansicht darf der SpringArm die Kamera nicht am Kopf
+		# "herausziehen"; der Shape-Cast wuerde bei 0 Laenge ohnehin nichts tun.
+		spring_arm.collision_mask = 0 if enabled else ((1 << 0) | (1 << 1) | (1 << 5))
+	if camera != null:
+		camera.near = FIRST_PERSON_NEAR if enabled else THIRD_PERSON_NEAR
+	# Der eigene Koerper wird unsichtbar, die Kapsel bleibt kollidierbar.
+	# `visible` auf dem CharacterBody wuerde auch Kamera und Waffe abschalten,
+	# deshalb nur das Koerper-Mesh.
+	if _body_mesh != null:
+		_body_mesh.visible = not enabled
+	if carry != null:
+		carry.carry_distance = FIRST_PERSON_CARRY_DISTANCE if enabled else THIRD_PERSON_CARRY_DISTANCE
+
+
+func is_first_person() -> bool:
+	return first_person
 
 
 # ------------------------------------------------------------------ Kampf

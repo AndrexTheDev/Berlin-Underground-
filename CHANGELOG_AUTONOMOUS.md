@@ -6,6 +6,35 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — Optionale Ego-Ansicht (Taste V)
+
+`PlayerController.set_first_person()`, gebunden an `toggle_view` (V, neu in
+`project.godot`). Der Umschalter aendert **ausschliesslich das Rig**:
+`spring_arm.spring_length` (−3,4 ↔ 0,0), `camera.near` (0,05 bleibt, wichtig:
+kleiner als der Kapselradius 0,36), Sichtbarkeit des Koerper-**Meshes**
+(nicht des CharacterBody, sonst waeren Kamera und Waffe weg) und
+`carry.carry_distance` (2,6 → 1,3 m, sonst schwebt das getragene Objekt im
+Blickfeld). `_forward()` bleibt unberuehrt — daran haengen Schiessen, Nahkampf,
+Trageposition und Wurf.
+
+Das HUD-Zielkreuz wechselt die Form: in der Ego-Ansicht ein geschlossenes
+Fadenkreuz mit Mittelpunkt, in der dritten Person der offene Punkt-Kreis.
+
+**Gemessen:** Kamera-Abstand zum Kopf 3,40 m → **0,00 m** → 3,40 m;
+Blickachse vor/nach `dot = 1,00`; Schuss trifft auf 12 m in beiden Modi
+dieselbe Wand; Greifen funktioniert in beiden Modi; Koerper-Mesh unsichtbar
+bei unveraenderter Kollision (Layer 3, Maske ≠ 0).
+
+**Fehler beim Testen (nicht im Code):** der Greif-Test legte den Prop in der
+Ego-Ansicht 2 m voraus — dort sitzt die Kamera 1,55 m hoeher, der nach unten
+geneigte Strahl lief ueber den Prop hinweg und traf den Boden bei 3,25 m.
+Bei 3 m Entfernung greift er. Die Testgeometrie ist jetzt kommentiert.
+
+**Stand: 124 Tests / 2575 Asserts**, `mobile` und `gl_compatibility` je
+124/124, `bad=0`. Benchmark unveraendert (120 Draw Calls, 6,765 ms).
+
+---
+
 ## 2026-12-02 — Roadmap + MultiMesh-Props (Draw Calls 130 -> 120)
 
 ### Roadmap angelegt

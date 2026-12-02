@@ -129,12 +129,31 @@ func _build_ui() -> void:
 	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_crosshair.draw.connect(func() -> void:
 		var c: Vector2 = Vector2.ZERO
-		_crosshair.draw_line(c + Vector2(-9, 0), c + Vector2(-3, 0), Color(1, 1, 1, 0.8), 1.5)
-		_crosshair.draw_line(c + Vector2(3, 0), c + Vector2(9, 0), Color(1, 1, 1, 0.8), 1.5)
-		_crosshair.draw_line(c + Vector2(0, -9), c + Vector2(0, -3), Color(1, 1, 1, 0.8), 1.5)
-		_crosshair.draw_line(c + Vector2(0, 3), c + Vector2(0, 9), Color(1, 1, 1, 0.8), 1.5)
+		var col := Color(1, 1, 1, 0.8)
+		# Ego-Ansicht: geschlossenes Fadenkreuz mit Mittelpunkt (klassischer
+		# Shooter-Look). Dritte Person: offener Punkt-Kreis, weil das Zielkreuz
+		# dort auch die Trageposition markiert.
+		if _is_first_person():
+			_crosshair.draw_line(c + Vector2(-8, 0), c + Vector2(-2, 0), col, 1.5)
+			_crosshair.draw_line(c + Vector2(2, 0), c + Vector2(8, 0), col, 1.5)
+			_crosshair.draw_line(c + Vector2(0, -8), c + Vector2(0, -2), col, 1.5)
+			_crosshair.draw_line(c + Vector2(0, 2), c + Vector2(0, 8), col, 1.5)
+			_crosshair.draw_circle(c, 1.2, col)
+		else:
+			_crosshair.draw_line(c + Vector2(-9, 0), c + Vector2(-3, 0), col, 1.5)
+			_crosshair.draw_line(c + Vector2(3, 0), c + Vector2(9, 0), col, 1.5)
+			_crosshair.draw_line(c + Vector2(0, -9), c + Vector2(0, -3), col, 1.5)
+			_crosshair.draw_line(c + Vector2(0, 3), c + Vector2(0, 9), col, 1.5)
 	)
 	root.add_child(_crosshair)
+
+
+## Ist der Spieler gerade in der Ego-Ansicht? Das Zielkreuz wechselt dann die
+## Form (Fadenkreuz mit Mittelpunkt statt offenem Punkt-Kreis).
+func _is_first_person() -> bool:
+	if player == null or not is_instance_valid(player):
+		return false
+	return bool(player.get("first_person"))
 
 
 func _process(_delta: float) -> void:
