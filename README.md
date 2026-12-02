@@ -54,7 +54,7 @@ tools/blender/run_bpy.sh tools/render_world.py -- --focus 4,4 --radius 2
 | `RUN_AND_OPTIMIZE.md` | Engine-Build, Start, Tests, Performance-Stellschrauben, Messwerte |
 | `ASSETS_LICENSE_MANIFEST.md` | Jede Datei mit Quelle und Lizenz; Verbotsliste |
 | `CHANGELOG_AUTONOMOUS.md` | Arbeitsprotokoll inkl. Selbstheilungs-Ereignissen |
-| `ROADMAP.md` | Geplante Features (Ego-Ansicht, Pinkeln, Feuerspur, Skateboard) mit Abnahmekriterien |
+| `ROADMAP.md` | Geplante Features (Ego-Ansicht, Pinkeln, Feuerspur, Skateboard) mit Abnahmekriterien; erledigte Punkte sind als solche markiert |
 | `docs/ASSET_PIPELINE.md` | Wie Chunks, Props, Gibs entstehen (inkl. bpy-Renderings) |
 | `docs/MCP_NOTES.md` | Status der `@satelliteoflove/godot-mcp`-Anbindung |
 | `docs/ATTRIBUTION.md` | Attributionsblock für Auslieferung mit OSM/LoD2 |

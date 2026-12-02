@@ -107,9 +107,18 @@ func _bench_prop_culling(main_node: Node) -> void:
 		culler.call("step_batched")
 	var batch_us: float = float(Time.get_ticks_usec() - t1) / 1000.0 / 8.0
 	var props: Array[Node] = get_tree().get_nodes_in_group(&"physics_props")
+	var batcher: Node = main_node.get("prop_batcher")
+	# Gebatchte Props haben ihre eigene MeshInstance3D aus und werden von der
+	# MultiMesh-Kopie gezeichnet. Ohne diese Abfrage zaehlt der Benchmark sie
+	# als "ausgeblendet" und der Bericht waere geschmeichelt.
 	var visible_props: int = 0
 	var frozen_props: int = 0
+	var batched_props: int = 0
 	for p in props:
+		if batcher != null and bool(batcher.call("is_batched", p)):
+			batched_props += 1
+			visible_props += 1
+			continue
 		var seen: bool = false
 		for mi: Node in p.find_children("*", "MeshInstance3D", true, false):
 			if (mi as MeshInstance3D).visible:
@@ -117,9 +126,12 @@ func _bench_prop_culling(main_node: Node) -> void:
 				break
 		if seen:
 			visible_props += 1
-		if (p as RigidBody3D).freeze:
 			frozen_props += 1
 	_results["props_visible"] = visible_props
+	_results["props_batched"] = batched_props
+	if batcher != null:
+		_results["prop_batches"] = int(batcher.call("batched_group_count"))
+		_results["prop_batch_instances"] = int(batcher.call("instance_count_total"))
 	_results["props_culled"] = props.size() - visible_props
 	_results["props_frozen"] = frozen_props
 	_results["prop_cull_step"] = "%.3f ms" % step_us
@@ -151,7 +163,24 @@ func _bench_world() -> void:
 			break
 	for i in 20:
 		await get_tree().physics_frame
+	# Auf den Ruhezustand warten statt eine feste Frame-Zahl zu messen: frisch
+	# gespawnte Schilder kippeln die ersten Sekunden. Gemessen wurde dadurch
+	# props_visible = 15..18 je nach Zufall (rutschende Props sind zu Recht
+	# nicht gebatcht) — der Wert schwankte also mit dem Messzeitpunkt.
+	var settle_frames: int = 0
+	for i in 180:
+		var movers: int = 0
+		for p in get_tree().get_nodes_in_group(&"physics_props"):
+			var rb := p as RigidBody3D
+			if is_instance_valid(rb) and not rb.sleeping and not rb.freeze \
+					and rb.linear_velocity.length() > 0.35:
+				movers += 1
+		if movers == 0:
+			break
+		settle_frames += 1
+		await get_tree().physics_frame
 	var build_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
+	_results["prop_settle_frames"] = settle_frames
 	_results["main_scene_build"] = "%.2f ms" % build_ms
 	var streamer: Node = get_node_or_null("/root/ChunkStreamer")
 	var streamer_loaded: int = -1

@@ -13,6 +13,7 @@ var actor_root: Node3D = null
 var prop_root: Node3D = null
 var traffic: TrafficManager = null
 var prop_culler: PropCuller = null
+var prop_batcher: PropBatcher = null
 var police: PoliceDirector = null
 var missions: MissionSystem = null
 var hud: GameHUD = null
@@ -82,6 +83,17 @@ func _build_containers() -> void:
 	prop_culler = PropCuller.new()
 	prop_culler.name = "PropCuller"
 	add_child(prop_culler)
+	# Ruhende Props werden als MultiMesh gezeichnet: 6 Arten = 6 Draw Calls
+	# statt 101. Der Batcher kennt nur die Darstellung, die Physik bleibt am
+	# RigidBody. Reihenfolge: Culler zuerst (er entscheidet sichtbar), dann
+	# Batcher (er zieht die Transforms nach) — im Baum ist es umgekehrt, weil
+	# `_process` in Baumreihenfolge laeuft, deshalb `process_priority`.
+	prop_batcher = PropBatcher.new()
+	prop_batcher.name = "PropBatcher"
+	prop_batcher.process_priority = 1
+	add_child(prop_batcher)
+	prop_culler.attach_batcher(prop_batcher)
+	prop_batcher.attach_culler(prop_culler)
 
 
 func _build_player() -> void:

@@ -128,18 +128,27 @@ die Funktion unwartbar.
 
 ## 2. Technische Hebel (offen)
 
-### 2.1 Props im Stillstand in ein MultiMesh (Draw Calls 17 → ~6)
+### 2.1 Props im Stillstand in ein MultiMesh — ERLEDIGT
 
-Der letzte große Performance-Posten. Ruhende Props innerhalb der Cull-Distanz
-in ein `MultiMeshInstance3D` je Prop-Art legen: **~17 → ~6 Draw Calls**.
+Umgesetzt in `scripts/world/prop_batcher.gd`, Verdrahtung in `main.gd` und
+`prop_culler.gd`, Tests in `tests/test_prop_batcher.gd` (10 Tests).
 
-**Aufwand:** hoch. `PhysicsProp3D` ist ein Node mit Mesh-Kind; die Instanz-
-Transform muss synchron gehalten und beim Aufwecken (Impuls, Tragen, Feuer)
-wieder herausgenommen werden. Der `PropCuller` liefert dafür schon die
-Zustandsinformation (sichtbar/eingefroren).
+**Gemessen:** `draw_calls_estimate` **130 → 120** (dreimal reproduziert), 15 von
+15 sichtbaren Props gebatcht, 6 Batches (eine je Prop-Art),
+`process_frame_avg` unverändert 6,76 ms, `props_visible` unverändert 15–17.
 
-**Abnahme:** Benchmark zeigt `draw_calls_estimate` ≤ 120 (heute 130–132) bei
-identischem `props_visible`; alle bestehenden Tests bleiben grün.
+Kein reines „17 → 6": 120 statt 6, weil der Prop-Anteil nur 15 der 130 Draw
+Calls war (Chunks 83, NPCs 13, Sonstiges 13). Der Rest ist 2.1 nicht zurechenbar.
+
+Was dabei gelernt wurde (steht im Code):
+* `MultiMesh.get_instance_transform()` liefert headless die Identität — der
+  Batcher merkt sich deshalb selbst, was er geschrieben hat (`written_transform`).
+* Ein freigegebenes Objekt vergleicht sich in GDScript mit `null` als **wahr**;
+  nur `typeof(v) == TYPE_NIL` unterscheidet Leerstellen von Leichen.
+* Hysterese muss richtig herum sein: `STATIC_SPEED` < `WAKE_SPEED`, sonst
+  flackert ein langsam rutschender Prop jeden Frame zwischen Batch und Mesh.
+* Der Culler bleibt die Autorität für sichtbar/unsichtbar; der Batcher fragt
+  `is_culled()`, sonst machen beide sich gegenseitig die Arbeit kaputt.
 
 ### 2.2 Brücken-Kreuzungen begehbar machen
 
@@ -180,7 +189,7 @@ Statistik ab, Kollision deckt alle Grundrisse.
 
 ## 4. Reihenfolge (Vorschlag)
 
-1. **2.1 MultiMesh-Props** — messbarer Gewinn, kein Gameplay-Risiko.
+1. ~~**2.1 MultiMesh-Props**~~ — **erledigt** (130 → 120 Draw Calls, gemessen).
 2. **1.1 Ego-Ansicht** — klein, aber berührt Kamera-Rig (Vorsicht).
 3. **1.2 Pinkeln** — nutzt vorhandenes Decal-System, hohe Wirkung/ Aufwand.
 4. **1.3 Brennbare Spur** — Kettenreaktion, braucht Partikel-Umbau.

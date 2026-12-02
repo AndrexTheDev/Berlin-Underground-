@@ -171,22 +171,34 @@ MEASURED = {
 NPC_DRAW_CALLS = 1
 
 
+# Sichtbare Prop-Arten im Benchmark. Ruhende Props einer Art stecken in EINEM
+# MultiMesh (scripts/world/prop_batcher.gd): fuenf Kisten = ein Draw Call.
+PROP_KINDS_VISIBLE = 6
+
+
 def measured_draw_calls(npc_cull: bool = True, npc_visible_share: float = 0.22,
-                        prop_cull: bool = True) -> int:
+                        prop_cull: bool = True, prop_batch: bool = True) -> int:
     """Draw Calls wie im Benchmark gemessen.
 
-    215 ohne jedes Culling, 133 mit Prop-Culling (headless gemessen; NPC-Culling
-    wirkt headless nicht, deshalb rechnet der Benchmark die 18 NPC-Meshes voll).
+    215 ohne jedes Culling, 133 mit Prop-Culling, 120 mit Prop-Batching
+    (headless gemessen; NPC-Culling wirkt headless nicht, deshalb rechnet der
+    Benchmark die 18 NPC-Meshes voll).
 
     npc_cull=True beruecksichtigt das Distanz-Culling in scripts/main.gd:
     NPCs werden ab 55 m abgeschaltet. Bei 18 NPCs im 20-160-m-Radius sind
     ~22 % gleichzeitig in Reichweite (gemessene Verteilung der Spawn-Distanzen).
-    prop_cull=True nimmt die 19 sichtbaren statt aller 101 Props an
+    prop_cull=True nimmt die sichtbaren statt aller 101 Props an
     (scripts/world/prop_culler.gd, CULL_DISTANCE = 110 m).
+    prop_batch=True rechnet ruhende Props je ART als einen Draw Call
+    (scripts/world/prop_batcher.gd, gemessen: 15 von 15 sichtbaren Props
+    gebatcht, 6 Batches). Aktive, getragene und fliegende Props bleiben
+    einzeln — deshalb der Aufschlag ""+2"".
     """
     npc_nodes = MEASURED["humanoids"] * NPC_DRAW_CALLS
     npcs = npc_nodes if not npc_cull else int(round(npc_nodes * npc_visible_share))
     props = MEASURED["props_visible"] if prop_cull else MEASURED["props"]
+    if prop_cull and prop_batch:
+        props = min(props, PROP_KINDS_VISIBLE + 2)
     return MEASURED["chunks_glb"] + props + npcs + MEASURED["other"]
 
 
@@ -325,7 +337,9 @@ def main(argv=None) -> int:
     print(f"Dreiecke pro Frame     {result['triangles']:,}".replace(",", " "))
     print(f"gemessene Draw Calls   {measured_draw_calls()} "
           f"(davon {int(round(MEASURED['humanoids'] * 0.22))} von NPCs und "
-          f"{MEASURED['props_visible']} von Props in Sichtweite)")
+          f"{min(MEASURED['props_visible'], PROP_KINDS_VISIBLE + 2)} von Props "
+          f"in Sichtweite; {MEASURED['props_visible']} Props sichtbar, aber je "
+          f"Art ein Batch)")
     print()
 
     for name, res in results.items():

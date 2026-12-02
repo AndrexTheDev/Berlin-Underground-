@@ -6,6 +6,78 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — Roadmap + MultiMesh-Props (Draw Calls 130 -> 120)
+
+### Roadmap angelegt
+
+Es gab keine Roadmap im Repo. `ROADMAP.md` haelt jetzt die vier vom Nutzer
+gewuenschten Mechaniken mit Abnahmekriterien fest (Ego-Ansicht, Pinkeln,
+brennbare Benzin-/Alkoholspur, Skateboard mit Anhaengen an Fahrzeuge) und
+trennt sie von den technischen Hebeln (Bruecken-Kreuzungen, Bebauungsdichte,
+LoD2). Abschnitt 3 listet explizit, was **nicht** geplant ist.
+
+### Punkt 2.1 umgesetzt: ruhende Props als MultiMesh
+
+Befund: Der `PropCuller` blendet 84–86 von 101 Props aus, aber jeder der 15–17
+sichtbaren Props war weiter ein eigener `MeshInstance3D` = ein Draw Call.
+Gemeinsame Materialien/Meshes hatten das gemessen **nicht** gesenkt (Godots
+Auto-Batching greift bei verschiedenen Transforms nicht).
+
+`scripts/world/prop_batcher.gd` legt die ruhenden Props **je Art** in einen
+`MultiMeshInstance3D` (Einheits-Box, Groesse im Instanz-Transform). Der
+Culler bleibt die Autoritaet fuer sichtbar/unsichtbar, der Batcher fragt
+`is_culled()`; beim Aufwecken (Impuls, Tragen, Feuer, Chunk-Ende) wird der Prop
+aus dem Batch genommen und sein eigenes Mesh wieder eingeschaltet.
+
+**Gemessen (3 Laeufe, identisch):**
+
+| Wert | vorher | nachher |
+|---|---|---|
+| `draw_calls_estimate` | 130–132 | **120** |
+| sichtbare Props | 15–17 | 15–17 (unveraendert) |
+| davon gebatcht | 0 | 15 (6 Batches) |
+| `process_frame_avg` | 6,78 ms | 6,76 ms |
+
+Praktisch nachgemessen: naechster Prop (53 m, gebatcht) greifen → `carried=true`,
+aus dem Batch genommen, eigenes Mesh an; werfen → zurueck im Batch bei Ruhe.
+
+### Drei Fehler, die dabei auffielen (und im Code dokumentiert sind)
+
+1. **Hysterese invertiert.** `STATIC_SPEED = 1,0` > `WAKE_SPEED = 0,75` bedeutete:
+   ein mit 0,8 m/s nachrutschender Prop wurde jeden Frame aufgenommen und sofort
+   wieder verworfen. Gemessen: 2 von 17 sichtbaren Props blieben dauerhaft
+   Einzel-Mesh. Jetzt 0,35 (aufnehmen) vs. 0,75 (rauswerfen).
+2. **Freigegebenes Objekt == null.** `props[slot] as PhysicsProp3D` auf eine
+   tote Node warf "Trying to cast a freed object", und der Vorabcheck
+   `value == null` war fuer Leichen **wahr**, sodass sie als "leerer Slot"
+   uebersprungen wurden und mit toter Referenz im Puffer blieben. Nur
+   `typeof(v) == TYPE_NIL` unterscheidet beides.
+3. **Benchmark mass den Ladezustand.** Frisch gespawnter Schilder kippeln die
+   ersten Sekunden; mit fester Frame-Zahl schwankte `props_visible` zwischen 14
+   und 18. Der Benchmark wartet jetzt auf den Ruhezustand
+   (`prop_settle_frames`, gemessen 3–7 Frames) — seither sind die Zahlen
+   reproduzierbar.
+
+`MultiMesh.get_instance_transform()` ist headless wertlos (liefert die
+Identitaet). Der Batcher merkt sich deshalb selbst, was er geschrieben hat
+(`written_transform`) — nur so ist die Zuordnung Prop → Instanz testbar.
+
+### Tests
+
+`tests/test_prop_batcher.gd` — 10 Tests: Bündelung je Art, getrennte Batches
+je Art, Transform/Groesse, fliegende Props bleiben einzeln, getragene Props
+verlassen den Batch, ausgeblendete Props werden nicht wieder gebatcht,
+Culling entfernt einen gebatchten Prop, tote Props geben ihren Slot frei
+(inkl. Abschneiden der End-Leerstelle), `reset()` stellt alles wieder her.
+
+**Stand: 118 Tests / 2558 Asserts**, `mobile` und `gl_compatibility` je
+118/118, `bad=0`, keine Engine-Warnungen.
+
+`tools/gpu_budget.py` rechnet jetzt mit dem Batching (`PROP_KINDS_VISIBLE = 6`):
+gemessene Draw Calls 108 statt 117 im 3x3-Grid.
+
+---
+
 ## 2026-12-02 — HUD zaehlte falsch, Audio geprueft
 
 Letzter Bereich der systematischen Pruefung: HUD und Audio. Audio ist in
