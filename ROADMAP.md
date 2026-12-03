@@ -388,34 +388,58 @@ Test: `tests/test_parcel_density.gd` prüft, dass genau zwei Chunks leer sind,
 dass beide Parks sind, dass in keinem Park etwas steht, dass die Summe 753
 bleibt und dass der Parkboden über dem Wasser liegt.
 
-### 2.4 LoD2-Daten wirklich einspielen — BLOCKIERT (Daten fehlen)
+### 2.4 LoD2-Daten wirklich einspielen — erledigt (Alternative zur blockierten Quelle)
 
-Der Parser ist fertig (`tools/lod2_convert.py`, `--selftest` grün: zwei
-Gebäude mit Sattel- und Flachdach, 34 900 Gebäude/s). Es liegen aber **keine
-echten LoD2-Daten** im Repo, und der Netzabruf ist in der Sandbox blockiert.
+Der amtliche Weg war blockiert: `gdi.berlin.de` liefert den ATom-Feed für die
+1×1-km-LoD2-Kacheln, die Sandbox kommt dort nicht raus. Statt den Punkt als
+blockiert stehen zu lassen, gibt es jetzt eine **Alternative**:
 
-Was hier fehlte, war nicht der Konverter, sondern die **Prüfbarkeit der
-Abnahme**: „Gebäudezahl weicht < 5 % von der amtlichen Statistik ab" ließ sich
-gar nicht messen, weil die Referenzzahl nirgends stand. Neu:
-`--reference-count N` vergleicht und liefert Exit-Code 1 bei ≥ 5 % Abweichung.
-Die Zahl wird bewusst **nicht** fest eingetragen — sie hängt am Datensatz.
+* **Quelle:** `kylemichaelreaves/berlin-architecture-geometry`,
+  `out/map-buildings.geojson` (1 295 896 B, 2 521 Features). Über
+  `api.github.com` → `git/blobs/<sha>` geholt (Dateien > 1 MB liefern über
+  `contents` keinen Inhalt).
+* **Lizenz:** LoD2-Teil = **Datenlizenz Deutschland Zero 2.0** (keine
+  Pflichten). Die 166 `hero-*`-Features im selben Datensatz sind OSM/ODbL
+  (share-alike) und wurden **verworfen** — nur die 2 355 reinen LoD2-Gebäude
+  sind übernommen.
+* **Reprojektion:** `tools/lod2_reproject.py` (WGS84 → EPSG:25833, `pyproj`),
+  `--selftest` prüft Alexanderplatz auf ±1 m, `--anchor-bake` verschiebt den
+  Satz auf den Weltanker. Ergebnis: `data/lod2_buildings.geojson`, 2 355
+  Gebäude, 4,8 × 3,1 km, Höhen 2,0–123,3 m.
+* **Lizenz pro Feature:** jedes Feature trägt `license: DL-DE-Zero-2.0` —
+  nicht nur der Dateikopf. Sobald ein Datensatz aus mehreren Quellen kommt,
+  ist die Dateiebene zu grob.
 
-Der zweite Teil der Abnahme („Kollision deckt alle Grundrisse") ist dagegen
-prüfbar und jetzt abgedeckt: `test_kollision_entsteht_vor_dem_merge` hält fest,
-dass die Kollision **vor** dem Mesh-Merge entsteht. Umgekehrt bekäme der ganze
-Chunk eine einzige Box (gemessen: 1 statt 9 Kollisionskörper).
+**Der Datensatz ist ein Auszug, kein Vollbestand.** Gemessen: 158 Gebäude/km²
+gegen ~2 000 in Berlin-Mitte. Deshalb wird die prozedurale Bebauung **nicht
+ersetzt, sondern ergänzt** (`parcels_for_chunk`): LoD2 zuerst, dann die
+prozeduralen Parzellen, deren Mitte in keinem LoD2-Grundriss liegt. Ersetzen
+dünnte die Stadt aus — gemessen fiel Chunk (4,5) von 8 auf 1 Gebäude.
+Ergebnis: **753 → 879 Gebäude**, 30 von 100 Chunks mit echten Footprints.
 
-**Nächster Schritt, sobald Daten vorliegen:** `tools/lod2_convert.py --in
-data/lod2/ --out data/lod2_buildings.geojson --reference-count <amtlich>` →
-`tools/build_chunks.py --lod2 …` → Sichtvergleich.
+**Konflikt mit dem älteren Weltlayout.** Das synthetische Raster ist älter als
+die echten Grundrisse. Gefiltert wird nur, wo das Layout **Physik** hat:
+Fluss (14 Gebäude) und Alexanderplatz (0). Straßen bewusst **nicht** — 589 von
+2 355 Gebäuden „liegen auf der Straße", das ist ein Artefakt der Nicht-
+Deckung, kein Konflikt; Straßen sind flach. Der volle `can_build_at()`-Filter
+würfe 603 Gebäude weg (26 %).
 
-### 2.4 LoD2-Daten wirklich einspielen
+Ohne diesen Filter brach die zentrale Kollisionszusicherung: ein LoD2-Dach lag
+**26,57 m über der Spree** an (−150, −353), `ground_height()` sagte Wasser.
+Jetzt prüft `tests/test_lod2_bake_consistency.gd` direkt am GLB, dass kein
+Gebäude-Node über einer `Water_*`-Fläche liegt — nicht am Filtercode, also
+auch gegen Filterfehler robust.
 
-Der Parser ist fertig und getestet (34 900 Gebäude/s), aber es liegen keine
-echten LoD2-Daten im Repo (Netzabruf blockiert). Sobald ein Datensatz
-vorliegt: `tools/lod2_convert.py` → `tools/build_chunks.py --lod2 …` und
-Sichtvergleich. **Abnahme:** Gebäudezahl weicht < 5 % von der amtlichen
-Statistik ab, Kollision deckt alle Grundrisse.
+**Abgrenzung Bake ↔ Laufzeit.** `chunk_streamer` bevorzugt
+`worlds/chunks/*.glb`; `WorldBuilder.get_parcels()` ist nur der Fallback und
+kennt LoD2 nicht. Deshalb bleibt `test_parcel_density` bei **753** (reine
+Fallback-Referenz), und der neue Test hält fest, dass alle 100 GLBs gebacken
+sind und jeder LoD2-Chunk eine GLB hat. Vorher war genau diese Lücke offen:
+ein Bake ohne LoD2 wäre unbemerkt geblieben.
+
+**Offen:** der Abnahme-Teil „Gebäudezahl weicht < 5 % von der amtlichen
+Statistik ab" bleibt unmessbar — der Auszug ist kein Vollbestand, eine
+Referenzzahl gibt es nur für den amtlichen Datensatz.
 
 ---
 

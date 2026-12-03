@@ -690,6 +690,7 @@ def _load_lod2():
     with open(LOD2_PATH, "r", encoding="utf-8") as f:
         doc = json.load(f)
     by_chunk = {}
+    skipped = [0]
     for feature in doc.get("features", []):
         ring = feature["geometry"]["coordinates"][0]
         if len(ring) < 4:
@@ -701,6 +702,19 @@ def _load_lod2():
         # verschieben sie auf den Weltmittelpunkt (Alexanderplatz-Umgebung).
         wx = cx_m - 392460.0
         wz = cz_m - 5820560.0
+        # Das Weltlayout ist aelter als die LoD2-Daten und hat dort Vorrang,
+        # wo es PHYSIK hat: Wasser (y = -1.2) und Alexanderplatz. Ein Gebaeude
+        # im Fluss brach die Kollision (gemessen: 26,57 m Dach ueber dem Wasser
+        # bei (-150, -353)).
+        #
+        # Strassen dagegen NICHT filtern: das synthetische Raster deckt sich
+        # nicht mit dem echten — 589 von 2355 Gebaeuden "liegen auf der
+        # Strasse", das ist ein Artefakt, kein Konflikt. Strassen sind flach,
+        # dort stoert ein Gebaeude die Kollision nicht. Voller
+        # `can_build_at()`-Filter wuerfe 603 Gebaeude weg (26 %).
+        if is_river_only(wx, wz) or is_plaza(wx, wz):
+            skipped[0] += 1
+            continue
         cx = int(math.floor((wx + WORLD_HALF) / CHUNK_SIZE))
         cy = int(math.floor((wz + WORLD_HALF) / CHUNK_SIZE))
         props = feature.get("properties", {})
@@ -713,14 +727,49 @@ def _load_lod2():
             "height": height,
             "style": "beton",
         })
+    if skipped[0]:
+        print("LoD2: %d Gebaeude verworfen (Fluss/Platz im Weltlayout)"
+              % skipped[0])
     _lod2_cache = by_chunk
     return _lod2_cache
 
 
 def parcels_for_chunk(cx: int, cy: int):
-    """Echte LoD2-Footprints, sonst prozedurale Parzellen."""
+    """Echte LoD2-Footprints PLUS prozedurale Parzellen.
+
+    Frueher ERSETZTEN die LoD2-Gebaeude die prozeduralen. Das ist nur richtig,
+    wenn der LoD2-Satz vollstaendig ist. Gemessen an einem Auszug aus dem
+    offiziellen Bestand: 158 Gebaeude/km2 gegen ~2000 in Berlin-Mitte — der
+    Satz ist eine Auswahl. Ersetzen duennnte die Stadt aus (gemessen: Chunk
+    (4,5) faellt von 8 auf 1 Gebaeude).
+
+    Jetzt: LoD2 zuerst (echte Grundrisse und Hoehen), dann die prozeduralen
+    Parzellen, deren Mitte nicht in einem LoD2-Grundriss liegt. So bleibt die
+    Dichte und die echten Gebaeude stehen an ihrem Platz.
+    """
     real = _load_lod2().get((cx, cy))
-    return real if real else get_parcels(cx, cy)
+    if not real:
+        return get_parcels(cx, cy)
+    procedural = get_parcels(cx, cy)
+    if not procedural:
+        return real
+    # BEIDE Listen tragen bereits `cx`/`cz` im selben Bezugssystem
+    # (Chunk-lokal, Weltbezug). Kein Umrechnen noetig — nur ein Ueberlapptest.
+    boxes = []
+    for b in real:
+        half_w = float(b["w"]) * 0.5
+        half_d = float(b["d"]) * 0.5
+        boxes.append((float(b["cx"]) - half_w, float(b["cz"]) - half_d,
+                      float(b["cx"]) + half_w, float(b["cz"]) + half_d))
+    merged = list(real)
+    for parcel in procedural:
+        px = float(parcel["cx"])
+        pz = float(parcel["cz"])
+        if any(bx0 <= px <= bx1 and bz0 <= pz <= bz1
+               for bx0, bz0, bx1, bz1 in boxes):
+            continue
+        merged.append(parcel)
+    return merged
 
 
 # --- Gebackene PBR-Texturen (tools/blender_bake_textures.py) ----------------

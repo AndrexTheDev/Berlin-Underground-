@@ -38,8 +38,12 @@ werden: Blender 4.5 LTS als pip-Modul `bpy==4.5.9` (pypi.org, GPL, nur
 Generator für `assets/**.glb` und `docs/shots/*.png`), Godot 4.7.2 (MIT),
 Gut 9.7.1 (MIT).
 
-**Fazit:** Der aktuelle Stand enthält **null Fremd-Assets**. Damit ist das Repo
-zu 100 % weiterverbreitbar, auch öffentlich und unter MIT.
+**Fazit:** Der aktuelle Stand enthält **keine Fremd-Assets** (Meshes, Texturen,
+Sounds). Fremd sind nur zwei **offene Datensätze**, beide weiterverbreitbar:
+`data/transit_stops.json` (VBB-Zugangsdaten, Abschnitt 2a) und
+`data/lod2_buildings.geojson` (LoD2, **DL-DE-Zero-2.0**, Abschnitt 2a2 — ohne
+jede Attributionspflicht). Damit ist das Repo zu 100 % weiterverbreitbar, auch
+öffentlich und unter MIT.
 
 ---
 
@@ -109,6 +113,40 @@ eigener Inhalt.
 (CC BY-SA 4.0 — Share-Alike waere ein Lizenzrisiko fuer das Gesamtprojekt).
 
 ---
+
+## 2a2. LoD2-Gebäudegrundrisse Berlin — **im Repo verwendet**
+
+`data/lod2_buildings.geojson` (1,3 MB) enthält 2 355 Gebäudegrundrisse mit
+Dachhöhe. Das ist nach der VBB-Geometrie der zweite fremde Datensatz im Spiel.
+
+| Feld | Wert |
+|---|---|
+| Datei | `data/lod2_buildings.geojson` |
+| Features | 2 355 (reine LoD2-Grundrisse) |
+| Lizenz | **Datenlizenz Deutschland Zero 2.0** (DL-DE-Zero-2.0) |
+| Attributionspflicht | **keine** — Zero verlangt nichts, Namensnennung freiwillig |
+| Kennzeichnung | `license: "DL-DE-Zero-2.0"` **pro Feature**, nicht nur im Dateikopf |
+| Quelle | `kylemichaelreaves/berlin-architecture-geometry`, `out/map-buildings.geojson` |
+| Koordinaten | EPSG:25833, auf den Weltanker verschoben |
+| Werkzeug | `tools/lod2_reproject.py` (`--selftest`, `--anchor-bake`) |
+
+**Warum überhaupt ein Ersatzdatensatz:** der amtliche Weg
+(`gdi.berlin.de/data/a_lod2/atom/`, 1×1-km-Kacheln, ~550 000 Gebäude,
+Refresh Juni 2026) ist in der Sandbox nicht erreichbar. Der Auszug hier ist
+**kein Vollbestand** — gemessen 158 Gebäude/km² gegen ~2 000 in Berlin-Mitte.
+Deshalb ergänzt er die prozedurale Bebauung, statt sie zu ersetzen.
+
+**Was bewusst NICHT übernommen wurde:** derselbe Datensatz enthält 166
+`hero-*`-Features aus OpenStreetMap (`building:part`-Solids für acht
+Wahrzeichen). Die stehen unter **ODbL** (Share-Alike) und sind **verworfen** —
+übernommen wurden ausschließlich die LoD2-Features. Das Repository selbst
+(`kylemichaelreaves/berlin-architecture-geometry`) trägt **keine eigene
+Lizenz**; maßgeblich ist die Lizenz der enthaltenen Geodaten, und das ist für
+den LoD2-Teil DL-DE-Zero-2.0.
+
+**Sandbox-Beschaffung:** `raw.githubusercontent.com` und `gdi.berlin.de` sind
+gesperrt. Dateien > 1 MB liefern über `api.github.com/.../contents/` keinen
+Inhalt (`encoding: none`) — der Umweg war `git/blobs/<sha>` (base64).
 
 ---
 

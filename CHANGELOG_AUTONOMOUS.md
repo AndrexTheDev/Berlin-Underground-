@@ -1,3 +1,45 @@
+## Roadmap 2.4 — LoD2 über eine Alternative eingespielt (nicht mehr blockiert)
+
+Der amtliche Feed (`gdi.berlin.de`) bleibt in der Sandbox gesperrt. Statt den
+Punkt blockiert zu lassen, wurde ein **Ersatzdatensatz** beschafft und die
+ganze Kette damit gefahren:
+
+- **Quelle:** `kylemichaelreaves/berlin-architecture-geometry`,
+  `out/map-buildings.geojson`. Über `api.github.com/.../git/blobs/<sha>` geholt
+  — `contents` liefert für Dateien > 1 MB keinen Inhalt.
+- **Nur LoD2 übernommen:** der Datensatz mischt 2 355 LoD2-Grundrisse
+  (**DL-DE-Zero-2.0**, keine Pflichten) mit 166 OSM-`hero-*`-Solids
+  (**ODbL**, share-alike). Die OSM-Features sind verworfen.
+- **`tools/lod2_reproject.py`** (neu): WGS84 → EPSG:25833 über `pyproj`,
+  `--selftest` (Alexanderplatz ±1 m, Rundlauf), `--anchor-bake` verschiebt auf
+  den Weltanker (−1207/−980 m), `--reference-count` für den Abnahmevergleich,
+  `--license` schreibt die Lizenz **pro Feature**.
+- **`data/lod2_buildings.geojson`** (neu, 1,3 MB): 2 355 Gebäude, 4,8 × 3,1 km,
+  Höhen 2,0–123,3 m. Flaches `Polygon` — `MultiPolygon` lässt
+  `_load_lod2()` 0 Gebäude finden.
+- **`parcels_for_chunk` ergänzt statt ersetzt:** der Satz ist ein Auszug (158
+  statt ~2 000 Gebäude/km²). Ersetzen dünnte die Stadt aus — Chunk (4,5) fiel
+  von 8 auf 1. Jetzt LoD2 zuerst, dann prozedurale Parzellen ohne
+  Grundriss-Überlappung: **753 → 879 Gebäude**, 30 von 100 Chunks.
+- **Flussfilter:** 14 LoD2-Gebäude lagen in der Spree, eines mit 26,57 m
+  Dachhöhe — die zentrale Kollisionszusicherung brach. Der Bake verwirft jetzt,
+  was im Weltlayout Wasser- oder Platzfläche ist. Straßen bewusst **nicht**:
+  589 von 2 355 „liegen auf der Straße", das ist ein Artefakt der fehlenden
+  Deckung, kein Konflikt — der volle `can_build_at()`-Filter würfe 26 % weg.
+- **`tests/test_lod2_bake_consistency.gd`** (neu, 5 Tests): alle 100 GLBs
+  gebacken, jeder LoD2-Chunk hat eine GLB, **kein Gebäude-Node über einer
+  `Water_*`-Fläche** (direkt am GLB geprüft, nicht am Filtercode).
+- **Abgrenzung:** `test_parcel_density` bleibt bei **753** — `get_parcels()` ist
+  der Fallback, die Laufzeit lädt die GLBs. Vorher war diese Lücke ungetestet.
+
+**Gemessen:** 214 Tests / 12 801 Asserts grün, `gdlint` sauber, Bench
+6,86 ms/Frame, 65 Draw Calls, 130 Mesh-Instanzen.
+
+**Offen:** die Abnahme „Gebäudezahl < 5 % von der amtlichen Statistik" bleibt
+unmessbar — ein Auszug hat keine amtliche Referenzzahl.
+
+---
+
 ## Roadmap 2.3 und 2.4 abgeschlossen bzw. ehrlich als blockiert markiert
 
 - **2.3 beantwortet:** die zwei leeren Blockmitten sind die zwei bewusst

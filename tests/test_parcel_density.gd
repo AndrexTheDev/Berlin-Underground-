@@ -7,6 +7,12 @@ extends GutTest
 ##
 ## Antwort: beide leeren Chunks sind die zwei bewusst gesetzten Parks aus
 ## `WorldBuilder.is_park()`. Kein Artefakt.
+##
+## Abgrenzung zu LoD2 (Roadmap 2.4): `get_parcels()` ist der PROZEDURALE
+## FALLBACK. Die ausgelieferte Welt kommt aus `worlds/chunks/*.glb` (siehe
+## `chunk_streamer`, GLB hat Vorrang). Dort sind zusaetzlich die echten
+## LoD2-Footprints drin — das prueft `test_lod2_bake_consistency.gd`.
+## Hier bleibt die Zahl deshalb die reine Fallback-Referenz.
 
 const ERWARTETE_GEBAEUDE: int = 753
 
@@ -51,7 +57,8 @@ func test_gebaeudezahl_ist_stabil() -> void:
 	var gesamt: int = 0
 	for coord: Vector2i in _alle_chunks():
 		gesamt += int(_alle_chunks()[coord])
-	assert_eq(gesamt, ERWARTETE_GEBAEUDE, "753 Gebaeude wie nach der Korrektur")
+	assert_eq(gesamt, ERWARTETE_GEBAEUDE,
+		"753 prozedurale Fallback-Gebaeude wie nach der Korrektur")
 
 
 func test_parkflaeche_hat_boden_und_keine_kollisionsluecke() -> void:
