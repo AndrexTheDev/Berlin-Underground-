@@ -362,7 +362,8 @@ Merge (gleiche Aufschlaghöhe). Knoten mit Kindern (LOD-Ketten) und Knoten mit
 Skript werden **samt Teilbaum** übersprungen; eine erste Fassung verschmolz das
 Kind-Mesh trotzdem und verlor dessen Geometrie (gemessen: 10 statt 9).
 
-Nachweise: `tests/test_chunk_merger.gd` (4 Tests). 199 Tests / 3 325 Asserts
+Nachweise: `tests/test_chunk_merger.gd` (4 Tests). Stand damals 199 Tests /
+3 325 Asserts — heute **231 Tests / 4 925 Asserts** (33 Testdateien).
 grün, `gdlint` sauber für `scripts/`, `tests/`, `tools/`.
 
 ### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur — ERLEDIGT
