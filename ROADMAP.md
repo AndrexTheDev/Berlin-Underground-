@@ -237,6 +237,34 @@ also 62 % des Jolt-Limits von 10 240. Nach dem Fix: 1 052 Bodies.
 Raycast, Jolt-Budget, Aussparungsgeometrie, echter `CharacterBody3D` laeuft
 6 m weit bis unter die Strasse (−8,1 m) und wieder herauf.
 
+### 3.2 Tag/Nacht, Wetter und Spielstand — ERLEDIGT
+
+14 GitHub-Addons geprüft, **drei** eingebunden, **elf** verworfen (Begründung
+je Paket in `ASSETS_LICENSE_MANIFEST.md` Abschnitt 2b).
+
+**Tag/Nacht (Sky3D, MIT).** `world_environment_setup.gd` baut jetzt optional
+Sky3D statt des statischen ProceduralSky. Zwei Fehler waren dabei lehrreich:
+`ClassDB.class_exists("Sky3D")` kennt keine GDScript-`class_name` (der Check
+war immer falsch), und `Node.new()` + `set_script()` wird von Godot abgelehnt,
+weil Sky3D von `WorldEnvironment` erbt. Die Ortsangaben liegen auf dem
+**Kindknoten** `TimeOfDay` — `sky.set("latitude", …)` lief ins Leere, die Sonne
+stand mit dem Addon-Standard in Vietnam. Jetzt 52,52 N / 13,40 O, UTC +1.
+
+**Wetter (eigener Code).** `weather_system.gd`: Regen, Sturm, Schnee, Nebel,
+deterministisch aus einem Seed. Kein Addon — die geprüften „Lite"-Varianten
+sagen in ihrer eigenen README, dass Übergänge, Forecast und Gameplay-Hooks
+Bezahlfunktionen sind.
+
+**Spielstand (eigener Code).** `save_system.gd`: JSON in `user://saves/`,
+F5/F9 im Spiel wählbar, jede Zahl beim Laden begrenzt. Kein `.tres`, weil ein
+fremder Spielstand dort Code ausführen könnte.
+
+**Performance:** Sky3D +1 Draw Call (137 → 138), +8 Nodes, +165 ms Aufbau.
+Wetter im Trockenen: 0 Draw Calls. Regen (Sturm, 600 Partikel): +0,21 ms/Frame.
+
+Nachweise: `tests/test_day_cycle.gd` (4), `tests/test_weather_system.gd` (6),
+`tests/test_save_system.gd` (6) — 192 Tests / 3 120 Asserts grün.
+
 ### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur
 
 Mit dem korrigierten Chunk-Ursprung sind zwei Blockmitten bebaubar geworden
@@ -276,7 +304,9 @@ Statistik ab, Kollision deckt alle Grundrisse.
 6. ~~**2.2 Brücken/Fluss**~~ — **erledigt** (Wasser −1,2 m, Deck 0,0 m, 0 Lücken).
 7. ~~**3.1 Untergrund**~~ — **erledigt** (329 Zugangspunkte, 171 begehbare
    Graeben, 137 statt 5 722 Draw Calls).
-8. **2.3 / 2.4** — Aufräumen und Daten, wenn Kapazität da ist.
+8. ~~**3.2 Tag/Nacht, Wetter, Spielstand**~~ — **erledigt** (drei MIT-Addons,
+   Wetter und Spielstand selbst; 138 Draw Calls, Regen +0,21 ms).
+9. **2.3 / 2.4** — Aufräumen und Daten, wenn Kapazität da ist.
 
 Jeder Punkt wird erst begonnen, wenn der vorherige **gemessen** abgenommen ist.
 Ein Feature, das nur im Code steht, zählt nicht.

@@ -9,6 +9,11 @@ extends Node3D
 ## U-Bahn-Netz aus echten Berliner Zugangsdaten (Roadmap 3.1).
 ## Abschaltbar: ohne Daten bleibt die Stadt exakt wie vorher.
 @export var build_transit: bool = true
+## Tag/Nacht-Zyklus (Sky3D, MIT). Ohne das Addon bleibt der statische Himmel —
+## `WorldEnvironmentSetup.build_into()` faellt dann automatisch zurueck.
+@export var build_day_cycle: bool = true
+## Wetter (Regen/Schnee/Sturm/Nebel). Eigener Code, keine Abhaengigkeit.
+@export var build_weather: bool = true
 
 var player: PlayerController = null
 var chunk_root: Node3D = null
@@ -21,6 +26,9 @@ var police: PoliceDirector = null
 var missions: MissionSystem = null
 var hud: GameHUD = null
 var transit: TransitNetwork = null
+## Tag/Nacht-Zyklus (Sky3D) oder null, wenn das Addon fehlt/abgeschaltet ist.
+var sky: Node = null
+var weather: WeatherSystem = null
 var _pawns_spawned: bool = false
 var _spawned_prop_chunks: Dictionary = {}
 var prop_count: int = 0
@@ -46,7 +54,7 @@ const PROP_KINDS: Array[Dictionary] = [
 
 
 func _ready() -> void:
-	WorldEnvironmentSetup.build_into(self)
+	sky = WorldEnvironmentSetup.build_into(self, build_day_cycle)
 	_build_containers()
 	_build_player()
 	_build_systems()
@@ -121,6 +129,13 @@ func _clear_police() -> void:
 
 
 func _build_systems() -> void:
+	if build_weather:
+		weather = WeatherSystem.new()
+		weather.name = "Weather"
+		# Eigene Kinder (Emitter) tragen Positionen selbst; `_physics_process`
+		# schiebt die Box zur Kamera.
+		add_child(weather)
+		weather.follow_target = player.get_path() if player != null else NodePath()
 	if prop_culler != null and player != null:
 		prop_culler.setup(player)
 	# Untergrund ZUERST: Bahnsteige und Schaechte liegen unter der Welt, und
@@ -163,6 +178,14 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Schnellspeichern/-laden. F5/F9 sind in `project.godot` als Aktionen
+	# angelegt, damit sie auch mit Gamepad/Remap nutzbar bleiben.
+	if event.is_action_pressed("quick_save"):
+		_save_game()
+		return
+	if event.is_action_pressed("quick_load"):
+		_load_game()
+		return
 	if event.is_action_pressed("escape_menu"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 	elif event.is_action_pressed("enter_vehicle") and player != null and player.current_vehicle != null:
@@ -170,6 +193,38 @@ func _unhandled_input(event: InputEvent) -> void:
 		player.exit_vehicle()
 		if v is VehicleController:
 			traffic.on_vehicle_stolen(v as VehicleController)
+
+
+## Speichert den Spielstand. Der Weltzustand (zerstoerte Props, Ragdolls) wird
+## NICHT gespeichert: Chunks streamen deterministisch, er entsteht beim Laden
+## von selbst neu.
+func _save_game() -> void:
+	var pos: Vector3 = player.global_position if player != null else Vector3.INF
+	if SaveSystem.save_game("slot1", pos):
+		if hud != null and hud.has_method("show_toast"):
+			hud.call("show_toast", "Spiel gespeichert")
+	else:
+		push_warning("Speichern fehlgeschlagen")
+
+
+## Laedt den Spielstand. Die Spielerposition wird erst gesetzt, nachdem der
+## Chunk unter ihr geladen ist — sonst faellt der Spieler ins Nichts.
+func _load_game() -> void:
+	if not SaveSystem.has_save("slot1"):
+		if hud != null and hud.has_method("show_toast"):
+			hud.call("show_toast", "Kein Spielstand")
+		return
+	var ok: bool = SaveSystem.load_game("slot1", _apply_saved_position)
+	if ok and hud != null and hud.has_method("show_toast"):
+		hud.call("show_toast", "Spiel geladen")
+
+
+func _apply_saved_position(pos: Vector3) -> void:
+	if pos == Vector3.INF or player == null:
+		return
+	player.global_position = pos
+	player.velocity = Vector3.ZERO
+	ChunkStreamer.force_load_at(pos)
 
 
 # ------------------------------------------------------------------ Inhalte

@@ -6,6 +6,82 @@ gebunden (Headless-Import + GUT-Läufe).
 
 ---
 
+## 2026-12-02 — Tag/Nacht, Wetter, Spielstand: 14 Addons geprüft, 3 eingebunden (Roadmap 3.2)
+
+`addons/sky_3d/`, `addons/imposter/`, `addons/static_mesh_merger/`,
+`scripts/world/weather_system.gd` (neu), `scripts/game/save_system.gd` (neu),
+`scripts/world/world_environment_setup.gd`, `scripts/ui/hud.gd`,
+`scripts/main.gd` (F5/F9), `tests/test_day_cycle.gd`,
+`tests/test_weather_system.gd`, `tests/test_save_system.gd`.
+
+### Was geprüft und verworfen wurde
+
+Die vorgelegte Liste enthielt vier Lizenzfallen und drei tote Links:
+
+| Behauptung | Geprüft (GitHub-API + LICENSE-Datei) |
+|---|---|
+| ValTrainer liefere CC0-Sounds | Repo ist **GPL-3.0** — Copyleft hätte das ganze Spiel erfasst |
+| SummerNights-Godot liefere CC0-Quellen | Repo hat **keine Lizenz** = alle Rechte vorbehalten |
+| Game-Dev-Agentic-Skills seien Referenzmuster | **LGPL-3.0**, und es sind Prompt-Dateien, kein Code |
+| dot-player-controller sei ein Controller | Repo umgeleitet auf `gamespice-platform/player-controller` |
+| Phazorknight/Cogito sei ein Template | **404**; der Account hat nur zwei andere Repos |
+| resonate, AStar3DNavGrid seien nutzbar | beide **archiviert** |
+| gdquest-Controller sei nutzbar | Code MIT, **Assets CC BY-NC-SA 4.0** (NonCommercial!) |
+
+Elf weitere Addons (Quest Weaver 28★, SaveKit 15★, die seloc0des-„Lite"-Familie
+0–1★, GameSpice 1–15★ mit 30 Repos in 48 Stunden) wurden wegen Nutzen/Aufwand
+abgelehnt — die Begründung steht in `ASSETS_LICENSE_MANIFEST.md` Abschnitt 2b.
+
+### Drei Fehler, die nur die Messung gezeigt hat
+
+1. **`ClassDB.class_exists("Sky3D")` ist immer false.** ClassDB kennt nur
+   C++-Klassen der Engine, keine GDScript-`class_name`. Der Verfügbarkeits-Check
+   war damit tot, obwohl das Addon lud.
+2. **`Node.new()` + `set_script()` geht nicht für Sky3D.** Godot lehnt ab:
+   „Script inherits from native type 'WorldEnvironment', so it can't be
+   assigned to an object of type 'Node'" — 16 Fehler pro Szenenaufbau.
+   `script.new()` instanziiert korrekt.
+3. **Die Berliner Koordinaten kamen nie an.** `latitude`/`longitude`/`utc`
+   liegen auf dem Kindknoten `TimeOfDay`, der erst beim Einsteigen in den Baum
+   entsteht. `sky.set("latitude", …)` war ein stiller No-Op, die Sonne lief mit
+   dem Addon-Standard 16 N / 108 O (Vietnam). Jetzt `configure_location()`
+   nach `add_child()`.
+
+Dazu zwei Godot-Eigenheiten: `GPUParticles3D` hat **kein** `mesh`-Property
+(Geometrie über `draw_pass_1`), und `JSON.parse_string()` schreibt bei kaputten
+Dateien eine Engine-Fehlermeldung, die GUT als Testfehler zählt — `JSON.parse()`
+liefert stattdessen einen Fehlercode.
+
+### Performance
+
+| | vorher | nachher |
+|---|---|---|
+| Draw Calls | 137 | **138** (+1 durch Sky3D) |
+| Nodes | 4 576 | 4 584 |
+| Aufbau | 498 ms | 664 ms (+166 ms Sky3D-Initialisierung) |
+| `process_frame_avg` | 6,75 ms | 6,78 ms |
+| Regen (Sturm, 600 Partikel) | — | **+0,21 ms/Frame** gemessen |
+
+Wetter im trockenen Zustand: `emitting = false`, `visible = false` — null Draw
+Calls. Die Partikelbox (40 x 24 x 40 m) folgt der Kamera, es gibt keinen
+1,5-km-Emitter.
+
+### Lizenzen
+
+Sky3D bringt eine Milchstraßen-Textur unter **CC BY 4.0** mit (ESO/S. Brunier,
+4,6 MB). Entfernt — ein Berliner Nachthimmel braucht sie nicht, und sie war die
+größte Einzeldatei im Repo. Der Lizenztext bleibt als Nachweis liegen
+(`assets/thirdparty/textures/milkyway/LICENSE.md`), die Pflicht-Attribution
+steht in `docs/ATTRIBUTION.md` für den Fall, dass sie zurückkommt. Die
+Mondtextur (MIT, GPoSM, 5,8 MB) bleibt.
+
+### Verifikation
+
+`tools/run_tests.sh` → **192 Tests / 3 120 Asserts grün** in beiden
+Rendering-Modi. Benchmark headless reproduziert.
+
+---
+
 ## 2026-12-02 — Untergrund aus echten Daten, und was dabei wirklich kaputt war (Roadmap 3.1)
 
 `tools/build_transit_stops.py`, `data/transit_stops.json`,

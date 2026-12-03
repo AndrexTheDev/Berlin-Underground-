@@ -19,6 +19,10 @@ var _mission_label: Label = null
 var _weapon_label: Label = null
 var _hint_label: Label = null
 var _fps_label: Label = null
+var _clock_label: Label = null
+## Laufender Kurzhinweis: bis wann er gilt und was vorher dastand.
+var _toast_until: int = 0
+var _toast_saved_text: String = ""
 var _crosshair: Control = null
 
 
@@ -117,6 +121,13 @@ func _build_ui() -> void:
 	_hint_label.modulate = Color(0.85, 0.84, 0.72)
 	root.add_child(_hint_label)
 
+	_clock_label = Label.new()
+	_clock_label.name = "Clock"
+	_clock_label.position = Vector2(24, 66)
+	_clock_label.add_theme_font_size_override("font_size", 26)
+	_clock_label.modulate = Color(0.92, 0.90, 0.78)
+	root.add_child(_clock_label)
+
 	_fps_label = Label.new()
 	_fps_label.position = Vector2(24, 46)
 	_fps_label.add_theme_font_size_override("font_size", 14)
@@ -150,13 +161,33 @@ func _build_ui() -> void:
 
 ## Ist der Spieler gerade in der Ego-Ansicht? Das Zielkreuz wechselt dann die
 ## Form (Fadenkreuz mit Mittelpunkt statt offenem Punkt-Kreis).
+## Kurze Rueckmeldung (Spiel gespeichert/geladen). Nutzt die vorhandene
+## Hinweiszeile statt eines neuen UI-Elements — ein Label weniger im HUD.
+func show_toast(text: String, seconds: float = 2.5) -> void:
+	if _hint_label == null:
+		return
+	_toast_until = Time.get_ticks_msec() + int(seconds * 1000.0)
+	_toast_saved_text = _hint_label.text
+	_hint_label.text = text
+
+
 func _is_first_person() -> bool:
 	if player == null or not is_instance_valid(player):
 		return false
 	return bool(player.get("first_person"))
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	# Uhrzeit aus dem Tag/Nacht-Zyklus (Sky3D). Ohne Addon bleibt das Feld
+	# leer — kein erfundener Wert.
+	var sky_node: Node = get_tree().get_first_node_in_group(&"sky3d")
+	if sky_node != null and _clock_label != null:
+		_clock_label.text = String(sky_node.get("game_time")).substr(0, 5)
+	# Kurzhinweis abgelaufen -> vorherigen Text zurueckholen.
+	if _toast_until > 0 and Time.get_ticks_msec() >= _toast_until:
+		_toast_until = 0
+		if _hint_label != null:
+			_hint_label.text = _toast_saved_text
 	if player != null and is_instance_valid(player):
 		var hp: float = float(player.get("health"))
 		_hp_bar.value = hp

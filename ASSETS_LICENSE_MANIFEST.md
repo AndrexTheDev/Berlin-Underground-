@@ -110,6 +110,44 @@ eigener Inhalt.
 
 ---
 
+---
+
+## 2b. Eingebundene Drittanbieter-Addons (Stand 2026-12-02)
+
+Alle vier sind **MIT** und wurden gegen die GitHub-API und die LICENSE-Datei
+geprüft (die API meldet bei drei von ihnen `NOASSERTION`, die LICENSE-Datei
+sagt eindeutig MIT).
+
+| Addon | Repo | Lizenz | Umfang | Wofür |
+|---|---|---|---|---|
+| **Sky3D** 2.2-dev | TokisanGames/Sky3D | MIT (`LICENSE.txt`) | 6,4 MB | Tag/Nacht-Zyklus: Sonne, Mond, Sterne, Nebel. Läuft laut README auf Forward+, **Mobile und Compatibility** |
+| **GodotImposter** | zhangjt93/godot-imposter | MIT | 353 KB | Editor-Plugin: ferne Gebäude als Oktaeder-Impostors |
+| **Static Mesh Merger** 1.0.4 | EverettM12/Static-Mesh-Merger | MIT | 28 KB | Editor-Plugin: statische Meshes backen, Kollision bleibt erhalten |
+| *(nicht eingebunden)* | DmitriySalnikov/godot_debug_draw_3d | MIT | — | Debug-Linien zur Laufzeit. **Verworfen:** die Binärdateien stecken nicht im Repo (GDExtension lädt sie aus GitHub-Releases); unser eigenes `scripts/debug/debug_overlay.gd` reicht |
+
+### Anpassungen an Sky3D (dokumentiert, damit Updates nachvollziehbar bleiben)
+Siehe `addons/sky_3d/BERLIN_ANPASSUNGEN.md`. Kurz: die beiden
+Milchstraßen-Texturen sind entfernt (4,7 MB), sonst unverändert.
+
+### Drittinhalte INNERHALB der Addons — Attributionspflichten
+* **`MoonMap.png`** (Sky3D): Copyright (c) 2019 GPoSM, **MIT**. Bleibt im Repo
+  (sonst wäre der Mond ein grauer Punkt). Lizenztext:
+  `addons/sky_3d/assets/thirdparty/textures/moon/LICENSE.md`.
+* **`Milkyway.jpg` / `StarField.jpg`** (Sky3D): ESO/S. Brunier, **CC BY 4.0** —
+  **entfernt**. Der Lizenztext bleibt als Nachweis liegen. Wird die Datei
+  wieder eingesetzt, ist folgender Hinweis Pflicht (steht auch in
+  `docs/ATTRIBUTION.md`):
+  > The Milky Way panorama by ESO/S. Brunier, licensed under CC BY 4.0 and used
+  > in original and modified forms. https://www.eso.org/public/images/eso0932a/
+
+**Nicht eingebunden, obwohl empfohlen worden:** jede Lizenz mit
+Copyleft-/NC-Anteil. Konkret geprüft und abgelehnt:
+`idoraz1/ValTrainer` (**GPL-3.0**), `gdquest-demos/godot-4-3d-third-person-controller`
+(Assets **CC BY-NC-SA 4.0**), `Ashutos1997/SummerNights-Godot` (**keine Lizenz**),
+`thedivergentai/Game-Dev-Agentic-Skills` (**LGPL-3.0**).
+
+---
+
 ## 3. Code-Lizenzen (Fremdcode, nachimplementiert oder eingebettet)
 
 | Projekt | Lizenz | Verwendung | Status |

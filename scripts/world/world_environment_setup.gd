@@ -7,6 +7,10 @@ extends WorldEnvironment
 ##   * SSAO und SSR nur im Mobile-Desktop-Pfad; im Compatibility-Renderer
 ##     werden sie hart deaktiviert, damit es keine schwarzen Flaechen gibt.
 
+## Pfad zum optionalen Sky3D-Addon (MIT). Fehlt es, bleibt der statische Himmel.
+const SKY3D_PATH: String = "res://addons/sky_3d/src/Sky3D.gd"
+
+
 static func create_environment() -> Environment:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_SKY
@@ -71,7 +75,106 @@ static func create_sun() -> DirectionalLight3D:
 	return sun
 
 
-static func build_into(parent: Node) -> Node:
+## Schaltet Sky3D (Tag/Nacht) an oder aus. Ohne Addon bleibt alles wie vorher.
+static func sky3d_available() -> bool:
+	# NICHT `ClassDB.class_exists("Sky3D")`: das prueft nur C++-Klassen der
+	# Engine und kennt keine GDScript-`class_name`. Gemessen: der Check war
+	# immer false, obwohl das Skript einwandfrei lud.
+	return ResourceLoader.exists(SKY3D_PATH)
+
+
+## Sky3D bringt seinen EIGENEN Environment mit. Unsere Werte (Nebel, AgX,
+## Mobile-Abschaltungen) wuerden dabei stillschweigend verschwinden. Deshalb
+## wird das Sky3D-Environment nach dem Start per `overlay_settings()`
+## ueberschrieben — die Sonne darf Sky3D bewegen, den Rest bestimmen wir.
+static func _attach_sky3d(parent: Node) -> Node:
+	var script: GDScript = load(SKY3D_PATH) as GDScript
+	if script == null or not script.can_instantiate():
+		return null
+	# NICHT `Node.new()` + `set_script()`: Sky3D erbt von `WorldEnvironment`,
+	# Godot lehnt das ab ("Script inherits from native type ... can't be
+	# assigned to an object of type 'Node'"). Gemessen: 16 Fehler pro Aufbau.
+	var sky: Node = script.new()
+	# Der Knoten heisst "WorldEnvironment", nicht "Sky3D": Sky3D ERBT von
+	# WorldEnvironment, und der Rest des Projekts (HUD, Smoke-Test,
+	# Renderer-Tests) sucht den Knoten unter diesem Namen.
+	sky.name = "WorldEnvironment"
+	parent.add_child(sky)
+	# ACHTUNG: `latitude`/`longitude`/`utc` liegen auf dem KIND-Knoten
+	# `TimeOfDay`, nicht auf Sky3D. `sky.set("latitude", ...)` lief deshalb ins
+	# Leere (gemessen: `node.get("latitude")` war null) — die Sonne lief mit dem
+	# Addon-Standard 16 N / 108 O statt mit Berlin. `configure_location()` setzt
+	# sie NACH dem Einsteigen in den Baum, wenn `tod` existiert.
+	sky.set("current_time", 8.0)
+	sky.set("minutes_per_day", 96.0)  # wie The Witcher 3: lange Tage
+	sky.set("update_interval", 0.2)   # 0,016 waere 60x/Sekunde, aber CPU-Last
+	# Eigene Sonne abschalten: Sky3D bringt SunLight und MoonLight mit.
+	sky.set("sun_enabled", true)
+	# Gruppe statt direkter Referenz: das HUD findet die Uhr ohne Wissen ueber
+	# `Main` und funktioniert auch, wenn es kein Sky3D gibt (dann fehlt sie).
+	sky.add_to_group(&"sky3d")
+	return sky
+
+
+## Setzt Standort und UTC auf den `TimeOfDay`-Kindknoten.
+## Muss NACH `add_child()` laufen: vorher gibt es den Knoten nicht.
+static func configure_location(sky3d: Node, lat_deg: float = 52.52,
+		lon_deg: float = 13.40, utc: float = 1.0) -> bool:
+	if sky3d == null or not is_instance_valid(sky3d):
+		return false
+	var tod: Node = sky3d.get_node_or_null("TimeOfDay")
+	if tod == null:
+		return false
+	tod.set("latitude", deg_to_rad(lat_deg))
+	tod.set("longitude", deg_to_rad(lon_deg))
+	tod.set("utc", utc)
+	# Berlin liegt in MEZ/MEZ+1 — der Addon-Standard (7.0) ist Thailand.
+	return true
+
+
+## Uebertraegt unsere Werte auf ein bereits laufendes Sky3D-Environment.
+static func overlay_settings(sky3d: Node) -> void:
+	if sky3d == null or not is_instance_valid(sky3d):
+		return
+	var env: Environment = sky3d.get("environment") as Environment
+	if env == null:
+		return
+	var reference: Environment = create_environment()
+	env.background_mode = reference.background_mode
+	env.sky = reference.sky
+	env.ambient_light_source = reference.ambient_light_source
+	env.ambient_light_sky_contribution = reference.ambient_light_sky_contribution
+	env.reflected_light_source = reference.reflected_light_source
+	env.tonemap_mode = reference.tonemap_mode
+	env.tonemap_exposure = reference.tonemap_exposure
+	env.tonemap_white = reference.tonemap_white
+	env.glow_enabled = reference.glow_enabled
+	env.fog_enabled = reference.fog_enabled
+	env.fog_light_color = reference.fog_light_color
+	env.fog_density = reference.fog_density
+	env.fog_sky_affect = reference.fog_sky_affect
+	env.fog_aerial_perspective = reference.fog_aerial_perspective
+	env.fog_height = reference.fog_height
+	env.fog_height_density = reference.fog_height_density
+	env.ssao_enabled = reference.ssao_enabled
+	env.ssao_radius = reference.ssao_radius
+
+
+## Baut Himmel + Sonne + LightmapGI in `parent`.
+##
+## `use_day_cycle` ist absichtlich STANDARDMAESSIG AUS: Sky3D bringt seine
+## EIGENE Sonne und Mond mit, also gibt es dann keinen Knoten "Sun". Der
+## Renderer-Test prueft genau den. Das Hauptspiel schaltet es explizit ein
+## (`Main.build_day_cycle`), Produktion und Test bleiben damit getrennt.
+static func build_into(parent: Node, use_day_cycle: bool = false) -> Node:
+	var sky3d: Node = null
+	if use_day_cycle and sky3d_available():
+		sky3d = _attach_sky3d(parent)
+	if sky3d != null:
+		# Sky3D ist selbst ein WorldEnvironment — ein zweites waere unnoetig.
+		overlay_settings(sky3d)
+		configure_location(sky3d)
+		return sky3d
 	var we := WorldEnvironmentSetup.new()
 	we.name = "WorldEnvironment"
 	we.environment = create_environment()

@@ -24,6 +24,21 @@ export GODOT_BIN=/pfad/zu/godot-4.7.2
 
 Ausführlich: **[RUN_AND_OPTIMIZE.md](RUN_AND_OPTIMIZE.md)**
 
+## Steuerung (Auszug)
+
+| Taste | Wirkung |
+|---|---|
+| W A S D / Maus | Laufen, umsehen |
+| E | Interagieren (Props aufheben, Fahrzeug, Kanister) |
+| F | Fahrzeug ein-/aussteigen |
+| Q | Pinkeln (optional, Postal-2-Mechanik) |
+| **F5** | **Spiel speichern** (`user://saves/slot1.json`) |
+| **F9** | **Spiel laden** |
+
+Tag/Nacht läuft automatisch (96 Minuten pro Spieltag, Berliner Koordinaten).
+Wetter wechselt alle 1,5–4 Minuten zwischen klar, Regen, Sturm, Schnee und
+Nebel — deterministisch aus `WeatherSystem.seed_value`.
+
 ## Echte Renderings (ohne GPU erzeugt)
 
 Die Bilder unten werden nicht nachgebaut, sondern mit Blender/Cycles-CPU aus
