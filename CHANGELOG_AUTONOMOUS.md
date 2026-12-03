@@ -1,3 +1,41 @@
+## Toolchain wirklich vollständig: bpy-Cache entfällt, numpy und pyproj im Repo
+
+Beim Härtetest (bpy-Venv gelöscht, `~/.cache` geleert) kamen drei echte Lücken
+heraus, die vorher niemand gemessen hatte:
+
+- **Der bpy-Cache war wertlos.** Gemessen lädt PyPI das 373-MB-Wheel in **2,8 s**.
+  Ein Cache bringt also nichts, und `$HOME/.cache` fällt ohnehin aus dem
+  Snapshot — er überlebte keinen Neustart. Jetzt: Wheel nach `/tmp/bpy-wheels`,
+  **SHA256 prüfen** (`0bca32fe…b6b6a`, bei Abweichung Abbruch), mit
+  `--no-index --no-deps` installieren, danach **Cache löschen**. Kein Cache ist
+  kein Fehlerfall mehr (`--check` markiert ihn als „optional").
+- **`--no-deps` war der eigentliche Grund für den Cache.** bpy verlangt cython,
+  numpy, requests, zstandard; mit `--no-index` bricht die Installation ab
+  („Could not find a version that satisfies the requirement cython"). Der alte
+  Cache funktionierte nur, weil `pip install` damals mit vollen Deps lief.
+- **numpy 2.x bricht bpy mitten im Lauf.** Mit numpy 2.4.6 kam
+  „numpy.core.multiarray failed to import" **erst beim `foreach_get`** — der
+  Import selbst war grün. bpy 4.5.9 ist gegen die 1.x-C-ABI gebaut; im Repo
+  liegt jetzt **numpy 1.26.4** (18,3 MB) und `pip install "numpy<2"`.
+- **pyproj fehlte nach kaltem Bootstrap** — `tools/lod2_reproject.py` lief nur,
+  weil es irgendwann manuell nachinstalliert worden war. Jetzt eigener
+  Bootstrap-Block aus den Repo-Wheels (pyproj 3.7.2 + certifi, 9,6 MB).
+
+`toolchains/wheels/` wächst damit von 6,7 MB auf **34 MB** (14 Wheels, inkl.
+der 57-MB-Godot-xz also ~91 MB Toolchain im Repo). Bewusste Abwägung: das ist
+der Preis dafür, dass ein kalter Checkout ohne Netzzugang **alles** hat.
+
+**Gemessen (komplett kalt, `build/toolchain` und `/tmp/bpy-wheels` gelöscht):**
+27,7 s bis „bereit"; danach `import bpy` → `BPY_OK 4.5.9 LTS`,
+`foreach_get` korrekt, glTF-Export und Cycles-CPU-Render laufen, `gdlint 4.5.0`
+und `scons` aus den Wheels, `lod2_reproject.py --selftest` grün.
+EEVEE ist nicht verfügbar (kein EGL) — `tools/render_shots.py` nutzt `CYCLES`.
+
+**Verifiziert:** 214 Tests / 12 807 Asserts grün, `gdlint` sauber, Bench
+6,81 ms/Frame, 65 Draw Calls.
+
+---
+
 ## Roadmap 2.4 — LoD2 über eine Alternative eingespielt (nicht mehr blockiert)
 
 Der amtliche Feed (`gdi.berlin.de`) bleibt in der Sandbox gesperrt. Statt den

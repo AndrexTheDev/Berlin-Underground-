@@ -242,28 +242,48 @@ damit ein frischer Checkout ohne Netzzugang auf fremde Hosts lauffähig ist.
 | Datei | Inhalt | Größe | SHA256 |
 |---|---|---|---|
 | `toolchains/godot-headless-4.7.2-linux-x86_64.xz` | Godot 4.7.2-stable, headless-only | 57 MB | `b94b4e05…2ce944d0` |
-| `toolchains/wheels/*.whl` | scons 4.11.1, gdtoolkit 4.5.0 (+ lark, radon, mando, docopt-ng, colorama, PyYAML, regex, six, setuptools) | 6,7 MB | siehe `pip freeze` |
+| `toolchains/wheels/*.whl` | scons 4.11.1, gdtoolkit 4.5.0, **numpy 1.26.4** (+ lark, radon, mando, docopt-ng, colorama, PyYAML, regex, six, setuptools) | 24,9 MB | siehe `pip freeze` |
 
 Lizenzen: Godot **MIT**, scons **MIT**, gdtoolkit **MIT**, lark **MIT**,
 radon **MIT**, mando **MIT**, docopt-ng **MIT**, colorama **BSD-3**,
-PyYAML **MIT**, regex **Apache-2.0**, six **MIT**, setuptools **MIT**.
-Alle permissiv, alle mit Quelltext-Download — keine Copyleft-Pflicht für
-dieses Projekt.
+PyYAML **MIT**, regex **Apache-2.0**, six **MIT**, setuptools **MIT**,
+numpy **BSD-3**. Alle permissiv, alle mit Quelltext-Download — keine
+Copyleft-Pflicht für dieses Projekt.
 
-### bpy 4.5.9 — nicht im Repo, aber reproduzierbar
+**numpy ist seit dem bpy-Umbau im Repo** und muss `< 2` bleiben: bpy 4.5.9 ist
+gegen die 1.x-C-ABI gebaut, mit numpy 2.x bricht `foreach_get` mitten im Lauf
+(„numpy.core.multiarray failed to import", gemessen). Das ist das einzige
+Laufzeit-Paket der Toolchain; die übrigen Wheels sind Entwicklungswerkzeuge.
 
-373 MB Wheel (347 MB xz) sind zu groß für ein sinnvolles Git-Repo. Der
-**Maschinen-Cache** ist der Ersatz:
+### bpy 4.5.9 — nicht im Repo, aber in Sekunden reproduzierbar
+
+373 MB Wheel (347 MB als xz) sind zu groß für ein sinnvolles Git-Repo. Gemessen
+lädt PyPI es hier in **2,8 s** — ein Cache bringt also praktisch nichts, und
+`$HOME/.cache` fällt ohnehin aus dem Snapshot. Deshalb:
 
 ```bash
-pip download --no-deps -d ~/.cache/bpy-wheels bpy==4.5.9   # einmalig, mit Netz
-tools/bootstrap_toolchain.sh                                # danach offline
+tools/bootstrap_toolchain.sh     # holt bpy selbst, prüft die Prüfsumme
 ```
+
+Der Ablauf im Skript: Wheel nach `/tmp/bpy-wheels` ziehen → **SHA256 prüfen**
+(bei Abweichung wird der Download verworfen und der Lauf bricht ab) →
+mit `--no-index --no-deps` installieren → numpy aus den Repo-Wheels →
+**Cache löschen** (sonst 373 MB pro Lauf). Ein kalter Bootstrap dauert damit
+**20,4 s** (gemessen).
+
+Kein Cache ist ein Fehlerfall: `--check` markiert den Wheel-Cache als
+„optional", PyPI ist der Normalfall.
 
 ```
 sha256  0bca32fe0658388f5ef669631220d7147fc2544bb0103a0042603519552b6b6a
         bpy-4.5.9-cp311-cp311-manylinux_2_28_x86_64.whl
 ```
+
+**Verifiziert nach kaltem Bootstrap:** `import bpy` → `BPY_OK 4.5.9 LTS`,
+`foreach_get` mit numpy 1.26.4 liefert korrekte Werte, glTF-Export (1 732 B
+Testwürfel) und Cycles-CPU-Render (59 317 B PNG) laufen. EEVEE ist **nicht**
+verfügbar (kein EGL in der Sandbox) — `tools/render_shots.py` nutzt ohnehin
+`CYCLES`.
 
 bpy ist **GPL-2.0-or-later** (Blender). Es wird nur als Werkzeug zum Backen und
 Rendern benutzt, **nicht** mit dem Spiel ausgeliefert — es entsteht keine

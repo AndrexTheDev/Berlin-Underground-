@@ -45,9 +45,15 @@ REPO_TOOLCHAIN_SHA256="b94b4e05e96a37e9302828f0756beb85e00a0033a2edb41f03d639a22
 # dieser Umgebung ausgibt — kein Sammelsurium.
 REPO_WHEELS="$ROOT/toolchains/wheels"
 # bpy ist mit 373 MB (347 MB als xz) zu gross fuer Git. Dieses Verzeichnis ist
-# ein MASCHINEN-Cache: wer den Wheel dort ablegt, installiert ohne PyPI. Der
-# Pfad steht hier, damit es EINE dokumentierte Stelle gibt statt "irgendwo".
-BPY_WHEEL_CACHE="${BPY_WHEEL_CACHE:-$HOME/.cache/bpy-wheels}"
+# ein reiner BESCHLEUNIGER, kein Bestand: gemessen laedt PyPI das Wheel hier in
+# 2,8 s, und `$HOME/.cache` faellt aus dem Snapshot. Der Cache liegt deshalb
+# unter /tmp und wird nach erfolgreicher Installation GELOESCHT — sonst
+# sammeln sich 373 MB pro Lauf an. Ueberstehen muss er nichts: er ist jederzeit
+# in Sekunden wieder da, und die Pruefsumme wird ohnehin geprueft.
+BPY_WHEEL_CACHE="${BPY_WHEEL_CACHE:-/tmp/bpy-wheels}"
+# SHA256 des Wheels. Ein beschaedigter oder getauschter Download faellt damit
+# auf, statt in einem kryptischen Linker-Fehler zu enden.
+BPY_WHEEL_SHA256="0bca32fe0658388f5ef669631220d7147fc2544bb0103a0042603519552b6b6a"
 BPY_WHEEL_NAME="bpy-4.5.9-cp311-cp311-manylinux_2_28_x86_64.whl"
 
 MODE_FROM_SOURCE=0
@@ -82,7 +88,9 @@ if [ "$MODE_CHECK" = "1" ]; then
   status "bpy (venv)" test -x "$BPY_VENV/bin/python"
   status "bpy Stubs" test -f "$BPY_STUBS/.done"
   status "Repo-Wheels (offline)" test -d "$REPO_WHEELS"
-  status "bpy-Wheel-Cache" test -f "$BPY_WHEEL_CACHE/$BPY_WHEEL_NAME"
+  # Kein Muss: der Wheel-Cache ist nur Beschleuniger. PyPI laedt ihn in
+  # Sekunden nach, deshalb ist ein fehlender Cache kein Fehler.
+  status "bpy-Wheel-Cache (optional)" test -f "$BPY_WHEEL_CACHE/$BPY_WHEEL_NAME"
   status "gdlint (py venv)" test -x "$PY_VENV/bin/gdlint"
   if [ -x "$GODOT_BIN" ]; then
     echo "  Version: $("$GODOT_BIN" --version 2>/dev/null | tail -1)"
@@ -149,6 +157,26 @@ if [ "$ONLY_GODOT" = "1" ]; then
 fi
 
 # ------------------------------------------------------------------ bpy
+# bpy wird mit `--no-deps` installiert: seine Abhaengigkeiten (cython, numpy,
+# ...) gehoeren nicht in den 373-MB-Wheel-Cache, der nach der Installation
+# geloescht wird. Fehlten sie danach, brach der Import mit
+# "numpy.core.multiarray failed to import". numpy liegt deshalb als einziges
+# echtes Laufzeit-Paket in `toolchains/wheels/` (18,3 MB). numpy MUSS < 2 sein:
+# bpy 4.5.9 ist gegen die 1.x-C-ABI gebaut und bricht mit numpy 2.x mitten in
+# `foreach_get` ("numpy.core.multiarray failed to import", gemessen).
+install_bpy_deps_offline() {
+  if "$BPY_VENV/bin/python" -c "import numpy" >/dev/null 2>&1; then
+    return 0
+  fi
+  if [ -d "$REPO_WHEELS" ] && "$BPY_VENV/bin/pip" install -q --no-index \
+      --find-links "$REPO_WHEELS" "numpy<2"; then
+    echo "[toolchain] numpy<2 aus Repo-Wheels"
+  else
+    echo "[toolchain] numpy<2 von PyPI (Repo-Wheel fehlt)"
+    "$BPY_VENV/bin/pip" install -q "numpy<2" || exit 1
+  fi
+}
+
 echo "[toolchain] Blender 4.5 LTS als Python-Modul (bpy)"
 if [ ! -x "$BPY_VENV/bin/python" ]; then
   python3 -m venv "$BPY_VENV" || exit 1
@@ -158,16 +186,26 @@ if ! "$BPY_VENV/bin/python" -c "import bpy" >/dev/null 2>&1; then
   # die Ausnahme, der Cache der Normalfall.
   if [ -f "$BPY_WHEEL_CACHE/$BPY_WHEEL_NAME" ]; then
     echo "[toolchain] bpy aus Wheel-Cache: $BPY_WHEEL_CACHE"
-    "$BPY_VENV/bin/pip" install -q --no-index \
+    "$BPY_VENV/bin/pip" install -q --no-index --no-deps \
       --find-links "$BPY_WHEEL_CACHE" "bpy==4.5.9" || exit 1
+    install_bpy_deps_offline
   else
-    echo "[toolchain] bpy nicht im Cache, lade von PyPI (373 MB, dauert)"
-    "$BPY_VENV/bin/pip" install -q "bpy==4.5.9" || exit 1
-    # Fuer den naechsten Lauf ablegen, damit der Download nur EINMAL passiert.
+    echo "[toolchain] bpy von PyPI (373 MB, hier gemessen 2,8 s)"
     mkdir -p "$BPY_WHEEL_CACHE"
     "$BPY_VENV/bin/pip" download --no-deps -q -d "$BPY_WHEEL_CACHE" \
-      "bpy==4.5.9" 2>/dev/null || \
-      echo "[toolchain] Hinweis: Wheel konnte nicht in den Cache kopiert werden"
+      "bpy==4.5.9" || exit 1
+    if command -v sha256sum >/dev/null 2>&1; then
+      echo "$BPY_WHEEL_SHA256  $BPY_WHEEL_CACHE/$BPY_WHEEL_NAME" | sha256sum -c - \
+        || { echo "[toolchain] Pruefsumme falsch — Download verworfen"; \
+             rm -f "$BPY_WHEEL_CACHE/$BPY_WHEEL_NAME"; exit 1; }
+    fi
+    "$BPY_VENV/bin/pip" install -q --no-index --no-deps \
+      --find-links "$BPY_WHEEL_CACHE" "bpy==4.5.9" || exit 1
+    install_bpy_deps_offline
+    # Cache raeumen: 373 MB pro Lauf waeren Verschwendung, und der naechste
+    # Lauf laedt in Sekunden nach.
+    rm -f "$BPY_WHEEL_CACHE/$BPY_WHEEL_NAME"
+    echo "[toolchain] Wheel-Cache nach Installation geraeumt"
   fi
 fi
 if [ ! -f "$BPY_STUBS/.done" ]; then
@@ -192,6 +230,19 @@ if ! "$PY_VENV/bin/python" -c "import gdtoolkit" >/dev/null 2>&1; then
       "gdtoolkit==4.*" scons || exit 1
   else
     "$PY_VENV/bin/pip" install -q scons "gdtoolkit==4.*" || exit 1
+  fi
+fi
+# pyproj braucht nur `tools/lod2_reproject.py` (Umprojektion der LoD2-Daten
+# nach EPSG:25833). Eigener Block, weil es unabhaengig von gdtoolkit fehlen
+# kann — nach einem kalten Bootstrap fehlte es hier tatsaechlich.
+if ! "$PY_VENV/bin/python" -c "import pyproj" >/dev/null 2>&1; then
+  if [ -d "$REPO_WHEELS" ]; then
+    echo "[toolchain] pyproj aus Repo-Wheels (offline)"
+    "$PY_VENV/bin/pip" install -q --no-index --find-links "$REPO_WHEELS" pyproj \
+      || echo "[toolchain] Hinweis: pyproj nicht installiert (nur LoD2-Umprojektion)"
+  else
+    "$PY_VENV/bin/pip" install -q pyproj \
+      || echo "[toolchain] Hinweis: pyproj nicht installiert (nur LoD2-Umprojektion)"
   fi
 fi
 echo "[toolchain] bereit. Nutzung:"

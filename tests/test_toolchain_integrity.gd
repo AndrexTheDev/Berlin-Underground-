@@ -48,6 +48,14 @@ func test_wheel_satz_deckt_die_umgebung() -> void:
 	# Abhaengigkeiten von gdtoolkit, die sonst still nachgeladen werden muessten.
 	for pkg: String in ["lark", "radon", "mando", "docopt", "colorama", "pyyaml", "regex"]:
 		assert_true(names.contains(pkg), "Wheel fuer %s liegt dabei" % pkg)
+	# numpy ist der einzige echte Laufzeit-Baustein (bpy braucht es) und muss
+	# < 2 sein: bpy 4.5.9 ist gegen die 1.x-C-ABI gebaut.
+	assert_true(names.contains("numpy-1."),
+		"numpy 1.x liegt dabei (bpy 4.5.9 braucht die 1.x-C-ABI)")
+	assert_true(names.contains("pyproj"),
+		"pyproj liegt dabei (tools/lod2_reproject.py nach kaltem Bootstrap)")
+	assert_false(names.contains("numpy-2."),
+		"kein numpy 2.x im Repo — das bricht bpy mitten im Lauf")
 
 
 func test_bootstrap_kennt_offline_pfade() -> void:
@@ -62,6 +70,14 @@ func test_bootstrap_kennt_offline_pfade() -> void:
 	assert_true(text.contains("toolchains/wheels") or text.contains("REPO_WHEELS"),
 		"Repo-Wheels sind verdrahtet")
 	assert_true(text.contains("BPY_WHEEL_CACHE"), "bpy-Cache ist verdrahtet")
+	# Der Wheel-Cache ist nur Beschleuniger und wird nach der Installation
+	# geloescht; $HOME/.cache faellt aus dem Snapshot, deshalb /tmp.
+	assert_true(text.contains("/tmp/bpy-wheels"),
+		"bpy-Cache liegt unter /tmp (ueberlebt keinen Snapshot, ist egal)")
+	assert_true(text.contains("BPY_WHEEL_SHA256"),
+		"der bpy-Download wird per Pruefsumme verifiziert")
+	assert_true(text.contains("--no-deps"),
+		"bpy wird ohne Fremd-Deps installiert (cython/numpy sonst im Cache noetig)")
 
 
 func test_manifest_nennt_die_toolchain_artefakte() -> void:
