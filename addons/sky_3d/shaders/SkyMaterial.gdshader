@@ -205,7 +205,11 @@ vec3 procedural_moon(vec2 uv) {
 	// Kleinkrater: hochfrequentes, aber stetiges Rauschen im Bildraum.
 	float craters = moon_hash(floor(uv * 420.0)) * 0.10;
 	vec3 bright = vec3(0.95, 0.945, 0.93);
-	vec3 dark = vec3(0.44, 0.44, 0.47);
+	// Maria-Dunkelheit: 0,32 linear = 0,60 sRGB. Mit 0,44 (0,69 sRGB) war der
+	// Mond im Render eine fast gleichmaessig helle Kugel — bei wenigen Pixeln
+	// Groesse am Himmel braucht es diesen Kontrast, um ueberhaupt Struktur zu
+	// zeigen. Echter Mond: Mare ~0,07, Hochland ~0,12 Albedo (Faktor 0,6).
+	vec3 dark = vec3(0.32, 0.32, 0.35);
 	return clamp(bright + (dark - bright) * maria + craters, 0.0, 1.0);
 }
 

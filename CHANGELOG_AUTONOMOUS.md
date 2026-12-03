@@ -55,10 +55,20 @@ wurde nach dem Render verworfen.
    Fehler. `MOON_TEXTURE` steht deshalb auf `null` — der Shader ignoriert den
    Parameter, `_update_moon_texture()` prüft `is_scene_built`.
 
+**Kontrast am gerenderten Mond nachjustiert.** Der erste Kugel-Render zeigte
+eine praktisch gleichmäßig helle Scheibe. Ursache war nicht die Textur (Mare
+0,51 / Hochland 0,97 — gemessen), sondern die AgX-Tonemap, die Albedo 0,44 und
+0,95 beide gegen Weiß komprimiert. Mit `view_transform = "Standard"` und
+Emission statt Beleuchtung (isoliert die Textur vom Terminator) wurde es
+messbar: Mare 0,816 / Hochland 0,976 im Render. Die Maria-Farbe ging dabei von
+0,44 auf 0,32 linear (0,60 sRGB) — echter Mond: Mare ~0,07, Hochland ~0,12
+Albedo, also Faktor 0,6, den 0,32/0,95 jetzt trifft.
+
 **Verifiziert:** Shader lädt und kompiliert (`SHADER_LOAD=TRUE`), Uniform
-`moon_texture` weiterhin deklariert, 223 Tests / 223 grün (ein neuer:
-`test_addons_bleiben_unter_dem_dateilimit` prüft, dass auch in `addons/` keine
-Datei 1 MB überschreitet).
+`moon_texture` weiterhin deklariert, 224 Tests / 224 grün (zwei neue:
+`test_addons_bleiben_unter_dem_dateilimit` und
+`test_bake_warnt_bei_fehlendem_textursatz`). Die Probe-Renderings liegen als
+`docs/shots/moon_*_probe.png` — bewusst gitignored wie alle Renderings.
 
 **Ergebnis:** das größte getrackte Objekt ist jetzt
 `data/lod2_buildings.geojson` mit 239 KB. Es gibt keine Binärdatei über 1 MB
