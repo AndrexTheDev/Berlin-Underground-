@@ -149,6 +149,19 @@ def chunk_to_world(cx: int, cy: int):
     )
 
 
+def to_chunk_local(wx: float, wz: float, cx: int, cy: int):
+    """Weltkoordinate -> Chunk-lokal. Der EINZIGE Weg zurueck.
+
+    Der Bake braucht beide Richtungen: `get_parcels()` rechnet Welt -> lokal,
+    `_load_lod2()` muss dasselbe tun. Solange die Umrechnung an zwei Stellen
+    stand, drifteten sie auseinander — die LoD2-Fassung liess das
+    `+ CHUNK_SIZE * 0.5` weg und legte 252 von 348 Gebaeuden in die
+    Nachbarzelle. Deshalb hier eine Funktion statt zweier Subtraktionen.
+    """
+    ox, oz = chunk_to_world(cx, cy)
+    return wx - ox, wz - oz
+
+
 # --- Bitgenauer Port von Godots RandomNumberGenerator (PCG32) ---------------
 # Godot 4 nutzt RandomPCG (core/math/random_pcg.h) auf Basis von pcg32 der
 # Referenzimplementierung. Ein einfacher xorshift32 "reicht nicht nah genug" —
@@ -712,16 +725,34 @@ def _load_lod2():
         # Strasse", das ist ein Artefakt, kein Konflikt. Strassen sind flach,
         # dort stoert ein Gebaeude die Kollision nicht. Voller
         # `can_build_at()`-Filter wuerfe 603 Gebaeude weg (26 %).
-        if is_river_only(wx, wz) or is_plaza(wx, wz):
+        #
+        # Bewusst `is_river()` und NICHT `is_river_only()`: letzteres erlaubt
+        # den Fluss, sobald eine Bruecke darueber liegt — richtig fuer
+        # Fussgaenger (Laufzeit), falsch fuer ein Haus. Messbar war genau das
+        # die Luecke: 2 LoD2-Gebaeude standen mitten auf der Spree, weil unter
+        # dem Brueckendeck die Wasserflaeche weiterlaeuft. Ein echtes Haus
+        # steht nie auf einer Bruecke; der Filter kostet 2 von 121 Gebaeuden.
+        if is_river(wx, wz) or is_plaza(wx, wz):
             skipped[0] += 1
             continue
         cx = int(math.floor((wx + WORLD_HALF) / CHUNK_SIZE))
         cy = int(math.floor((wz + WORLD_HALF) / CHUNK_SIZE))
         props = feature.get("properties", {})
         height = float(props.get("height") or 12.0)
+        # Chunk-LOKAL: Weltkoordinate minus `chunk_to_world()` — also inklusive
+        # der halben Chunkbreite. Fehlte hier frueher das `+ CHUNK_SIZE * 0.5`,
+        # das `chunk_to_world()` genau wegen dieser Verschiebung bekommen hat
+        # (siehe dort): gemessen lagen **252 von 348** LoD2-Gebaeuden genau
+        # 75 m neben ihrer Chunk-Platte, also in der Nachbarzelle. Am GLB ist
+        # das unsichtbar, weil Boden, Wasser und Gebaeude denselben Versatz
+        # tragen — man sieht nur Haeuser, die zur Haelfte ueber der Kante
+        # stehen. `test_lod2_bake_consistency` prueft jetzt genau das.
+        # Prozedurale Parzellen rechnen ueber `chunk_to_world()` und waren
+        # deshalb nie betroffen.
+        local_x, local_z = to_chunk_local(wx, wz, cx, cy)
         by_chunk.setdefault((cx, cy), []).append({
-            "cx": wx - (cx - GRID_DIM * 0.5) * CHUNK_SIZE,
-            "cz": wz - (cy - GRID_DIM * 0.5) * CHUNK_SIZE,
+            "cx": local_x,
+            "cz": local_z,
             "w": max(max(xs) - min(xs), 1.0),
             "d": max(max(zs) - min(zs), 1.0),
             "height": height,

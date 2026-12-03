@@ -86,8 +86,22 @@ func reset() -> void:
 		if node != null and is_instance_valid(node):
 			_detach_and_free(node as Node)
 	_loaded.clear()
+	# Die Resources NICHT sofort fallen lassen: `_detach_and_free()` gibt die
+	# Nodes nur per `queue_free()` frei, sie sterben erst am Frame-Ende. Wer
+	# ihnen jetzt die letzte Referenz entzieht, laesst den Renderer auf
+	# freigegebenen Meshes arbeiten — gemessen (`reset()` im Test):
+	# "Parameter \"mem\" is null", "Parameter \"m\" is null",
+	# "unimplemented base type encountered in renderer scene cull",
+	# "Trying to assign value of type 'Nil' to a variable of type
+	# 'PackedVector3Array'". Das war sporadisch (2 von 4 Testlaeufen rot, je
+	# nach Frame-Timing), weil `_retiring.clear()` die Schonfrist aus
+	# `_unload_chunk()` aufhob. Jetzt derselbe Weg wie beim Einzel-Entladen.
+	for coord: Vector2i in _chunk_resources.keys():
+		_retiring.append({
+			"frames": RESOURCE_RETIRE_FRAMES,
+			"res": _chunk_resources[coord],
+		})
 	_chunk_resources.clear()
-	_retiring.clear()
 	_pending.clear()
 	_pending_unload.clear()
 	# Zentrum NICHT auf "unbekannt" setzen: sonst laedt der naechste _process-Lauf

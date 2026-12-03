@@ -52,12 +52,18 @@ Die Bilder werden nicht nachgebaut, sondern mit Blender/Cycles-CPU aus den
 > ```bash
 > tools/blender/run_bpy.sh tools/render_shots.py -- --out docs/shots
 > tools/blender/run_bpy.sh tools/render_world.py -- --focus 4,4 --radius 2
+> tools/blender/run_bpy.sh tools/render_lod2_overview.py -- --out docs/shots/lod2_overview.png
 > ```
 >
 > Erwartete Dateien: `world_aerial.png` (5 × 5 gestreamte Chunks, 750 × 750 m),
 > `city_shot.png` (Blockrand, Fensterraster, Spree mit Brücke),
 > `props_shot.png`, `gibs_shot.png`, `hero_shot.png`, `vehicles_shot.png`,
 > `gore_mask.png`. Details: `docs/ASSET_PIPELINE.md`.
+>
+> `lod2_overview.png` ist der Abnahmebeleg für Roadmap 2.4: Draufsicht auf alle
+> 100 gebackenen Chunks, darüber die echten LoD2-Grundrisse als magentafarbene
+> Umrisse über den Dächern. `--verify` liefert statt des Bildes die Zahl dazu
+> (Abstand Grundriss-Mitte → nächstes gebackenes Gebäude).
 
 ## Assets werden erzeugt, nicht ausgeliefert
 

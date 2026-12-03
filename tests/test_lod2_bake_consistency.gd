@@ -13,8 +13,18 @@ extends GutTest
 const ChunkAssets := preload("res://tests/chunk_assets.gd")
 const CHUNK_DIR := "res://worlds/chunks/"
 const GEOJSON_PATH := "res://data/lod2_buildings.geojson"
-const CHUNK_SIZE := 100.0
-const WORLD_HALF := 500.0
+# Massgeblich ist `world_builder.gd` (CHUNK_SIZE 150, 10x10 -> WORLD_HALF 750).
+# Hier standen frueher 100 / 500 — also eine 1-km-Welt, die es nicht gibt. Diese
+# falschen Konstanten waren der Grund, warum der 75-m-Versatz der LoD2-Gebaeude
+# nie auffiel: der Chunk, in den der Test ein Gebaeude rechnete, war ohnehin
+# ein anderer als der, in den der Bake es schrieb.
+const CHUNK_SIZE := 150.0
+const WORLD_HALF := 750.0
+## Chunk-Mitte in Weltkoordinaten — Spiegel von `chunk_to_world()`.
+func _chunk_centre(cx: int, cy: int) -> Vector2:
+	return Vector2(
+		(float(cx) - 5.0) * CHUNK_SIZE + CHUNK_SIZE * 0.5,
+		(float(cy) - 5.0) * CHUNK_SIZE + CHUNK_SIZE * 0.5)
 
 
 func _lod2_chunks() -> Dictionary:
@@ -45,8 +55,8 @@ func test_lod2_gebaeude_liegen_in_der_spielwelt() -> void:
 		return
 	# Der Anker-Versatz (`--anchor-bake`) muss stimmen, sonst liegt der ganze
 	# Datensatz neben der Welt. Genau das war einmal der Fall: 0 von 2355
-	# Gebaeuden trafen einen Chunk. Gemessen sind es 64 echte Grundrisse in
-	# der 1-km2-Welt mit 60 623 m2 Grundflaeche (6,1 %).
+	# Gebaeuden trafen einen Chunk. Gemessen sind es 119 echte Grundrisse in
+	# der 2,25-km2-Welt mit 100 969 m2 Grundflaeche (4,5 %).
 	var drin: int = 0
 	var flaeche: float = 0.0
 	if not FileAccess.file_exists(GEOJSON_PATH):
@@ -175,15 +185,144 @@ func test_kein_gebaeude_steht_ueber_dem_wasser() -> void:
 						or key.begins_with("Bridge") or key.is_empty():
 					continue
 				var box: Array = nodes[key]
-				var mx: float = (float(box[0]) + float(box[2])) * 0.5
-				var mz: float = (float(box[1]) + float(box[3])) * 0.5
+				# Nicht nur der Mittelpunkt: ein Haus, das zur Haelfte im Fluss
+				# steht, hat seine Mitte noch an Land. Gemessen wurde die alte
+				# Mittelpunkt-Pruefung von genau so einem Fall unterlaufen
+				# (Brueckendeck, Wasser laeuft darunter weiter). Gezaehlt wird
+				# jetzt, wenn die Grundflaeche ueberwiegend im Wasser liegt.
+				var flaeche: float = maxf(0.0, float(box[2]) - float(box[0])) \
+					* maxf(0.0, float(box[3]) - float(box[1]))
 				for w: Variant in wasser:
-					if float(w[0]) <= mx and mx <= float(w[2]) \
-							and float(w[1]) <= mz and mz <= float(w[3]):
+					var ueber_x: float = minf(float(box[2]), float(w[2])) \
+						- maxf(float(box[0]), float(w[0]))
+					var ueber_z: float = minf(float(box[3]), float(w[3])) \
+						- maxf(float(box[1]), float(w[1]))
+					if ueber_x <= 0.0 or ueber_z <= 0.0 or flaeche <= 0.0:
+						continue
+					if ueber_x * ueber_z / flaeche > 0.5:
 						treffer.append("%s/%s" % [path.get_file(), key])
 						break
 	assert_eq(treffer.size(), 0,
 		"Gebaeude ueber Wasserflaechen: %s" % str(treffer))
+
+
+func test_gebaeude_bleiben_in_ihrer_chunk_platte() -> void:
+	if not ChunkAssets.ready(self):
+		return
+	# Der 75-m-Versatz: `_load_lod2()` rechnete Chunk-lokal OHNE die halbe
+	# Chunkbreite, die `chunk_to_world()` genau wegen dieser Verschiebung hat.
+	# Gemessen lagen 252 von 348 LoD2-Gebaeuden in der Nachbarzelle. Am GLB war
+	# das unsichtbar, weil Boden, Wasser und Gebaeude denselben Versatz trugen.
+	#
+	# Der Test vergleicht deshalb gegen etwas, das NICHT aus dem Bake kommt:
+	# die prozeduralen Parzellen. Deren Zentren liegen konstruktiv in
+	# +-CHUNK_SIZE/2 (`get_parcels()` rechnet ueber `chunk_to_world()`), und das
+	# war schon immer so (gemessen: 753 von 753). Ein LoD2-Gebaeude daneben
+	# kann also nur am Versatz liegen, nie an einer Checker-Abweichung.
+	var half: float = CHUNK_SIZE * 0.5
+	var draussen: Array[String] = []
+	var geprueft: int = 0
+	for cx in 10:
+		for cy in 10:
+			var path: String = CHUNK_DIR + ("chunk_%d_%d.glb" % [cx, cy])
+			if not ResourceLoader.exists(path):
+				continue
+			var nodes: Dictionary = _glb_nodes(path)
+			for key: String in nodes:
+				if not key.begins_with("B_"):
+					continue
+				geprueft += 1
+				var box: Array = nodes[key]
+				var mx: float = (float(box[0]) + float(box[2])) * 0.5
+				var mz: float = (float(box[1]) + float(box[3])) * 0.5
+				if absf(mx) > half or absf(mz) > half:
+					draussen.append("%s/%s (%.0f, %.0f)" % [
+						path.get_file(), key, mx, mz])
+	assert_gt(geprueft, 700, "mind. 700 Gebaeude geprueft, waren %d" % geprueft)
+	assert_eq(draussen.size(), 0,
+		"%d Gebaeude ausserhalb ihrer Chunk-Platte: %s"
+			% [draussen.size(), str(draussen.slice(0, 8))])
+
+
+## Spiegel von `build_chunks.py` fuer den Bake-Filter (Fluss/Platz).
+const RIVER_Z_CENTER := -390.0
+const RIVER_WIDTH := 62.0
+const PLAZA_RADIUS := 92.0
+
+
+func _is_river(x: float, z: float) -> bool:
+	return absf(z - (RIVER_Z_CENTER + sin(x * 0.0018) * 34.0)) < RIVER_WIDTH * 0.5
+
+
+func _is_plaza(x: float, z: float) -> bool:
+	return Vector2(x, z).length() < PLAZA_RADIUS
+
+
+func test_jeder_grundriss_hat_ein_gebaeude_darauf() -> void:
+	if not ChunkAssets.ready(self):
+		return
+	# Die eigentliche Abnahme aus Roadmap 2.4: „LoD2-Gebaeude stehen an ihrem
+	# Platz." Bisher stand hier nur, dass ein Chunk mit LoD2-Gebaeuden eine GLB
+	# hat — das ist erfuellt, wenn irgendwo in der Datei ein Haus liegt.
+	#
+	# Geprueft wird jetzt die Paarung: fuer jeden Grundriss in der Welt muss es
+	# im zustaendigen Chunk ein Gebaeude-Node geben, dessen Mitte auf dem
+	# Grundriss-Zentrum sitzt. Gegenprobe mit `tools/render_lod2_overview.py
+	# --verify` (Blender): dort Median 0,0 m, alle 119 innerhalb 8 m.
+	var doc: Variant = JSON.parse_string(
+		FileAccess.get_file_as_string(GEOJSON_PATH))
+	assert_not_null(doc, "LoD2-GeoJSON lesbar")
+	if doc == null:
+		return
+	var nodes_cache: Dictionary = {}
+	var ohne: Array[String] = []
+	var geprueft: int = 0
+	for feature: Variant in (doc as Dictionary).get("features", []):
+		var ring: Array = feature["geometry"]["coordinates"][0]
+		var xs: Array = []
+		var zs: Array = []
+		for point: Variant in ring:
+			xs.append(float(point[0]) - 392460.0)
+			zs.append(float(point[1]) - 5820560.0)
+		var wx: float = (float(xs.min()) + float(xs.max())) * 0.5
+		var wz: float = (float(zs.min()) + float(zs.max())) * 0.5
+		if absf(wx) > WORLD_HALF or absf(wz) > WORLD_HALF:
+			continue
+		# Derselbe Filter wie der Bake: Gebaeude im Fluss und auf dem Platz
+		# werden bewusst nicht gebaut (das Weltlayout hat dort Physik). Spiegel
+		# von `build_chunks.is_river()` / `is_plaza()` — gemessen sind das genau
+		# 13 der 132 Grundrisse in der Welt, 119 bleiben.
+		if _is_river(wx, wz) or _is_plaza(wx, wz):
+			continue
+		var cx: int = int(floor((wx + WORLD_HALF) / CHUNK_SIZE))
+		var cy: int = int(floor((wz + WORLD_HALF) / CHUNK_SIZE))
+		if cx < 0 or cx >= 10 or cy < 0 or cy >= 10:
+			continue
+		var key: Vector2i = Vector2i(cx, cy)
+		if not nodes_cache.has(key):
+			var path: String = CHUNK_DIR + ("chunk_%d_%d.glb" % [cx, cy])
+			nodes_cache[key] = _glb_nodes(path) if ResourceLoader.exists(path) else {}
+		var nodes: Dictionary = nodes_cache[key]
+		var centre: Vector2 = _chunk_centre(cx, cy)
+		var local: Vector2 = Vector2(wx - centre.x, wz - centre.y)
+		geprueft += 1
+		var treffer: bool = false
+		for key_name: String in nodes:
+			if not key_name.begins_with("B_"):
+				continue
+			var box: Array = nodes[key_name]
+			var mx: float = (float(box[0]) + float(box[2])) * 0.5
+			var mz: float = (float(box[1]) + float(box[3])) * 0.5
+			if Vector2(mx - local.x, mz - local.y).length() <= 1.0:
+				treffer = true
+				break
+		if not treffer:
+			ohne.append("(%.0f,%.0f) in Chunk (%d,%d)" % [wx, wz, cx, cy])
+	assert_gt(geprueft, 100,
+		"mind. 100 Grundrisse in der Welt geprueft, waren %d" % geprueft)
+	assert_eq(ohne.size(), 0,
+		"%d Grundrisse ohne Gebaeude daraufs: %s"
+			% [ohne.size(), str(ohne.slice(0, 6))])
 
 
 func test_lod2_satz_hat_echte_substanz() -> void:

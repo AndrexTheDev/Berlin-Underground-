@@ -338,13 +338,31 @@ func _prop_radius(kind: Dictionary) -> float:
 ## Grundflaechen aller Gebaeude eines Chunks aus den Kollisionsboxen.
 ## AABB mit y = 0 (unendlich flach) reicht: geprueft wird nur in der
 ## Bodenebene, Hoehen spielen fuer "steht das im Haus?" keine Rolle.
+## Grundflaechen der Gebaeude eines Chunks in WELTkoordinaten.
+##
+## Der Name `GroundBody` traegt seit dem Mehrfach-Boden des Chunk-Backens einen
+## Suffix (`GroundBody_-75_-75`, 78 Stueck je Chunk) — die alte Pruefung
+## `name == "GroundBody"` liess deshalb ALLE Bodenbodies durch und erzeugte 78
+## Grundrisse von je 10 x 37,5 m. Zusammen mit dem zweiten Fehler (siehe unten)
+## war die Prop-Platzierung damit wirkungslos.
+##
+## Der zweite Fehler: hier stand `body3d.position` — das ist CHUNK-LOKAL, die
+## Pruefung in `_overlaps_footprint()` vergleicht aber mit `pos`, und `pos` ist
+## eine Weltkoordinate (`origin + Streuung`). Aufgefallen ist das nie, weil
+## beide Fehler zusammen genau die Props durchliessen, die im Gebaeude landeten:
+## gemessen fielen 4 von 101 Props in Chunk-Wandkollisionen und wurden
+## herausgeschleudert (y = -171 m). Erst als die LoD2-Gebaeude an ihren
+## richtigen Platz ruesteten (`to_chunk_local()`), lagen Props und Gebaeude
+## ueberhaupt uebereinander.
 func _chunk_footprints(chunk_node: Node3D) -> Array[AABB]:
 	var out: Array[AABB] = []
 	if chunk_node == null:
 		return out
 	for body in chunk_node.find_children("*", "StaticBody3D", true, false):
 		var body3d := body as StaticBody3D
-		if String(body3d.name) == "GroundBody":
+		# Boden und Wasser sind keine Hindernisse fuer Props.
+		if String(body3d.name).begins_with("GroundBody") \
+				or String(body3d.name).begins_with("WaterBody"):
 			continue
 		for child in body3d.get_children():
 			if not (child is CollisionShape3D):
@@ -353,7 +371,18 @@ func _chunk_footprints(chunk_node: Node3D) -> Array[AABB]:
 			if not (shape is BoxShape3D):
 				continue
 			var size: Vector3 = (shape as BoxShape3D).size
+			# Nur Gebaeude: eine Bodenplatte hat Hoehe 0.
+			if size.y <= 0.01:
+				continue
+			# `global_position` auf einem Node, der (noch) nicht im Baum haengt,
+			# gibt `Transform3D()` zurueck UND schreibt eine Engine-Warnung
+			# ("Condition !is_inside_tree() is true") — gemessen 98 Stueck pro
+			# Chunk, und GUT zaehlt jede davon als Testfehler. Deshalb der
+			# lokale Weg ueber die Chunk-Wurzel.
 			var center: Vector3 = body3d.position
+			var chunk_pos: Vector3 = chunk_node.global_transform.origin \
+				if chunk_node.is_inside_tree() else chunk_node.position
+			center += chunk_pos
 			out.append(AABB(
 				Vector3(center.x - size.x * 0.5, 0.0, center.z - size.z * 0.5),
 				Vector3(size.x, 0.0, size.z)))

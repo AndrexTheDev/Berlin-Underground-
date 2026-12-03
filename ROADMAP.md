@@ -422,14 +422,42 @@ Median-Höhe bei 3,0 m — mit Filter 261 m² und 19,3 m.
 
 **Der Datensatz ist ein Auszug, kein Vollbestand.** Nach dem Artefaktfilter
 bleiben 364 Gebäude auf 4,9 × 3,2 km. Für die **tatsächlich spielbare**
-1-km²-Welt gemessen:
+1,5 × 1,5 km = 2,25 km² große Welt gemessen:
 
 | Kennzahl | Wert |
 |---|---|
-| echte LoD2-Gebäude in der Spielwelt | **64** von 364 |
-| Grundfläche gesamt | 60 623 m² = **6,1 %** der 1 km² |
+| echte LoD2-Gebäude in der Spielwelt | **119** von 364 |
+| Grundfläche gesamt | 100 969 m² = **4,5 %** der 2,25 km² |
 | Median-Grundriss | 235 m² |
-| nach Fluss-/Platzfilter im Bake | 348 Gebäude in 81 Chunks |
+| im Bake platziert | 119 in **29** von 100 Chunks |
+| nach Fluss-/Platzfilter insgesamt | 346 Gebäude (18 verworfen) |
+
+> **Korrektur 2026-12-01.** Hier standen „64 Gebäude / 6,1 % der 1 km² /
+> 81 Chunks" — drei Zahlen, die alle aus derselben falschen Annahme kamen:
+> einer 1-km²-Welt mit 100-m-Chunks. Die Welt ist 1,5 km breit
+> (`CHUNK_SIZE = 150`, `GRID_DIM = 10` → 2,25 km²). Der Fehler steckte auch im
+> Test (`const CHUNK_SIZE := 100.0`), weshalb er sich selbst bestätigte.
+
+**Gefundener Platzierungsfehler (2026-12-01).** `_load_lod2()` rechnete die
+Chunk-lokale Position ohne die halbe Chunkbreite, die `chunk_to_world()`
+genau wegen der Straßen auf den Chunk-Kanten hat. Folge: **252 von 348**
+LoD2-Gebäuden standen genau **75 m** neben ihrer Chunk-Platte, also in der
+Nachbarzelle. Am GLB war das nicht zu sehen, weil Boden, Wasser und Gebäude
+denselben Versatz trugen — sichtbar war nur, dass Häuser über Chunk-Kanten
+hingen (gemessen **97** Gebäude). Aufgefallen ist es erst beim Bau eines
+Draufsicht-Renders (`tools/render_lod2_overview.py`), der den Datensatz gegen
+den Boden legt statt gegen die Gebäude.
+
+Behoben durch `to_chunk_local()` als **einzigen** Umrechenweg (vorher stand
+die Subtraktion an zwei Stellen und driftete). Danach: 0 Gebäude außerhalb
+ihrer Platte, 36 statt 97 mit Kantenüberstand, und ein Nebenbefund fiel mit
+weg — zwei Häuser standen mitten auf der Spree, weil der Bake `is_river_only()`
+nutzte (erlaubt Fluss **unter Brücken**, richtig für Fußgänger, falsch für
+Bauten); jetzt `is_river()`.
+
+`test_lod2_bake_consistency` prüft seither: alle Gebäude-Mitten in ±75 m
+(**rot** gegen die alte Bake-Ausgabe, 89 Verstöße), kein Haus überwiegend
+über einer `Water_*`-Fläche, und die Konstanten 150/750.**
 
 **Alternativen geprüft, keine bessere gefunden.** Systematisch durchsucht:
 GitHub (`berlin lod2`, `berlin gebaeude geojson`, `alkis berlin geojson`),
@@ -465,7 +493,13 @@ ein Bake ohne LoD2 wäre unbemerkt geblieben.
 
 **Was von der Abnahme erfüllt ist:** Kollision deckt alle Grundrisse
 (`test_lod2_bake_consistency`), keine Gebäude über Wasser, alle LoD2-Chunks
-gebacken.
+gebacken, **jedes Gebäude steht in seiner Chunk-Platte** (seit 2026-12-01
+auch geprüft, nicht nur behauptet).
+
+**Was noch fehlt:** der *visuelle* Beleg. Alle bisherigen Prüfungen sind
+Zahlen am GLB. `tools/render_lod2_overview.py` rendert eine Draufsicht der
+gebackenen Chunks und legt die LoD2-Grundrisse deckungsgleich darüber — damit
+ist „steht an seinem Platz" am Bild ablesbar statt an Koordinaten.
 
 **Was offen bleibt:** „Gebäudezahl weicht < 5 % von der amtlichen Statistik
 ab" ist mit diesem Auszug nicht erfüllbar — 23 statt ~2 000 Gebäude/km². Dafür

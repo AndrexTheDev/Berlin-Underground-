@@ -1,3 +1,97 @@
+## Der visuelle Abnahmebeleg für Roadmap 2.4 — und zwei Fehler, die er aufdeckte
+
+`tools/render_lod2_overview.py` rendert eine Draufsicht auf alle 100 gebackenen
+Chunks und legt die echten LoD2-Grundrisse als magentafarbene Kurven **über**
+den Dächern darüber. Ergebnis: `docs/shots/lod2_overview.png` (gitignored).
+
+**Der Beleg ist nicht nur ein Bild, sondern eine Zahl:** `--verify` misst für
+jeden Grundriss den Abstand zum nächsten gebackenen Gebäude.
+
+```
+Vergleich 119 Grundrisse gegen 822 gebackene Gebaeude
+Abstand Grundriss-Mitte -> naechstes Haus: Median 0.0 m, 90% 0.0 m, max 0.0 m
+innerhalb 8 m: 119 von 119 (100 %)
+```
+
+Der Median von **0,0 m** ist kein Zufall: der Bake setzt die Gebäude-Box auf
+das Bounding-Box-Zentrum des echten Grundrisses. Damit ist „LoD2-Gebäude stehen
+an ihrem Platz" erstmals *gemessen* und nicht nur behauptet. Derselbe Befund
+steckt jetzt als Test `test_jeder_grundriss_hat_ein_gebaeude_darauf` in der
+Suite (glb-basiert, ohne Blender).
+
+**Fehler, die erst das Bild zeigte** (alle drei im neuen Werkzeug, nicht im
+Produktivcode):
+
+| Symptom | Ursache |
+|---|---|
+| komplett schwarzes Bild | Kamera stand 400 m hoch, Standard-`clip_end` ist 100 m |
+| Bild seitenverkehrt, Umrisse „passten" trotzdem | glTF-Import dreht Y-up → Z-up: Godot-Z wird **−**Blender-Y |
+| 121 statt 119 Grundrisse | Filter lief auf gedrehten Koordinaten, spiegelte am Fluss |
+
+Alle drei sind Lehrbuchfälle von „stimmt relativ, stimmt absolut nicht": der
+Umriss lag scheinbar genau auf dem Dach, weil Umriss und Dach dieselbe falsche
+Drehung mitmachten. Aufgefallen ist es an den **Chunk-Kanten** — die kommen
+nicht aus der LoD2-Datei und drehen deshalb nicht mit.
+
+---
+
+## LoD2-Gebäude standen 75 m daneben — der Test hat es mitbestätigt
+
+Beim Bau eines Draufsicht-Renders (`tools/render_lod2_overview.py`, sollte die
+Abnahme „LoD2-Gebäude stehen an ihrem Platz" **visuell** belegen) fiel auf, dass
+im gebackenen Chunk `(0,1)` Gebäude bei Chunk-lokal **x = 124,7** standen, die
+Bodenplatte aber nur bis **+75** reicht.
+
+**Der Fehler:** `_load_lod2()` rechnete
+
+```python
+"cx": wx - (cx - GRID_DIM * 0.5) * CHUNK_SIZE      # ohne + CHUNK_SIZE * 0.5
+```
+
+`chunk_to_world()` hat das `+ CHUNK_SIZE * 0.5` genau wegen der Straßen auf den
+Chunk-Kanten (und der dazu passenden Dokumentation im Docstring!). Die
+LoD2-Fassung wurde damals nicht mitgezogen. Gemessen: **252 von 348** Gebäuden
+exakt **75 m** neben ihrer Platte.
+
+**Warum es niemandem auffiel:**
+
+1. Boden, Wasser und Gebäude trugen denselben Versatz — relativ zueinander
+   stimmte alles. Sichtbar war nur, dass **97** Gebäude über Chunk-Kanten
+   hingen (Häuser, die zur Hälfte auf der Straße des Nachbarblocks stehen).
+2. `test_lod2_bake_consistency.gd` rechnete mit `CHUNK_SIZE := 100.0` und
+   `WORLD_HALF := 500.0` — eine 1-km²-Welt, die es nie gab (`world_builder.gd`:
+   150 / 750). Der Test ordnete Features also anderen Chunks zu als der Bake
+   und konnte den Versatz strukturell nicht sehen.
+3. Die bestehende Wasser-Prüfung verglich nur die Gebäude-**Mitte** gegen die
+   Gebäude-Boxen desselben GLB — also gegen ebenfalls verschobene Daten.
+
+**Reparatur:**
+
+| Änderung | Wirkung |
+|---|---|
+| `to_chunk_local(wx, wz, cx, cy)` in `build_chunks.py` | ein einziger Umrechenweg statt zwei Subtraktionen |
+| `_load_lod2()` nutzt ihn | 0 statt 252 Gebäude außerhalb der Platte |
+| Bake filtert `is_river()` statt `is_river_only()` | 2 Häuser von der Spree weg (unter Brückendecks lief das Wasser weiter) |
+| Test-Konstanten 150 / 750 + `_chunk_centre()` | Test und Realität wieder dasselbe Bezugssystem |
+| neuer Test `test_gebaeude_bleiben_in_ihrer_chunk_platte` | **rot** gegen die alte Bake-Ausgabe (89 Verstöße), grün gegen die neue |
+| Wasser-Test prüft Flächenüberdeckung > 50 % | findet das Haus, das die Mittelpunkt-Prüfung durchgelassen hat |
+| `tools/render_lod2_overview.py` | nutzt dieselbe Konvention, Docstring warnt vor dem `+0.5` |
+
+**Nebenbefund, der die Zahlen in `ROADMAP.md` korrigiert:** die „1 km²"-Angaben
+stammten aus derselben falschen Annahme. Die Welt ist 1,5 × 1,5 km = **2,25
+km²**, es stehen **119** echte LoD2-Grundrisse darin (nicht 64) mit **100 969
+m²** = **4,5 %** (nicht 6,1 %). Gebäude gesamt **858 → 822** — die 36
+Differenz sind die 2 Fluss-Häuser plus prozedurale Parzellen, die jetzt
+korrekt in LoD2-Boxen liegen und deshalb entfallen.
+
+**Muster:** ein Test, der dieselbe falsche Konstante hartkodiert wie der
+Produktivcode, ist kein Test, sondern eine zweite Kopie des Fehlers. Die
+Invariante, die hier geholfen hat, kam von außen: die prozeduralen Parzellen
+liegen konstruktiv in ±75 (753 von 753) — alles, was daneben liegt, kann nur
+am Versatz liegen.
+
+---
+
 ## Reihenfolge-Fehler in SETUP.md gefunden — im frischen Klon nachgestellt
 
 Beim Durchspielen von Stufe 2 **in einem echten Klon** (nicht in der

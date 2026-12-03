@@ -194,6 +194,15 @@ func test_chunks_are_placed_at_distinct_world_positions() -> void:
 		for u in unique:
 			assert_ne(p, u, "zwei Chunks stehen auf derselben Position (%s)" % str(p))
 		unique.append(p)
+	# Aufraeumen VOR dem Assert-Ende — Begruendung wie zwei Tests weiter unten:
+	# die Chunks haengen am Autoload, nicht an der Testszene. Werden sie erst
+	# beim Aufraeumen freigegeben, trifft der Renderer sie mitten im Abbau an
+	# ("Parameter \"m\" is null", "Method/function failed. Returning: nullptr").
+	# Gemessen war das sporadisch: 2 von 4 Laeufen rot, je nach Frame-Timing.
+	if streamer != null:
+		streamer.call("reset")
+	for i in 3:
+		await get_tree().process_frame
 	# Abstand muss ein Chunk-Raster sein, nicht ein Vielfaches von 0.
 	#
 	# Seit der Strassen-Korrektur liegt der Chunk-Ursprung in der BLOCKMITTE
