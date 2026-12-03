@@ -1,3 +1,38 @@
+## LoD2-Qualitätsprüfung: 85 % des Datensatzes waren Artefakte
+
+Nach dem Einspielen fiel beim Nachmessen auf, dass etwas nicht stimmt: der
+Median-Grundriss lag bei **2,4 m²**, die Median-Höhe bei **3,0 m**. Das ist kein
+Gebäudebestand.
+
+- **Befund:** 1 991 der 2 355 LoD2-Features sind Fragmente von je ~2,4 m²,
+  verstreut über 3 × 3 km. Ihre `footprint_m2`-Eigenschaft behauptet dagegen
+  bis zu **3 311 m²** — bei 174 Features passt die Geometrie nicht zu den
+  Eigenschaften (Faktor > 2, z. B. Geometrie 5,2 m² gegen 945 m²). Es sind
+  Extraktionsartefakte der Quelle, keine Gebäude: in Berlin gibt es keine
+  2,4-m²-Häuser, Garagen liegen bei 15–20 m².
+- **Fix:** `tools/lod2_reproject.py --min-area` (Default 10 m²) verwirft sie.
+  Zusätzlich nimmt der Konverter den größten Ring jetzt nach **Fläche** statt
+  nach Punktzahl — ein Loch mit vielen Stützpunkten war vorher „der Außenring".
+- **Ergebnis:** **364 echte Grundrisse**, Flächen 10–17 059 m² (Median 261 m²),
+  Höhen 4,3–63,0 m (Median 19,3 m). 348 davon in der Spielwelt (16 fallen auf
+  Fluss/Platz), 29 von 100 Chunks, **753 → 858 Gebäude**.
+- **Datei:** 1,3 MB → **239 KB**.
+- **Test verschärft:** `test_lod2_bake_consistency` prüft nicht mehr „> 2000
+  Footprints" (das war die falsche Erwartung, die den Befund verdeckte),
+  sondern: mind. 300 Grundrisse, keiner unter 10 m², Median über 100 m² und
+  Median-Höhe über 10 m.
+
+**Ehrlich zur Abnahme:** „Gebäudezahl weicht < 5 % von der amtlichen Statistik
+ab" ist mit diesem Auszug **nicht** erfüllbar — 23 statt ~2 000 Gebäude/km².
+Erfüllt ist „Gebäude sind echt, vermessen und stehen an ihrem Platz".
+Für den Vollbestand bräuchte es `gdi.berlin.de`, das in der Sandbox gesperrt
+bleibt.
+
+**Gemessen:** 214 Tests grün, `gdlint` sauber, Bench 6,80 ms/Frame,
+65 Draw Calls, 130 Mesh-Instanzen.
+
+---
+
 ## Werkzeug-Audit: was nach kaltem Bootstrap noch fehlte
 
 Systematisch alle `tools/*.py` gegen die frisch gebaute Toolchain laufen lassen

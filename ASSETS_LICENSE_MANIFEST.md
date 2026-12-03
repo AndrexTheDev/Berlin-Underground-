@@ -116,13 +116,14 @@ eigener Inhalt.
 
 ## 2a2. LoD2-Gebäudegrundrisse Berlin — **im Repo verwendet**
 
-`data/lod2_buildings.geojson` (1,3 MB) enthält 2 355 Gebäudegrundrisse mit
-Dachhöhe. Das ist nach der VBB-Geometrie der zweite fremde Datensatz im Spiel.
+`data/lod2_buildings.geojson` (239 KB) enthält **364 echte
+Gebäudegrundrisse** mit Höhe (Median 261 m² / 19,3 m, max. 17 059 m² /
+63,0 m). Das ist nach der VBB-Geometrie der zweite fremde Datensatz im Spiel.
 
 | Feld | Wert |
 |---|---|
 | Datei | `data/lod2_buildings.geojson` |
-| Features | 2 355 (reine LoD2-Grundrisse) |
+| Features | 364 (reine LoD2-Grundrisse, Artefakte gefiltert) |
 | Lizenz | **Datenlizenz Deutschland Zero 2.0** (DL-DE-Zero-2.0) |
 | Attributionspflicht | **keine** — Zero verlangt nichts, Namensnennung freiwillig |
 | Kennzeichnung | `license: "DL-DE-Zero-2.0"` **pro Feature**, nicht nur im Dateikopf |
@@ -133,8 +134,18 @@ Dachhöhe. Das ist nach der VBB-Geometrie der zweite fremde Datensatz im Spiel.
 **Warum überhaupt ein Ersatzdatensatz:** der amtliche Weg
 (`gdi.berlin.de/data/a_lod2/atom/`, 1×1-km-Kacheln, ~550 000 Gebäude,
 Refresh Juni 2026) ist in der Sandbox nicht erreichbar. Der Auszug hier ist
-**kein Vollbestand** — gemessen 158 Gebäude/km² gegen ~2 000 in Berlin-Mitte.
-Deshalb ergänzt er die prozedurale Bebauung, statt sie zu ersetzen.
+**kein Vollbestand** — nach dem Artefaktfilter rund 23 Gebäude/km² gegen
+~2 000 in Berlin-Mitte. Deshalb ergänzt er die prozedurale Bebauung, statt sie
+zu ersetzen.
+
+**Qualitätsbefund (wichtig für die Bewertung der Quelle):** von den 2 355
+LoD2-Features in `out/map-buildings.geojson` sind **1 991 Extraktions-
+artefakte** — Fragmente von je ~2,4 m², verstreut über 3 × 3 km, deren
+`footprint_m2`-Eigenschaft bis 3 311 m² behauptet. Bei 174 Features passt die
+Geometrie nicht zu den Eigenschaften (Faktor > 2). Verworfen mit
+`--min-area 10` (in Berlin gibt es keine 2,4-m²-Gebäude; Garagen liegen bei
+15–20 m²). Übrig: 364 Grundrisse, davon 348 in der Spielwelt, 16 fallen auf
+Fluss-/Platzflächen des älteren Weltlayouts.
 
 **Was bewusst NICHT übernommen wurde:** derselbe Datensatz enthält 166
 `hero-*`-Features aus OpenStreetMap (`building:part`-Solids für acht

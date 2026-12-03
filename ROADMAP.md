@@ -400,22 +400,33 @@ blockiert stehen zu lassen, gibt es jetzt eine **Alternative**:
   `contents` keinen Inhalt).
 * **Lizenz:** LoD2-Teil = **Datenlizenz Deutschland Zero 2.0** (keine
   Pflichten). Die 166 `hero-*`-Features im selben Datensatz sind OSM/ODbL
-  (share-alike) und wurden **verworfen** — nur die 2 355 reinen LoD2-Gebäude
-  sind übernommen.
+  (share-alike) und wurden **verworfen**.
 * **Reprojektion:** `tools/lod2_reproject.py` (WGS84 → EPSG:25833, `pyproj`),
   `--selftest` prüft Alexanderplatz auf ±1 m, `--anchor-bake` verschiebt den
-  Satz auf den Weltanker. Ergebnis: `data/lod2_buildings.geojson`, 2 355
-  Gebäude, 4,8 × 3,1 km, Höhen 2,0–123,3 m.
+  Satz auf den Weltanker, `--min-area` filtert Artefakte.
+* **Ergebnis:** `data/lod2_buildings.geojson`, **364 echte Grundrisse**,
+  4,9 × 3,2 km, Flächen 10–17 059 m² (Median 261 m²), Höhen 4,3–63,0 m
+  (Median 19,3 m).
+
+**Der Datensatz war zu 85 % Müll — das fiel erst durch Nachmessen auf.** 1 991
+der 2 355 Features sind Fragmente von je ~2,4 m², verstreut über 3 × 3 km; ihre
+`footprint_m2`-Eigenschaft behauptet dagegen bis zu 3 311 m². Geometrie und
+Eigenschaften passen bei 174 Features nicht zusammen (Faktor > 2). Das sind
+Extraktionsartefakte, keine Gebäude: in Berlin gibt es keine 2,4-m²-Häuser, und
+Garagen liegen bei 15–20 m². Der Konverter verwirft sie mit `--min-area 10`
+(Default). Ohne den Filter lag der Median-Grundriss bei 2,4 m² und die
+Median-Höhe bei 3,0 m — mit Filter 261 m² und 19,3 m.
 * **Lizenz pro Feature:** jedes Feature trägt `license: DL-DE-Zero-2.0` —
   nicht nur der Dateikopf. Sobald ein Datensatz aus mehreren Quellen kommt,
   ist die Dateiebene zu grob.
 
-**Der Datensatz ist ein Auszug, kein Vollbestand.** Gemessen: 158 Gebäude/km²
-gegen ~2 000 in Berlin-Mitte. Deshalb wird die prozedurale Bebauung **nicht
+**Der Datensatz ist ein Auszug, kein Vollbestand.** Nach dem Artefaktfilter
+bleiben 364 Gebäude auf 4,9 × 3,2 km — rund 23 Gebäude/km² gegen ~2 000 in
+Berlin-Mitte. Deshalb wird die prozedurale Bebauung **nicht
 ersetzt, sondern ergänzt** (`parcels_for_chunk`): LoD2 zuerst, dann die
 prozeduralen Parzellen, deren Mitte in keinem LoD2-Grundriss liegt. Ersetzen
 dünnte die Stadt aus — gemessen fiel Chunk (4,5) von 8 auf 1 Gebäude.
-Ergebnis: **753 → 879 Gebäude**, 30 von 100 Chunks mit echten Footprints.
+Ergebnis: **753 → 858 Gebäude**, 29 von 100 Chunks mit echten Footprints.
 
 **Konflikt mit dem älteren Weltlayout.** Das synthetische Raster ist älter als
 die echten Grundrisse. Gefiltert wird nur, wo das Layout **Physik** hat:
@@ -437,9 +448,15 @@ Fallback-Referenz), und der neue Test hält fest, dass alle 100 GLBs gebacken
 sind und jeder LoD2-Chunk eine GLB hat. Vorher war genau diese Lücke offen:
 ein Bake ohne LoD2 wäre unbemerkt geblieben.
 
-**Offen:** der Abnahme-Teil „Gebäudezahl weicht < 5 % von der amtlichen
-Statistik ab" bleibt unmessbar — der Auszug ist kein Vollbestand, eine
-Referenzzahl gibt es nur für den amtlichen Datensatz.
+**Was von der Abnahme erfüllt ist:** Kollision deckt alle Grundrisse
+(`test_lod2_bake_consistency`), keine Gebäude über Wasser, alle LoD2-Chunks
+gebacken.
+
+**Was offen bleibt:** „Gebäudezahl weicht < 5 % von der amtlichen Statistik
+ab" ist mit diesem Auszug nicht erfüllbar — 23 statt ~2 000 Gebäude/km². Dafür
+bräuchte es den amtlichen Vollbestand (`gdi.berlin.de`, in der Sandbox
+gesperrt). Die Abnahme ist damit **nicht** erfüllt; erfüllt ist „LoD2-Gebäude
+sind echt, vermessen und stehen an ihrem Platz".
 
 ---
 

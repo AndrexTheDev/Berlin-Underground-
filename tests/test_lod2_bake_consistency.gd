@@ -139,12 +139,42 @@ func test_kein_gebaeude_steht_ueber_dem_wasser() -> void:
 		"Gebaeude ueber Wasserflaechen: %s" % str(treffer))
 
 
-func test_lod2_erhoeht_die_gebaeudezahl_gegenueber_fallback() -> void:
-	# Die GLBs enthalten LoD2 + prozedurale Parzellen. Ein reiner
-	# Prozedural-Bake laege bei 753; mit LoD2 muss es messbar mehr sein.
-	var geo: Dictionary = _lod2_chunks()
-	var lod2_gesamt: int = 0
-	for coord: Vector2i in geo:
-		lod2_gesamt += int(geo[coord])
-	assert_gt(lod2_gesamt, 2000,
-		"LoD2-Satz muss Substanz haben, gefunden %d Footprints" % lod2_gesamt)
+func test_lod2_satz_hat_echte_substanz() -> void:
+	# Frueher stand hier "> 2000 Footprints" — das war falsch. Der Quelldatensatz
+	# enthaelt rund 2 000 Fragmente von je ~2,4 m2, die ueber 3x3 km verstreut
+	# liegen: Extraktionsartefakte, keine Gebaeude. `tools/lod2_reproject.py`
+	# verwirft sie mit `--min-area` (Default 10 m2 — kleiner gibt es in Berlin
+	# praktisch nicht, Garagen liegen bei 15-20 m2).
+	#
+	# Geprueft wird jetzt, was zaehlt: echte Flaechen und echte Hoehen.
+	var doc: Variant = JSON.parse_string(
+		FileAccess.get_file_as_string(GEOJSON_PATH))
+	assert_not_null(doc, "LoD2-GeoJSON lesbar")
+	if doc == null:
+		return
+	var flaechen: Array[float] = []
+	var hoehen: Array[float] = []
+	for feature: Variant in (doc as Dictionary).get("features", []):
+		var ring: Array = feature["geometry"]["coordinates"][0]
+		var area: float = 0.0
+		for i in ring.size() - 1:
+			area += float(ring[i][0]) * float(ring[i + 1][1]) \
+				- float(ring[i + 1][0]) * float(ring[i][1])
+		flaechen.append(absf(area) * 0.5)
+		hoehen.append(float(feature["properties"]["height"]))
+	flaechen.sort()
+	hoehen.sort()
+	assert_gt(flaechen.size(), 300,
+		"mind. 300 echte Grundrisse, gefunden %d" % flaechen.size())
+	# Kein Gebaeude unter 10 m2 — sonst ist der Artefaktfilter aus.
+	assert_gte(flaechen[0], 10.0,
+		"kleinster Grundriss mind. 10 m2 (Artefaktfilter aktiv), ist %.1f"
+			% flaechen[0])
+	# Median muss ein Haus sein, kein Schuppen.
+	assert_gt(flaechen[flaechen.size() / 2], 100.0,
+		"Median-Grundriss ueber 100 m2, ist %.0f"
+			% flaechen[flaechen.size() / 2])
+	# Median-Hoehe muss ueber einer Garage liegen; vorher waren es 3,0 m, weil
+	# die Artefakte die Verteilung dominierten.
+	assert_gt(hoehen[hoehen.size() / 2], 10.0,
+		"Median-Hoehe ueber 10 m, ist %.1f" % hoehen[hoehen.size() / 2])

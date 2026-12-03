@@ -63,8 +63,17 @@ def _iter_rings(geometry: dict):
 BAKE_ANCHOR = (392460.0, 5820560.0)
 
 
+def polygon_area_m2(ring: list) -> float:
+    """Flaecheninhalt eines Rings in Quadratmetern (Shoelace, Gauss-Krueger)."""
+    total = 0.0
+    for i in range(len(ring) - 1):
+        total += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1]
+    return abs(total) * 0.5
+
+
 def reproject_document(doc: dict, source_crs: str = "EPSG:4326",
-                       anchor: tuple = None, license_id: str = "") -> dict:
+                       anchor: tuple = None, license_id: str = "",
+                       min_area_m2: float = 0.0) -> dict:
     """Projiziert alle Koordinaten nach EPSG:25833 (in place auf einer Kopie)."""
     Transformer = _require_pyproj()
     if Transformer is None:
@@ -92,6 +101,7 @@ def reproject_document(doc: dict, source_crs: str = "EPSG:4326",
                      (min(ys) + max(ys)) * 0.5 - anchor[1])
             print("[reproject] Anker-Verschiebung: %.0f / %.0f m" % shift)
     out_features = []
+    dropped = [0]
     for feature in doc.get("features", []):
         geom = feature.get("geometry") or {}
         try:
@@ -115,7 +125,18 @@ def reproject_document(doc: dict, source_crs: str = "EPSG:4326",
         # dann in keinem Chunk (gemessen: 0 statt 2355).
         # Bei mehreren Ringen (Loecher) wird der groesste als Aussenring
         # genommen; Loecher sind fuer Kollision und Bake unerheblich.
-        biggest = max(new_rings, key=len)
+        # Groesster Ring nach FLAECHE, nicht nach Punktzahl: ein Loch mit
+        # vielen Stuetzpunkten ist trotzdem nicht der Aussenring.
+        biggest = max(new_rings, key=polygon_area_m2)
+        # Flaechenfilter: der Quelldatensatz enthaelt rund 2 000 Fragmente von
+        # je ~2,4 m2, die ueber 3x3 km verstreut liegen — eindeutig
+        # Extraktionsartefakte, keine Gebaeude. Ein Gebaeude unter 10 m2 gibt es
+        # in Berlin praktisch nicht (Garagen liegen bei 15-20 m2). Behalten
+        # werden 342 echte Grundrisse mit zusammen 0,2 km2.
+        area = polygon_area_m2(biggest)
+        if area < min_area_m2:
+            dropped[0] += 1
+            continue
         new_geom = {"type": "Polygon", "coordinates": [biggest]}
         props = dict(feature.get("properties") or {})
         # Das Zielformat von `_load_lod2` liest `height`; `geom_height` ist die
@@ -129,6 +150,9 @@ def reproject_document(doc: dict, source_crs: str = "EPSG:4326",
             props["license"] = license_id
         out_features.append({"type": "Feature", "properties": props,
                              "geometry": new_geom})
+    if dropped[0]:
+        print("[reproject] %d Fragmente unter %.1f m2 verworfen"
+              % (dropped[0], min_area_m2))
     result = dict(doc)
     result["features"] = out_features
     result["crs_note"] = "EPSG:25833 (ETRS89/UTM33N), Meter"
@@ -212,6 +236,8 @@ def main(argv=None) -> int:
     ap.add_argument("--source-crs", default="EPSG:4326")
     ap.add_argument("--license", dest="license_id", default="DL-DE-Zero-2.0",
                     help="Lizenz-ID, die JEDES Feature bekommt")
+    ap.add_argument("--min-area", type=float, default=10.0,
+                    help="Grundrisse unter N m2 verwerfen (Quell-Artefakte)")
     ap.add_argument("--anchor", default="",
                     help="x,y in EPSG:25833 — Datensatzmitte auf diesen Punkt "
                          "schieben (Standard: kein Versatz)")
@@ -249,7 +275,8 @@ def main(argv=None) -> int:
         anchor = (float(parts[0]), float(parts[1]))
     elif args.anchor_bake:
         anchor = BAKE_ANCHOR
-    out = reproject_document(doc, args.source_crs, anchor, args.license_id)
+    out = reproject_document(doc, args.source_crs, anchor, args.license_id,
+                             args.min_area)
     if sanity_check(out) != 0:
         return 1
     with open(args.output, "w", encoding="utf-8") as f:
