@@ -12,6 +12,7 @@ extends GutTest
 ##
 ## Der Test haelt die Kette "ground_height() == Kollision == Mesh" fest.
 
+const ChunkAssets := preload("res://tests/chunk_assets.gd")
 const CHUNK: float = 150.0
 
 var _world: Node3D = null
@@ -47,6 +48,8 @@ func _ground_y(x: float, z: float) -> float:
 
 
 func test_river_is_water_and_not_a_floor() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Flussmitte abseits jeder Strasse: dort muss Wasser sein, kein Boden.
 	var x: float = -120.0
 	var z: float = WorldBuilder.river_center_z(x)
@@ -59,6 +62,8 @@ func test_river_is_water_and_not_a_floor() -> void:
 
 
 func test_bridge_deck_is_walkable_end_to_end() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	var x: float = -150.0
 	var z_center: float = WorldBuilder.river_center_z(x)
 	_load_grid(WorldBuilder.world_to_chunk(Vector3(x, 0, z_center)), 1)
@@ -82,6 +87,8 @@ func test_bridge_deck_is_walkable_end_to_end() -> void:
 
 
 func test_ground_height_matches_the_collision() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Die zentrale Zusicherung: was `ground_height()` sagt, trifft der Raycast.
 	var x: float = -150.0
 	var z_center: float = WorldBuilder.river_center_z(x)
@@ -104,6 +111,8 @@ func test_ground_height_matches_the_collision() -> void:
 
 
 func test_bridge_meshes_exist_in_the_baked_chunk() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Die Bruecke ist nicht nur Kollision, sondern auch sichtbar.
 	var x: float = -150.0
 	var cc: Vector2i = WorldBuilder.world_to_chunk(Vector3(x, 0, WorldBuilder.river_center_z(x)))

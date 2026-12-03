@@ -6,6 +6,7 @@ extends GutTest
 ## Render zeigte aber einfarbige Kisten. Dieser Test prueft die Kette
 ## GLB -> Godot-Import -> StandardMaterial3D, damit das nicht still zurueckfaellt.
 
+const ChunkAssets := preload("res://tests/chunk_assets.gd")
 const CHUNK_DIR: String = "res://worlds/chunks"
 const SAMPLE_CHUNKS: Array[String] = ["chunk_0_0.glb", "chunk_4_4.glb", "chunk_9_9.glb"]
 
@@ -33,6 +34,8 @@ func _collect_meshes(root: Node) -> Array[MeshInstance3D]:
 
 
 func test_chunks_exist_and_load() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	for file in SAMPLE_CHUNKS:
 		var root: Node = _load_chunk(file)
 		assert_not_null(root, "%s laedt als PackedScene" % file)
@@ -41,6 +44,8 @@ func test_chunks_exist_and_load() -> void:
 
 
 func test_meshes_have_uv_and_tangent_attributes() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Ohne TEXCOORD_0 kann keine Textur haften, ohne TANGENT muss der Loader
 	# Tangenten raten (bei achsenparallelen Boxen sichtbar falsch).
 	var root: Node = _load_chunk("chunk_4_4.glb")
@@ -64,6 +69,8 @@ func test_meshes_have_uv_and_tangent_attributes() -> void:
 
 
 func test_materials_carry_albedo_and_normal_texture() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	var total: int = 0
 	var with_albedo: int = 0
 	var with_normal: int = 0

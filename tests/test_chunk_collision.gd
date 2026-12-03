@@ -10,6 +10,8 @@ extends GutTest
 ##
 ## Diese Tests halten die Kette "GLB -> Kollision -> begehbarer Boden" fest.
 
+const ChunkAssets := preload("res://tests/chunk_assets.gd")
+
 const SAMPLE_CHUNKS: Array[String] = ["chunk_4_4.glb", "chunk_0_0.glb"]
 const CHUNK_SIZE: float = 150.0
 
@@ -45,6 +47,8 @@ func _load_and_attach(file: String) -> Node3D:
 
 
 func test_collision_is_created_for_every_building() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	for file in SAMPLE_CHUNKS:
 		var inst: Node3D = _load_and_attach(file)
 		assert_not_null(inst, "%s laedt" % file)
@@ -71,6 +75,8 @@ func test_collision_is_created_for_every_building() -> void:
 
 
 func test_ground_collision_covers_the_chunk() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	var inst: Node3D = _load_and_attach("chunk_4_4.glb")
 	assert_not_null(inst, "chunk_4_4.glb laedt")
 	if inst == null:
@@ -108,6 +114,8 @@ func test_ground_collision_covers_the_chunk() -> void:
 
 
 func test_building_bodies_sit_where_the_meshes_are() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Die Boxen muessen am Mesh-Zentrum sitzen, sonst kollidiert die Wand an
 	# der falschen Stelle (Kollision und Optik wuerden auseinanderlaufen).
 	var inst: Node3D = _load_and_attach("chunk_4_4.glb")
@@ -136,6 +144,8 @@ func test_building_bodies_sit_where_the_meshes_are() -> void:
 
 
 func test_invisible_ground_has_collision() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Randfall: drei Chunks enthalten keine Gebaeude (Alexanderplatz 5_5 und
 	# die beiden Parks 1_7 / 7_2). Dort darf die Kollision NICHT leer sein —
 	# sonst faellt der Spieler genau am Spawnpunkt durch die Welt.
@@ -154,6 +164,8 @@ func test_invisible_ground_has_collision() -> void:
 
 
 func test_chunks_are_placed_at_distinct_world_positions() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Alle 9 GLB-Chunks trugen chunk-lokale Koordinaten und standen deshalb
 	# deckungsgleich auf (0,0,0) — gemessen: 17 GroundBodies uebereinander.
 	# Streamer ZUERST zuruecksetzen: der Autoload traegt die Buchhaltung der
@@ -206,6 +218,8 @@ func test_chunks_are_placed_at_distinct_world_positions() -> void:
 
 
 func test_street_props_come_to_rest_on_the_ground() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Der Endtest der ganzen Kette: Props fallen nicht mehr durch die Welt.
 	# Vorher: 0 von 101 Props ruhten, 92 lagen unter y = -1 (Hoehe stieg
 	# unbegrenzt), weil Kollision UND Chunk-Positionierung fehlten.
@@ -250,6 +264,8 @@ func test_street_props_come_to_rest_on_the_ground() -> void:
 
 
 func test_ragdoll_bones_stay_above_ground() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Nach dem Tod deaktivierte die Kapsel-Aufraeumroutine ALLE
 	# CollisionShape3D — auch die der 13 Ragdoll-Knochen. Der Simulator
 	# startete danach mit formlosen Knochen: die Leiche fiel durch die Welt

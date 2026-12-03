@@ -41,26 +41,41 @@ Nebel — deterministisch aus `WeatherSystem.seed_value`.
 
 ## Echte Renderings (ohne GPU erzeugt)
 
-Die Bilder unten werden nicht nachgebaut, sondern mit Blender/Cycles-CPU aus
-den **echten** Dateien des Repos gerendert (`tools/render_world.py`,
-`tools/render_shots.py` — bpy-Wheel, kein Blender-Binary, kein Display):
+Die Bilder werden nicht nachgebaut, sondern mit Blender/Cycles-CPU aus den
+**echten** gebackenen Dateien gerendert (`tools/render_world.py`,
+`tools/render_shots.py` — bpy-Wheel, kein Blender-Binary, kein Display).
 
-| Bild | Zeigt |
-|---|---|
-| `docs/shots/world_aerial.png` | 5 × 5 gestreamte Chunks (750 × 750 m) aus `worlds/chunks/*.glb` |
-| `docs/shots/city_shot.png` | Blockrand, Fensterraster, Spree mit Brücke |
-| `docs/shots/props_shot.png` | Straßen-Props aus `assets/props/*.glb` |
-| `docs/shots/gibs_shot.png` | Gib-Meshes mit Stumpf-Kappen (`assets/gibs/*.glb`) |
-| `docs/shots/hero_shot.png` | Fernsehturm-Silhouette (`assets/hero/`) |
-| `docs/shots/vehicles_shot.png` | Taxi/Polizei/BVG/Civilian-Skins |
-| `docs/shots/gore_mask.png` | gebackene Blut-Maske aus `shaders/blood_splat.gdshader` |
+> **Diese Bilder liegen nicht im Repository.** Sie sind erzeugte Assets
+> (zusammen 8,4 MB) und stehen wie `worlds/chunks/` und `assets/` in
+> `.gitignore`. Erzeugen mit:
+>
+> ```bash
+> tools/blender/run_bpy.sh tools/render_shots.py -- --out docs/shots
+> tools/blender/run_bpy.sh tools/render_world.py -- --focus 4,4 --radius 2
+> ```
+>
+> Erwartete Dateien: `world_aerial.png` (5 × 5 gestreamte Chunks, 750 × 750 m),
+> `city_shot.png` (Blockrand, Fensterraster, Spree mit Brücke),
+> `props_shot.png`, `gibs_shot.png`, `hero_shot.png`, `vehicles_shot.png`,
+> `gore_mask.png`. Details: `docs/ASSET_PIPELINE.md`.
 
-Reproduzieren:
+## Assets werden erzeugt, nicht ausgeliefert
 
-```bash
-tools/blender/run_bpy.sh tools/render_shots.py -- --out docs/shots
-tools/blender/run_bpy.sh tools/render_world.py -- --focus 4,4 --radius 2
-```
+Das Repository enthält **ausschließlich Quellcode, Shader, Konfiguration,
+Generatoren, Metadaten und Dokumentation**. Keine `.glb`, `.png`, `.wav`,
+keine Engine-Binaries, keine Wheel-Sammlungen.
+
+| Wird erzeugt | Von | Läuft ohne? |
+|---|---|---|
+| `worlds/chunks/*.glb` (100 Chunks) | `tools/build_chunks.py` | **ja** — `chunk_streamer` baut dann prozedural (`_build_procedural`) |
+| `assets/**/*.glb` | `tools/blender_export.py` | ja — Platzhalter/Prozedural |
+| `assets/textures/*.png` | `tools/blender_bake_textures.py` | ja — Farbfaktor statt Textur (`--no-textures`) |
+| `docs/shots/*.png` | `tools/render_shots.py` | — (nur Doku) |
+| `toolchains/godot-*.xz`, `toolchains/wheels/*` | `tools/bootstrap_toolchain.sh` | nein — einmalig nötig |
+
+Ein frischer Checkout ist also **sofort lauffähig** (prozedurale Stadt) und
+lässt sich mit zwei Befehlen auf die gebackene Fassung heben. Siehe
+`SETUP.md`.
 
 ## Dokumente
 

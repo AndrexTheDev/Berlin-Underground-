@@ -421,8 +421,23 @@ Median-Höhe bei 3,0 m — mit Filter 261 m² und 19,3 m.
   ist die Dateiebene zu grob.
 
 **Der Datensatz ist ein Auszug, kein Vollbestand.** Nach dem Artefaktfilter
-bleiben 364 Gebäude auf 4,9 × 3,2 km — rund 23 Gebäude/km² gegen ~2 000 in
-Berlin-Mitte. Deshalb wird die prozedurale Bebauung **nicht
+bleiben 364 Gebäude auf 4,9 × 3,2 km. Für die **tatsächlich spielbare**
+1-km²-Welt gemessen:
+
+| Kennzahl | Wert |
+|---|---|
+| echte LoD2-Gebäude in der Spielwelt | **64** von 364 |
+| Grundfläche gesamt | 60 623 m² = **6,1 %** der 1 km² |
+| Median-Grundriss | 235 m² |
+| nach Fluss-/Platzfilter im Bake | 348 Gebäude in 81 Chunks |
+
+**Alternativen geprüft, keine bessere gefunden.** Systematisch durchsucht:
+GitHub (`berlin lod2`, `berlin gebaeude geojson`, `alkis berlin geojson`),
+npm (`lod2`, `citygml`, `geojson buildings`, `osm buildings berlin`). Der
+einzige weitere LoD2-Fund ist `Klotzkette/isometric-berlin` — ein
+isometrischer Viewer für das Regierungsviertel (≈ 2,5 km²), dessen Daten als
+`.json.gz`-Pakete pro Bauwerk vorliegen (`NOASSERTION`-Lizenz), ohne
+GeoJSON-Flächengeometrie und ohne nutzbaren Vollbestand. Kein Ersatz. Deshalb wird die prozedurale Bebauung **nicht
 ersetzt, sondern ergänzt** (`parcels_for_chunk`): LoD2 zuerst, dann die
 prozeduralen Parzellen, deren Mitte in keinem LoD2-Grundriss liegt. Ersetzen
 dünnte die Stadt aus — gemessen fiel Chunk (4,5) von 8 auf 1 Gebäude.

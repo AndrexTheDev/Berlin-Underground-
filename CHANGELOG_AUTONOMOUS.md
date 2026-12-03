@@ -1,3 +1,64 @@
+## Repository-Hygiene: 131,6 MB Binärlast entfernt
+
+Ein Audit des getrackten Bestands ergab 131,6 MB — davon **130 MB, die kein
+Quellcode sind**. Alles war reproduzierbar, nichts davon hätte je in Git
+gehört:
+
+| Kategorie | vorher | nachher | Ersatz |
+|---|---|---|---|
+| `toolchains/` (Godot-xz 57 MB, 19 Wheels 50 MB) | 105 MB | **0** | `tools/bootstrap_toolchain.sh`, ~30 s |
+| `docs/shots/` (20 Cycles-Renderings) | 8,4 MB | **0** | `tools/render_shots.py` |
+| `worlds/chunks/` (123 GLB-Dateien) | 6,1 MB | **0** | `tools/build_chunks.py`, ~20 s |
+| `assets/` (GLBs, PNGs, Audio) | 3,7 MB | **0** | `tools/blender_export.py`, `blender_bake_textures.py` |
+| **Summe** | **131,6 MB** | **1,22 MB** | — |
+
+Die Arbeitskopie bleibt mit den Addons bei 10,1 MB; ohne Addons (GUT, Sky3D)
+sind es 1,22 MB Quellcode, Metadata und Doku.
+
+### Was das Spiel davon merkt: nichts
+
+`chunk_streamer.gd` konnte den prozeduralen Pfad schon immer
+(`_build_procedural` → `chunk_generator.gd`). Ein frischer Checkout startet
+jetzt **sofort** mit der prozeduralen Stadt — Straßenraster, Spree, Brücken,
+Parzellen, Props — und hebt sich mit zwei Befehlen auf die gebackene Fassung
+mit LoD2-Grundrissen und PBR-Texturen. Anleitung: **`SETUP.md`**.
+
+### Tests: `pending` statt falsch-grün
+
+24 Tests prüfen die gebackenen Chunks (Kollision, Mesh-Merge, Texturen,
+LoD2-GLB-Konsistenz). Ohne Bake können sie nicht laufen. Sie sind jetzt über
+den gemeinsamen Helfer `tests/chunk_assets.gd` als **`pending`** markiert —
+nicht stillschweigend `return`, was einen grünen Test vortäuschen würde.
+
+| Zustand | Ergebnis |
+|---|---|
+| frischer Checkout (keine Assets) | 220 Tests, **196 bestanden, 24 pending**, 0 Fehler |
+| nach `build_chunks.py` + Export | 220 Tests, **220 bestanden**, 4913 Asserts |
+
+### Zwei Fehler, die dabei auffielen
+
+1. **`worlds/.gdignore` war eine Sackgasse.** Um Godots Import zu beruhigen,
+   hatte ich `.gdignore` in `worlds/`, `assets/` und `docs/` gelegt — damit
+   importiert Godot die GLBs gar nicht mehr, und **16 Tests fielen um**, obwohl
+   die Assets da waren. Entfernt; der Import läuft normal (246 GLBs).
+2. **`git add -A` nach `git rm --cached` nimmt die Löschung zurück.** Die
+   Dateien sind zwar `.gitignore`d, aber einmal getrackte Pfade werden von
+   `add -A` wieder aufgenommen. Lösung: erst `git rm -r --cached`, dann
+   **gezielt** die gewünschten Pfade stagen. Genau deshalb ist Blind-Staging
+   verboten.
+
+### Dauerhafte Absicherung
+
+`tests/test_repo_hygiene.gd` (6 Tests) prüft: `.gitignore` blockt alle
+Binärformate und Build-/Cache-Verzeichnisse, in `scripts/`, `shaders/`,
+`scenes/`, `data/` liegt keine Binärdatei, Metadaten bleiben unter 1 MB, und
+`SETUP.md` dokumentiert die Regenerierung.
+
+**Gemessen:** Bench 6,79 ms/Frame, 65 Draw Calls, 130 Mesh-Instanzen —
+unverändert. `gdlint` sauber.
+
+---
+
 ## LoD2-Qualitätsprüfung: 85 % des Datensatzes waren Artefakte
 
 Nach dem Einspielen fiel beim Nachmessen auf, dass etwas nicht stimmt: der
@@ -21,6 +82,17 @@ Gebäudebestand.
   Footprints" (das war die falsche Erwartung, die den Befund verdeckte),
   sondern: mind. 300 Grundrisse, keiner unter 10 m², Median über 100 m² und
   Median-Höhe über 10 m.
+
+**Für die spielbare Fläche gemessen:** 64 echte LoD2-Gebäude liegen in der
+1-km²-Welt, zusammen 60 623 m² Grundfläche = **6,1 %** der Fläche, Median-
+Grundriss 235 m².
+
+**Alternativen geprüft:** GitHub-Suche (`berlin lod2`, `berlin gebaeude
+geojson`, `alkis berlin geojson`) und npm-Suche (`lod2`, `citygml`,
+`geojson buildings`, `osm buildings berlin`) — kein weiterer LoD2-Vollbestand.
+Der einzige Fund, `Klotzkette/isometric-berlin`, ist ein Viewer fürs
+Regierungsviertel mit `.json.gz`-Paketen pro Bauwerk, ohne GeoJSON-Flächen und
+ohne Lizenzangabe (`NOASSERTION`) — kein Ersatz.
 
 **Ehrlich zur Abnahme:** „Gebäudezahl weicht < 5 % von der amtlichen Statistik
 ab" ist mit diesem Auszug **nicht** erfüllbar — 23 statt ~2 000 Gebäude/km².

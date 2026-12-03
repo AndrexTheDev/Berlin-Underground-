@@ -5,11 +5,18 @@ extends GutTest
 ## die gebackenen GLB-Chunks kommen mit einer MeshInstance3D je Gebaeude. Im
 ## laufenden Spiel waren 77 von 126 sichtbaren Meshes genau solche Einzelmeshes.
 
+const ChunkAssets := preload("res://tests/chunk_assets.gd")
+
 const CHUNK_PATH: String = "res://worlds/chunks/chunk_0_1.glb"
 const CHUNK_POS: Vector3 = Vector3(150.0, 0.0, -300.0)
 
 
 func _make_chunk() -> Node3D:
+	# Ohne gebackene Chunks gibt es nichts zu mergen: `load()` liefert null und
+	# die Aufrufer stuerben an `find_children` auf null. Die Tests rufen vorher
+	# `ChunkAssets.ready()`; hier nur die Absicherung.
+	if not ResourceLoader.exists(CHUNK_PATH):
+		return null
 	var root := Node3D.new()
 	root.position = CHUNK_POS
 	add_child_autofree(root)
@@ -36,6 +43,8 @@ func _aabb_all(node: Node) -> AABB:
 
 
 func test_merge_fasst_meshes_zusammen() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	var chunk: Node3D = _make_chunk()
 	await get_tree().process_frame
 	var vorher: int = chunk.find_children("*", "MeshInstance3D", true, false).size()
@@ -49,6 +58,8 @@ func test_merge_fasst_meshes_zusammen() -> void:
 
 
 func test_merge_verschiebt_die_geometrie_nicht() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Der Merger backt WELTtransformen in die Vertices. Ohne Gegenrechnung ueber
 	# die inverse Welttransform des Chunk-Knotens springt die Geometrie um die
 	# Chunkposition. Die Bounding-Box ist der billigste Beweis dagegen.
@@ -99,6 +110,8 @@ func test_merge_laesst_knoten_mit_kindern_in_ruhe() -> void:
 
 
 func test_kollision_entsteht_vor_dem_merge() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Die Kollision baut eine Box JE MESH (`ChunkCollision._add_buildings`). Nach
 	# dem Merge gibt es nur noch ein Mesh — in umgekehrter Reihenfolge bekaeme
 	# der ganze Chunk EINE einzige Box (gemessen: 1 statt 9 Bodies). Die
@@ -122,6 +135,8 @@ func test_kollision_entsteht_vor_dem_merge() -> void:
 
 
 func test_kollision_bleibt_erhalten() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Der Merge arbeitet nur auf Meshes; die Kollision haengt an eigenen
 	# StaticBodies. Nach dem Merge muss ein Strahl nach unten weiter treffen.
 	var world := Node3D.new()

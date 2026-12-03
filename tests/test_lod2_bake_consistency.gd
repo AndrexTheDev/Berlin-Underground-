@@ -10,6 +10,7 @@ extends GutTest
 ## `tools/build_chunks.py` liest `data/lod2_buildings.geojson`. Ein Bake ohne
 ## LoD2 faellt hier auf, ohne dass man jedes GLB von Hand ansehen muss.
 
+const ChunkAssets := preload("res://tests/chunk_assets.gd")
 const CHUNK_DIR := "res://worlds/chunks/"
 const GEOJSON_PATH := "res://data/lod2_buildings.geojson"
 const CHUNK_SIZE := 100.0
@@ -39,7 +40,47 @@ func _lod2_chunks() -> Dictionary:
 	return out
 
 
+func test_lod2_gebaeude_liegen_in_der_spielwelt() -> void:
+	if not ChunkAssets.ready(self):
+		return
+	# Der Anker-Versatz (`--anchor-bake`) muss stimmen, sonst liegt der ganze
+	# Datensatz neben der Welt. Genau das war einmal der Fall: 0 von 2355
+	# Gebaeuden trafen einen Chunk. Gemessen sind es 64 echte Grundrisse in
+	# der 1-km2-Welt mit 60 623 m2 Grundflaeche (6,1 %).
+	var drin: int = 0
+	var flaeche: float = 0.0
+	if not FileAccess.file_exists(GEOJSON_PATH):
+		fail_test("LoD2-Datei fehlt")
+		return
+	var doc: Variant = JSON.parse_string(
+		FileAccess.get_file_as_string(GEOJSON_PATH))
+	for feature: Variant in (doc as Dictionary).get("features", []):
+		var ring: Array = feature["geometry"]["coordinates"][0]
+		var xs: Array = []
+		var zs: Array = []
+		for point: Variant in ring:
+			xs.append(float(point[0]))
+			zs.append(float(point[1]))
+		# Datei ist in EPSG:25833 — `_load_lod2()` zieht den Bake-Anker ab.
+		var wx: float = (float(xs.min()) + float(xs.max())) * 0.5 - 392460.0
+		var wz: float = (float(zs.min()) + float(zs.max())) * 0.5 - 5820560.0
+		if absf(wx) > 500.0 or absf(wz) > 500.0:
+			continue
+		drin += 1
+		var area: float = 0.0
+		for i in ring.size() - 1:
+			area += float(ring[i][0]) * float(ring[i + 1][1]) \
+				- float(ring[i + 1][0]) * float(ring[i][1])
+		flaeche += absf(area) * 0.5
+	assert_gte(drin, 40, "mind. 40 echte Gebaeude in der Spielwelt, sind %d" % drin)
+	# 1 km2 = 1 000 000 m2. Unter 2 % waere der Ausschnitt zu duenn.
+	assert_gt(flaeche, 20000.0,
+		"Grundflaeche mind. 20 000 m2 in der Welt, sind %.0f" % flaeche)
+
+
 func test_lod2_daten_sind_vorhanden() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	assert_true(FileAccess.file_exists(GEOJSON_PATH),
 		"data/lod2_buildings.geojson fehlt — LoD2 waere nicht in der Welt")
 	var chunk_map: Dictionary = _lod2_chunks()
@@ -47,6 +88,8 @@ func test_lod2_daten_sind_vorhanden() -> void:
 
 
 func test_gebackene_chunks_existieren() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Ohne GLBs laeuft die Welt rein prozedural — dann ist LoD2 unsichtbar.
 	var count: int = 0
 	for cx in 10:
@@ -57,6 +100,8 @@ func test_gebackene_chunks_existieren() -> void:
 
 
 func test_lod2_chunks_sind_gebacken() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Kernpruefung: jeder Chunk mit LoD2-Gebaeuden hat eine GLB-Datei.
 	var fehlend: Array[String] = []
 	for coord: Vector2i in _lod2_chunks():
@@ -105,6 +150,8 @@ func _glb_nodes(path: String) -> Dictionary:
 
 
 func test_kein_gebaeude_steht_ueber_dem_wasser() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Ohne Bake-Filter stand ein LoD2-Dach 26,57 m ueber der Spree und brach
 	# `test_ground_height_matches_the_collision`. Hier direkt am GLB geprueft,
 	# nicht am Filtercode — der Test wuerde also auch einen Filter-Fehler finden.
@@ -140,6 +187,8 @@ func test_kein_gebaeude_steht_ueber_dem_wasser() -> void:
 
 
 func test_lod2_satz_hat_echte_substanz() -> void:
+	if not ChunkAssets.ready(self):
+		return
 	# Frueher stand hier "> 2000 Footprints" — das war falsch. Der Quelldatensatz
 	# enthaelt rund 2 000 Fragmente von je ~2,4 m2, die ueber 3x3 km verstreut
 	# liegen: Extraktionsartefakte, keine Gebaeude. `tools/lod2_reproject.py`

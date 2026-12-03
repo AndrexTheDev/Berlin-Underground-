@@ -12,21 +12,30 @@
 
 ## 1. Was tatsächlich im Repo liegt
 
-| Kategorie | Datei(en) | Herkunft | Lizenz | Nachweis |
+**Seit der Repository-Hygiene (2026-12-01) enthält das Repo keine
+Binär-Assets mehr.** Alle `.glb`, `.png`, `.wav` und Engine-Binaries sind
+`.gitignore`d und werden von Generatoren erzeugt (siehe `SETUP.md`). Die
+folgende Tabelle beschreibt deshalb den **erzeugten** Bestand: Lizenz und
+Herkunft gelten unverändert, nur der Ablageort ist ein anderer.
+
+| Kategorie | Datei(en) | Herkunft | Lizenz | Im Repo? |
 |---|---|---|---|---|
-| Engine | Godot 4.7.2 Editor-Build (headless) | aus `github.com/godotengine/godot` Quelltar, hier gebaut | MIT | `addons/gut/LICENSE.md`, Build-Log in `RUN_AND_OPTIMIZE.md` |
-| Testframework | `addons/gut/**` (Gut 9.7.1) | github.com/bitwes/Gut | MIT | `addons/gut/LICENSE.md` |
-| Stadtgeometrie (Chunks) | `worlds/chunks/chunk_*.glb` | **eigene Generierung** (`tools/build_chunks.py`) | CC0 (eigene Autorenschaft) | dieser Eintrag |
-| Stadtgeometrie (Runtime) | `scripts/world/chunk_generator.gd` | eigene Generierung | CC0 | dieser Eintrag |
-| Prozedurale Props/Charaktere/Fahrzeuge | `scripts/**` | eigene Generierung (BoxMesh/Primitive) | CC0 | dieser Eintrag |
-| Blut-Shader | `shaders/blood_splat.gdshader` | eigene Autorenschaft | CC0 | dieser Eintrag |
-| Sounds | `scripts/game/audio_director.gd` (synthetisiert zur Laufzeit) | eigene Generierung (Sinus + Rauschen, `AudioStreamWAV`) | CC0 | dieser Eintrag |
-| UI | `scripts/ui/hud.gd` (Control-Nodes, keine Fontdateien) | eigene Generierung | CC0 | dieser Eintrag |
-| Missionsdaten | `data/missions.json` | eigene Autorenschaft | CC0 | dieser Eintrag |
-| Icon | `icon.svg` | eigene Autorenschaft | CC0 | dieser Eintrag |
-| Props/Gibs/Fahrzeuge/Hero/Skyline | `assets/props/*.glb`, `assets/gibs/*.glb`, `assets/vehicles/*.glb`, `assets/hero/fernsehturm.glb`, `assets/skyline/far_skyline.glb` | **eigene Generierung** mit Blender über `tools/blender_export.py` (bpy) | CC0 (eigene Autorenschaft) | dieser Eintrag |
-| PBR-Texturen (Albedo + Normal) | `assets/textures/*_albedo.png`, `assets/textures/*_normal.png` (je 512²), Kopien in `worlds/chunks/` | **eigene prozedurale Bake-Arbeit** mit Blender/Cycles ueber `tools/blender_bake_textures.py`; keine Fremdtexturen, keine Sampler-Daten | CC0 (eigene Autorenschaft) | dieser Eintrag |
-| Renderings | `docs/shots/*.png` | **eigene Generierung** (`tools/render_shots.py`, `tools/render_world.py`, `tools/gore_mask.py`) | CC0 | dieser Eintrag |
+| Engine | Godot 4.7.2 Editor-Build (headless) | `github.com/godotengine/godot` | MIT | **nein** — `bootstrap_toolchain.sh` |
+| Testframework | `addons/gut/**` (Gut 9.7.1) | github.com/bitwes/Gut | MIT | ja (Quellcode) |
+| Stadtgeometrie (Chunks) | `worlds/chunks/chunk_*.glb` | **eigene Generierung** (`tools/build_chunks.py`) | CC0 | **nein** — Generator |
+| Stadtgeometrie (Runtime) | `scripts/world/chunk_generator.gd` | eigene Generierung | CC0 | ja |
+| Prozedurale Props/Charaktere/Fahrzeuge | `scripts/**` | eigene Generierung (BoxMesh/Primitive) | CC0 | ja |
+| Blut-Shader | `shaders/blood_splat.gdshader` | eigene Autorenschaft | CC0 | ja |
+| Sounds | `scripts/game/audio_director.gd` (synthetisiert zur Laufzeit) | eigene Generierung (Sinus + Rauschen, `AudioStreamWAV`) | CC0 | ja |
+| UI | `scripts/ui/hud.gd` (Control-Nodes, keine Fontdateien) | eigene Generierung | CC0 | ja |
+| Missionsdaten | `data/missions.json` | eigene Autorenschaft | CC0 | ja |
+| Icon | `icon.svg` | eigene Autorenschaft | CC0 | ja |
+| Props/Gibs/Fahrzeuge/Hero/Skyline | `assets/props/*.glb` u. a. | **eigene Generierung** mit Blender über `tools/blender_export.py` (bpy) | CC0 | **nein** — Generator |
+| PBR-Texturen (Albedo + Normal, 512²) | `assets/textures/*.png`, Kopien in `worlds/chunks/` | **eigene prozedurale Bake-Arbeit** mit Blender/Cycles (`tools/blender_bake_textures.py`); keine Fremdtexturen | CC0 | **nein** — Generator |
+| Renderings | `docs/shots/*.png` | **eigene Generierung** (`tools/render_shots.py`, `tools/render_world.py`, `tools/gore_mask.py`) | CC0 | **nein** — Generator |
+| LoD2-Grundrisse | `data/lod2_buildings.geojson` | Ersatzdatensatz, siehe 2a2 | **DL-DE-Zero-2.0** | ja (Metadaten, 239 KB) |
+| ÖPNV-Geometrie | `data/transit_stops.json` | VBB-Zugangsdaten, siehe 2a | offene Daten | ja (Metadaten, 59 KB) |
+| Toolchain-Binaries | `toolchains/*` | PyPI / GitHub Releases | diverse | **nein** — `bootstrap_toolchain.sh` |
 
 **Blender/bpy** wird ausschließlich als **Generator** benutzt (Bake der
 `assets/**.glb` und Rendern der `docs/shots/*.png`). Es wird kein Blender-Code
@@ -245,39 +254,38 @@ python3 tools/geo_fetch.py --source osm  --bbox 13.4000,52.5150,13.4250,52.5300
 Jeder Fetch-Lauf **muss** anschließend in Abschnitt 1 dieser Datei eingetragen
 werden (Datei, Quelle, Lizenz, SHA256). Das ist Teil der Definition of Done.
 
-## 5b. Toolchain-Artefakte im Repo
+## 5b. Toolchain — **nicht** im Repo, per Skript reproduzierbar
 
-Diese Dateien liegen **absichtlich** im Repo und nicht nur als Download-Skript,
-damit ein frischer Checkout ohne Netzzugang auf fremde Hosts lauffähig ist.
+Diese Dateien lagen zeitweise im Repo und wurden wieder entfernt: 105 MB
+Binaries sind kein Quellcode. `tools/bootstrap_toolchain.sh` holt sie in
+**~30 s** und verifiziert Prüfsummen — ein frischer Checkout braucht also keine
+Netz-Hosts außer PyPI/GitHub, aber auch keinen 105-MB-Klon.
 
 | Datei | Inhalt | Größe | SHA256 |
 |---|---|---|---|
-| `toolchains/godot-headless-4.7.2-linux-x86_64.xz` | Godot 4.7.2-stable, headless-only | 57 MB | `b94b4e05…2ce944d0` |
-| `toolchains/wheels/*.whl` | scons 4.11.1, gdtoolkit 4.5.0, **numpy 1.26.4**, **pyproj 3.7.2**, **fiona 1.10.1** (+ lark, radon, mando, docopt-ng, colorama, PyYAML, regex, six, setuptools, certifi, attrs, click, click-plugins, cligj) | 50 MB | siehe `pip freeze` |
+| Godot 4.7.2-stable headless | Engine | 57 MB | `b94b4e05…2ce944d0` |
+| `bpy-4.5.9-…whl` | Blender als Python-Modul | 373 MB | `0bca32fe…b6b6a` |
+| 19 Python-Wheels | scons 4.11.1, gdtoolkit 4.5.0, numpy 1.26.4, pyproj 3.7.2, fiona 1.10.1 (+ lark, radon, mando, docopt-ng, colorama, PyYAML, regex, six, setuptools, certifi, attrs, click, click-plugins, cligj) | 50 MB | `pip freeze` |
 
 Lizenzen: Godot **MIT**, scons **MIT**, gdtoolkit **MIT**, lark **MIT**,
 radon **MIT**, mando **MIT**, docopt-ng **MIT**, colorama **BSD-3**,
 PyYAML **MIT**, regex **Apache-2.0**, six **MIT**, setuptools **MIT**,
 numpy **BSD-3**, pyproj **MIT**, fiona **BSD-3**, attrs **MIT**,
 click **BSD-3**, click-plugins **BSD-3**, cligj **BSD-3**, certifi **MPL-2.0**
-(reine CA-Liste, keine Code-Copyleft-Wirkung).
-Alle permissiv, alle mit Quelltext-Download — keine Copyleft-Pflicht für
-dieses Projekt.
+(reine CA-Liste, keine Code-Copyleft-Wirkung). bpy **GPL-2.0-or-later**, nur
+als Werkzeug benutzt und nicht ausgeliefert.
+Alle permissiv (außer bpy, siehe unten) — keine Copyleft-Pflicht für die
+ausgelieferten Spieldaten.
 
 **Warum fiona:** das Wheel bringt **GDAL 3.9.2** gebündelt mit (GML- und
 GeoJSON-Treiber verifiziert). `pip install gdal`/`pygdal` scheitert hier an
 fehlendem `gdal-config` — fiona ist damit die einzige Möglichkeit, GML/GPKG
 ohne System-GDAL zu lesen. Verifiziert: `convert_pbf_with_fiona()` liest die
-2 355 LoD2-Grundrisse.
+2 355 LoD2-Rohfeatures.
 
 **pyproj** braucht nur `tools/lod2_reproject.py` (LoD2-Umprojektion nach
 EPSG:25833); es fehlte nach einem kalten Bootstrap, weil es zuvor manuell
-nachinstalliert worden war — deshalb steht es jetzt im Repo.
-
-**numpy ist seit dem bpy-Umbau im Repo** und muss `< 2` bleiben: bpy 4.5.9 ist
-gegen die 1.x-C-ABI gebaut, mit numpy 2.x bricht `foreach_get` mitten im Lauf
-(„numpy.core.multiarray failed to import", gemessen). Das ist das einzige
-Laufzeit-Paket der Toolchain; die übrigen Wheels sind Entwicklungswerkzeuge.
+nachinstalliert worden war.
 
 ### bpy 4.5.9 — nicht im Repo, aber in Sekunden reproduzierbar
 

@@ -100,6 +100,9 @@ func test_manifest_nennt_die_toolchain_artefakte() -> void:
 	if f == null:
 		return
 	var text := f.get_as_text()
-	assert_true(text.contains("godot-headless-4.7.2"), "Godot steht im Manifest")
+	# Das Manifest beschreibt die Toolchain jetzt als "nicht im Repo, per Skript
+	# reproduzierbar" — die Godot-Version muss dort trotzdem stehen, damit
+	# Versionsdrift auffällt.
+	assert_true(text.contains("Godot 4.7.2"), "Godot 4.7.2 steht im Manifest")
 	assert_true(text.contains("gdtoolkit"), "gdtoolkit steht im Manifest")
 	assert_true(text.contains("bpy"), "bpy-Herkunft steht im Manifest")
