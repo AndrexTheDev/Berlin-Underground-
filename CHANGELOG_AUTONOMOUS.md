@@ -1,3 +1,39 @@
+## Es gab keinen Weg, das Spiel zu beenden
+
+Audit der Laufzeit statt der Tests: `main.tscn` headless gestartet und alle
+Warnungen gesammelt — **keine**. Danach die Eingaben gegen die Konfiguration
+geprüft (13 im Code abgefragt, 24 definiert, keine fehlende). Dabei fiel auf:
+`escape_menu` ist definiert und wird benutzt, aber es tat nur das hier:
+
+```gdscript
+if event.is_action_pressed("escape_menu"):
+    Input.mouse_mode = VISIBLE if CAPTURED else CAPTURED
+```
+
+Kein Pause, kein Menü, kein Beenden — in einer Release-Fassung ein Blocker.
+Ein Fenster ohne Schließen-Knopf-Pfad lässt sich nur noch über den
+Fensterrahmen beenden, und auf Vollbild hilft auch der nicht.
+
+**Gebaut:** ein Pausenmenü im HUD (`toggle_pause()`), drei Knöpfe
+(Weiterspielen / Speichern / Beenden), Euro und Systemzeit als Standanzeige.
+Bewusst kein eigenes Menü-System: das HUD hat keine Theme-Ressourcen und soll
+keine bekommen.
+
+Zwei Details, die man beim ersten Versuch falsch macht:
+
+* **`process_mode = ALWAYS` für das Panel.** Sonst pausiert
+  `get_tree().paused = true` auch das Menü — die Knöpfe reagieren nicht mehr
+  und man kommt aus der Pause nicht heraus.
+* **Speichern über ein Signal** (`pause_save_requested`), nicht über
+  `SaveSystem` im HUD. Das HUD kennt den Autoload nicht, sonst wäre es ohne
+  laufende Szene nicht testbar — und `test_hud_and_audio` baut das HUD direkt.
+
+Beide Fallen sind jetzt Tests (`test_escape_toggles_pause_and_restores_time`,
+`test_pause_panel_reacts_while_the_tree_is_paused`), inklusive Aufräumen des
+`paused`-Flags — ein pausierter Baum würde jeden Folgetest einfrieren.
+
+---
+
 ## Der visuelle Abnahmebeleg für Roadmap 2.4 — und zwei Fehler, die er aufdeckte
 
 `tools/render_lod2_overview.py` rendert eine Draufsicht auf alle 100 gebackenen

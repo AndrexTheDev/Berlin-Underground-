@@ -24,6 +24,11 @@ var _clock_label: Label = null
 var _toast_until: int = 0
 var _toast_saved_text: String = ""
 var _crosshair: Control = null
+## Wird vom Pausenmenue ausgeloest; `main.gd` haengt sich daran.
+signal pause_save_requested()
+## Pausenmenue: `null`, solange es nicht aufgebaut wurde (erst beim ersten ESC).
+var _pause_panel: Control = null
+var paused: bool = false
 
 
 func _ready() -> void:
@@ -297,3 +302,83 @@ func _on_mission_completed(mission: Dictionary) -> void:
 func set_hp(value: float) -> void:
 	if _hp_bar != null:
 		_hp_bar.value = value
+
+
+# --- Pausenmenue -------------------------------------------------------------
+# Vorher tat ESC nur die Maus umschalten — es gab keinen Weg, das Spiel zu
+# beenden oder zu pausieren. Fuer eine Release-Fassung ist das ein Blocker.
+# Bewusst EIN Panel mit drei Knoepfen statt eines eigenen Menue-Systems: das
+# HUD hat keine Theme-Ressourcen und soll keine bekommen (0 Byte Assets).
+
+## Oeffnet/schliesst das Pausenmenue. Gibt den neuen Zustand zurueck.
+func toggle_pause() -> bool:
+	if _pause_panel == null:
+		_build_pause_panel()
+	paused = not paused
+	_pause_panel.visible = paused
+	# `process_mode` auf ALWAYS: sonst friert das Menue sich selbst ein, weil
+	# der Baum pausiert wird.
+	get_tree().paused = paused
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if paused else Input.MOUSE_MODE_CAPTURED
+	return paused
+
+
+func _build_pause_panel() -> void:
+	var layer := ColorRect.new()
+	layer.name = "PausePanel"
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.color = Color(0.02, 0.02, 0.03, 0.72)
+	layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(layer)
+
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.custom_minimum_size = Vector2(280, 0)
+	box.position = Vector2(640 - 140, 300)
+	box.add_theme_constant_override("separation", 10)
+	layer.add_child(box)
+
+	var title := Label.new()
+	title.text = "Pause"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 30)
+	box.add_child(title)
+
+	# Euro und Spielzeit als Standanzeige — das Menue soll nicht leer wirken.
+	var stats := Label.new()
+	stats.text = "%.0f EUR  ·  %s" % [
+		float(GameState.money),
+		Time.get_time_string_from_system()]
+	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(stats)
+
+	for entry: Array in [["Weiterspielen", "_on_resume_pressed"],
+			["Speichern", "_on_save_pressed"],
+			["Beenden", "_on_quit_pressed"]]:
+		var b := Button.new()
+		b.text = String(entry[0])
+		b.custom_minimum_size = Vector2(280, 44)
+		b.pressed.connect(Callable(self, String(entry[1])))
+		box.add_child(b)
+
+	_pause_panel = layer
+	layer.visible = false
+	# Der Baum pausiert bei ESC; ohne ALWAYS wuerde der Knopf nicht reagieren.
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	layer.visible = false
+
+
+func _on_resume_pressed() -> void:
+	toggle_pause()
+
+
+func _on_save_pressed() -> void:
+	# Ueber den Besitzer statt direkt: das HUD kennt SaveSystem nicht und soll
+	# es nicht kennen (Testbarkeit ohne Autoload).
+	pause_save_requested.emit()
+
+
+func _on_quit_pressed() -> void:
+	get_tree().paused = false
+	get_tree().quit()
+

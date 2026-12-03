@@ -34,6 +34,7 @@ Ausführlich: **[RUN_AND_OPTIMIZE.md](RUN_AND_OPTIMIZE.md)**
 | Q | Pinkeln (optional, Postal-2-Mechanik) |
 | **F5** | **Spiel speichern** (`user://saves/slot1.json`) |
 | **F9** | **Spiel laden** |
+| **ESC** | **Pausenmenü** (Weiterspielen / Speichern / Beenden) |
 
 Tag/Nacht läuft automatisch (96 Minuten pro Spieltag, Berliner Koordinaten).
 Wetter wechselt alle 1,5–4 Minuten zwischen klar, Regen, Sturm, Schnee und

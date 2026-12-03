@@ -169,6 +169,8 @@ func _build_systems() -> void:
 	hud.name = "HUD"
 	add_child(hud)
 	hud.setup(player, missions, police)
+	if hud.has_signal("pause_save_requested"):
+		hud.connect("pause_save_requested", Callable(self, "_save_game"))
 
 
 func _process(delta: float) -> void:
@@ -187,7 +189,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		_load_game()
 		return
 	if event.is_action_pressed("escape_menu"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
+		# ESC oeffnet das Pausenmenue (Weiterspielen / Speichern / Beenden).
+		# Vorher schaltete ESC nur die Maus um — es gab keinen Weg, das Spiel
+		# zu beenden. Im Pausenmenue schaltet der Knopf die Maus selbst.
+		if hud != null and hud.has_method("toggle_pause"):
+			hud.call("toggle_pause")
 	elif event.is_action_pressed("enter_vehicle") and player != null and player.current_vehicle != null:
 		var v: Node3D = player.current_vehicle
 		player.exit_vehicle()

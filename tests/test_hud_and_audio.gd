@@ -121,3 +121,41 @@ func test_audio_skips_sounds_out_of_range() -> void:
 			fern += 1
 	assert_eq(fern, 0, "Schaeden ausserhalb der Hoerweite starten keinen Player")
 	assert_gte(before, 0, "Vorher-Zaehlung bleibt als Diagnose erhalten")
+
+
+# --- Pausenmenue -------------------------------------------------------------
+# Vorher tat ESC nur die Maus umschalten; einen Weg, das Spiel zu beenden oder
+# zu pausieren, gab es nicht. Fuer eine Release-Fassung ist das ein Blocker.
+
+func test_escape_toggles_pause_and_restores_time() -> void:
+	var hud: Node = _main.get("hud")
+	assert_not_null(hud, "HUD existiert")
+	if hud == null:
+		return
+	assert_false(get_tree().paused, "das Spiel startet ungepausiert")
+	assert_true(bool(hud.call("toggle_pause")), "ESC pausiert")
+	assert_true(get_tree().paused, "der Baum ist pausiert")
+	assert_false(bool(hud.call("toggle_pause")), "zweites ESC setzt fort")
+	assert_false(get_tree().paused, "der Baum laeuft wieder")
+	# Aufraeumen: ein pausierter Baum wuerde jeden folgenden Test einfrieren.
+	get_tree().paused = false
+
+
+func test_pause_panel_reacts_while_the_tree_is_paused() -> void:
+	var hud: Node = _main.get("hud")
+	assert_not_null(hud, "HUD existiert")
+	if hud == null:
+		return
+	hud.call("toggle_pause")
+	# Die Falle beim Bau eines Pausenmenues: steht das Panel auf dem
+	# Standard-`process_mode`, pausiert der Baum auch das Menue — die Knoepfe
+	# reagieren dann nicht mehr und man kommt aus der Pause nicht heraus.
+	var panel: Control = hud.get("_pause_panel") as Control
+	assert_not_null(panel, "Panel wurde gebaut")
+	if panel != null:
+		assert_eq(panel.process_mode, Node.PROCESS_MODE_ALWAYS,
+			"das Menue verarbeitet auch im pausierten Baum")
+		assert_true(panel.visible, "und ist sichtbar")
+	assert_true(hud.has_signal("pause_save_requested"),
+		"das Speichern laeuft ueber ein Signal, nicht ueber SaveSystem im HUD")
+	get_tree().paused = false
