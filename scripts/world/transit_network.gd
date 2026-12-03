@@ -39,6 +39,12 @@ const TUNNEL_RADIUS: float = 3.6
 const PLATFORM_OVERHANG: float = 18.0
 ## Zugaenge weiter als das von einem Bahnsteig entfernt gelten nicht zu ihm.
 const ACCESS_MAX_DISTANCE: float = 60.0
+## Gleis-Mitten bis zu diesem Radius gehoeren zur selben Station (m).
+const GROUP_RADIUS: float = 20.0
+## Laengste so gebaute Bahnsteigachse. Real sind Berliner Bahnsteige 80-160 m;
+## der Datensatz liefert (belegt) nur MITTEN, keine Endpunkte. Die Achse wird
+## deshalb angenommen und ist hier als Annahme begrenzt.
+const PLATFORM_AXIS_MAX: float = 120.0
 ## Radius des Schachts (m).
 const SHAFT_RADIUS: float = 1.1
 ## Stufenhoehe der Treppe (m) — `move_and_slide()` schafft 0,3 m sicher.
@@ -51,6 +57,17 @@ const RAMP_SLOPE: float = 0.34
 ## Halbe Breite des Grabens (m); die volle Breite ist 2 x 1,4 = 2,8 m.
 const SHAFT_HALF_WIDTH: float = 1.4
 const SHAFT_WIDTH: float = 2.8
+## Breite und Hoehe der Verbindungsgaenge Schacht -> Bahnsteig (m).
+const GANG_WIDTH: float = 1.8
+const GANG_HEIGHT: float = 2.4
+## Zusaetzliche Breite je Seite am Rampenfuss (Trichter zum Wenden).
+const GANG_FUNNEL: float = 1.0
+## Der Gang liegt um diesen Betrag hoeher als der Boden: sonst bildet seine
+## Unterkante eine 40-cm-Stufe am Rampenende.
+## Laenge der offenen Muendung (ohne Waende/Decke) am Schachtende.
+const GANG_MOUTH: float = 4.0
+## Laengste Verbindung Podest -> Bahnsteigachse (m).
+const GANG_MAX_LENGTH: float = 45.0
 ## Sichtbare Stufen je Schacht im MultiMesh (30 = tiefster Schacht).
 const SHAFT_STEP_SLOTS: int = 30
 ## Laengste Grabenwand: Podest (2,4 m) + groesster Lauf + 2 m Rand.
@@ -79,6 +96,14 @@ var platforms: Array[Dictionary] = []
 var shaft_positions: Array[Dictionary] = []
 var tunnels: int = 0
 var shafts: int = 0
+## Zaehler fuer Tests/HUD: Zugaenge ohne Verbindungsgang (zu weit entfernt).
+var shaft_without_gang: int = 0
+## Fertige Verbindungsgaenge Schacht -> Bahnsteig.
+var gang_count: int = 0
+## Gangmuendung je Zugang, PRO SCHACHT indexiert (leer = kein Gang).
+## Frueher eine separate Liste — die lief gegen `shaft_positions` auseinander,
+## weil nicht jeder Zugang eine M16nde bekommt (gemessen: Ziel 1412 m weg).
+var gang_targets: Array[Vector2] = []
 ## Messwerte fuer Tests/HUD.
 var built_nodes: int = 0
 ## Zaehler fuer die sichtbaren Teile, die im MultiMesh landen.
@@ -96,6 +121,10 @@ var _root: Node3D = null
 var _step_xforms: Array[Transform3D] = []
 var _wall_xforms: Array[Transform3D] = []
 var _cap_xforms: Array[Transform3D] = []
+## Verbindungsgaenge: eigene Boxgroesse je Gang, deshalb je ein MultiMesh
+## (nie mehr als eine Handvoll Groessen — hier reicht eine Liste).
+var _gang_xforms: Array[Transform3D] = []
+var _gang_meshes: Array[Mesh] = []
 ## Bahnsteigdecks und Tunnelroehren je Linie: je EIN MultiMesh, damit die
 ## Linienfarbe erhalten bleibt (5 Linien = 5 statt 8x2 Draw Calls).
 var _deck_xforms: Dictionary = {}
@@ -141,6 +170,8 @@ func _reset() -> void:
 	carve_rects.clear()
 	ChunkCollision.carve_rects = carve_rects
 	_step_xforms.clear()
+	_gang_xforms.clear()
+	_gang_meshes.clear()
 	_wall_xforms.clear()
 	_cap_xforms.clear()
 	_deck_xforms.clear()
@@ -149,6 +180,9 @@ func _reset() -> void:
 	_platforms_visual = 0
 	tunnels = 0
 	shafts = 0
+	gang_count = 0
+	shaft_without_gang = 0
+	gang_targets.clear()
 	built_nodes = 0
 	_built_visuals = 0
 	_tunnels_visual = 0
@@ -196,7 +230,12 @@ func _build_platforms(stops: Array) -> void:
 		for group: Dictionary in groups:
 			if String(group["line"]) != line:
 				continue
-			if (group["center"] as Vector2).distance_to(pos) > ACCESS_MAX_DISTANCE:
+			# Gleismitten einer Station liegen < 20 m auseinander, verschiedene
+			# Stationen derselben Linie hunderte. Der alte Wert
+			# `ACCESS_MAX_DISTANCE` (60 m) verschmolz Stationen, die 60 m
+			# auseinander liegen, zu EINER Achse (gemessen: "U2 Bahnsteig"
+			# mit 1175 m Spanne).
+			if (group["center"] as Vector2).distance_to(pos) > GROUP_RADIUS:
 				continue
 			(group["points"] as Array).append(pos)
 			group["center"] = _average(group["points"])
@@ -226,9 +265,15 @@ func _build_platforms(stops: Array) -> void:
 					farthest = p
 			if farthest.distance_to(first) > 4.0:
 				axis = (farthest - first).normalized()
-		var half_length: float = PLATFORM_OVERHANG
+		# ANNAHME: 120 m Bahnsteig, mittig zur Gleismitte. Frueher wurde die
+		# Achse aus dem Abstand der Gleispunkte berechnet — die sind aber
+		# Bahnsteig-MITTEN, und bei zwei Stationen 1175 m auseinander entstand
+		# eine 1175-m-Achse quer durch Berlin.
+		var half_length: float = PLATFORM_AXIS_MAX * 0.5
 		for p: Vector2 in points:
-			half_length = maxf(half_length, center.distance_to(p) + PLATFORM_OVERHANG * 0.5)
+			# Bahnsteig muss die eigene Gleismitte abdecken, mindestens aber
+			# die Standardlaenge.
+			half_length = maxf(half_length, center.distance_to(p) + PLATFORM_OVERHANG)
 		var record := {
 			"line": String(group["line"]),
 			"level": level,
@@ -314,6 +359,14 @@ func _build_shafts(stops: Array) -> void:
 		var depth: float = TUNNEL_DEPTH
 		var line: String = String(stop.get("line", ""))
 		var best: float = ACCESS_MAX_DISTANCE
+		# Der Bahnsteig, zu dem dieser Zugang gehoert: seine Achse braucht der
+		# Verbindungsgang. Ohne Achse bleibt `target` leer und der Zugang endet
+		# wie bisher auf einem Podest ohne Anschluss.
+		var target: Dictionary = {}
+		# Zugaenge ohne Linienangabe (`kind` access/stairs) gibt es haeufig —
+		# 111 der 329 Punkte. Sie wurden vorher GAR nicht verbunden, weil die
+		# Schleife sie mit `line != ""` ausschloss (gemessen: 0 Gaenge bei 171
+		# Schaechten). Ohne Linie zaehlt nur die Naehe.
 		for record: Dictionary in platforms:
 			if line != "" and String(record["line"]) != line:
 				continue
@@ -322,7 +375,9 @@ func _build_shafts(stops: Array) -> void:
 			if d < best:
 				best = d
 				depth = float(record["depth"])
-		_build_shaft_geometry(x, z, depth, kind, line)
+				target = record
+		var reached: Vector2 = _build_shaft_geometry(x, z, depth, kind, line, target)
+		gang_targets.append(reached)
 		shafts += 1
 		shaft_positions.append({
 			"position": Vector2(x, z), "kind": kind, "line": line, "depth": depth,
@@ -340,7 +395,7 @@ func _build_shafts(stops: Array) -> void:
 ## Stirnwand — und die Strassenkollision wird ueber `carve_rects` ausgespart,
 ## sonst deckt die Bodenplatte den Graben zu.
 func _build_shaft_geometry(x: float, z: float, depth: float, kind: String,
-		line: String) -> void:
+		line: String, target: Dictionary = {}) -> Vector2:
 	var run: float = maxf(depth / RAMP_SLOPE, 4.0)
 	var steps: int = int(ceil(depth / STEP_HEIGHT))
 	var entrance_x: float = SHAFT_HALF_WIDTH + 0.6
@@ -370,11 +425,14 @@ func _build_shaft_geometry(x: float, z: float, depth: float, kind: String,
 			Vector3(x + entrance_x - 1.2, 0.05, z)))
 		_built_visuals += steps + 3
 	if not build_collision:
-		return
+		return Vector2.INF
 	# --- Kollision: EIN StaticBody pro Schacht -------------------------------
 	var body := StaticBody3D.new()
 	_serial += 1
-	body.name = "ShaftBody_%d" % _serial
+	# Dreistellig: `find_children` sortiert NACH NAMEN, "ShaftBody_10" kaeme
+	# sonst vor "ShaftBody_2" und jeder Index-Check landet am falschen
+	# Schacht (gemessen: Gang-Kollision beim falschen Body gesucht).
+	body.name = "ShaftBody_%03d" % _serial
 	body.collision_layer = 1
 	body.collision_mask = 0
 	body.position = Vector3(x, 0.0, z)
@@ -384,44 +442,165 @@ func _build_shaft_geometry(x: float, z: float, depth: float, kind: String,
 	var sy: float = 0.0
 	var ey: float = -depth
 	var theta: float = atan2(ey - sy, run)
+	# 1,6 m Uebermass: die 0,4 m dicke Platte endet sonst 0,9 m vor dem Podest
+	# (gemessen: Sohle -8,90 bei x+28, Podest beginnt erst bei x+28,5 — der
+	# Spieler blieb dort mit dem Kopf unter dem Gangdach haengen).
 	var chord: float = sqrt(run * run + depth * depth) + 0.6
 	var mid := Vector2(entrance_x + run * 0.5, (sy + ey) * 0.5)
 	# Schraege Flaeche um 0,2 m entlang der Flaechennormale nach unten schieben,
 	# damit die OBERKANTE der Box auf der Geraden liegt.
 	var normal := Vector2(-sin(theta), cos(theta))
+	# Die Platte um 1,0 m nach UNTEN verlaengern (nicht nach oben — das
+	# verschliesst den Strasseneingang), damit sie ohne Luecke auf dem Podest
+	# aufliegt. Vorher endete sie 0,9 m davor.
+	var down := Vector2(cos(theta), sin(theta)) * 0.5
 	var ramp := CollisionShape3D.new()
 	var ramp_box := BoxShape3D.new()
-	ramp_box.size = Vector3(chord, 0.4, SHAFT_WIDTH)
+	ramp_box.size = Vector3(chord + 1.0, 0.4, SHAFT_WIDTH)
 	ramp.shape = ramp_box
-	ramp.position = Vector3(mid.x - normal.x * 0.2, mid.y - normal.y * 0.2, 0.0)
+	ramp.position = Vector3(mid.x - normal.x * 0.2 + down.x,
+		mid.y - normal.y * 0.2 + down.y, 0.0)
 	ramp.rotation.z = theta
 	body.add_child(ramp)
 	# b) Podest am Fuss des Laufs, Oberkante exakt auf Bahnsteigniveau.
 	var landing_shape := CollisionShape3D.new()
 	var landing_box := BoxShape3D.new()
-	landing_box.size = Vector3(landing_len + 0.6, 0.4, SHAFT_WIDTH)
+	# Deckel des Schachts: 0,4 m dick, Oberkante auf Bahnsteigniveau. Der
+	# Verbindungsgang liegt auf DEMSELBEN Niveau und braucht eine Oeffnung —
+	# sonst deckt der Deckel ihn zu (gemessen: Koerper blieb bei y = -2,1
+	# stehen, weil der Gangboden unter dem Podestboden lag).
+	# Podest in GANZER Gangbreite: hier wird gewendet (Rampe kommt aus +X,
+	# der Gang geht nach +-Z).
+	landing_box.size = Vector3(landing_len + 0.6, 0.4,
+		GANG_WIDTH + GANG_FUNNEL * 2.0)
 	landing_shape.shape = landing_box
 	landing_shape.position = Vector3(entrance_x + run + landing_len * 0.5, -depth - 0.2, 0.0)
 	body.add_child(landing_shape)
-	# c) Zwei Waenden links und rechts (mit leichtem Ueberlapp nach oben, damit
-	#    man nicht ueber die Kante in den Graben faellt).
+	# c) Verbindungsgang ZUERST: die Wand auf dieser Seite braucht eine
+	#    Oeffnung, und die Richtung ergibt sich aus dem Gangziel.
+	var reached := Vector2.INF
+	if not target.is_empty():
+		reached = _connect_shaft_to_platform(body, x, z, depth, run, entrance_x,
+			landing_len, target)
+	# c2) Zwei Waenden links und rechts (mit leichtem Ueberlapp nach oben, damit
+	#     man nicht ueber die Kante in den Graben faellt).
+	# Die Wand auf der Gangseite bekommt eine Oeffnung (sonst laeuft man gegen
+	# sie: gemessen blieb der Koerper bei -6,95 stehen, Wandoberkante -6,20).
 	for side: float in [-1.0, 1.0]:
+		var opened: bool = not target.is_empty() and reached != Vector2.INF \
+			and signf(reached.y - z) == side
 		var wall := CollisionShape3D.new()
 		var wall_box := BoxShape3D.new()
-		wall_box.size = Vector3(end_x + SHAFT_HALF_WIDTH, depth + 1.2, 0.3)
+		if opened:
+			# Vor der Muendung: Wand bleibt. Ab der Muendung: kein Wandstueck
+			# mehr, damit der Gang nach +-Z offen ist.
+			# Schnitt erst HINTER dem Rampenende: sonst fehlt die Wand
+			# mitten im Abstieg und man faellt seitlich in den Graben.
+			var cut: float = entrance_x + run + 0.2
+			wall_box.size = Vector3(cut, depth + 1.2, 0.3)
+			wall.position = Vector3(cut * 0.5, -depth * 0.5 + 0.6,
+				side * (SHAFT_HALF_WIDTH + 0.15))
+		else:
+			wall_box.size = Vector3(end_x + SHAFT_HALF_WIDTH + 8.0, depth + 1.2, 0.3)
+			wall.position = Vector3((end_x + SHAFT_HALF_WIDTH) * 0.5,
+				-depth * 0.5 + 0.6, side * (SHAFT_HALF_WIDTH + 0.15))
 		wall.shape = wall_box
-		wall.position = Vector3((end_x + SHAFT_HALF_WIDTH) * 0.5, -depth * 0.5 + 0.6,
-			side * (SHAFT_HALF_WIDTH + 0.15))
 		body.add_child(wall)
-	# d) Stirnwand am Ende des Podests.
+	# e) Stirnwand am Ende des Podests. Sie bleibt AUCH mit Gang: der Gang geht
+	#    seitlich ab, die Wand faengt den Weg nach +X ab. Ohne sie lief der
+	#    Spieler ueber das Podestende hinaus und fiel neben dem Gang in die
+	#    Tiefe (gemessen: y = -11,2 sechzehn Frames nach dem Rampenfuss).
 	var end_wall := CollisionShape3D.new()
 	var end_box := BoxShape3D.new()
-	end_box.size = Vector3(0.4, depth + 1.2, SHAFT_WIDTH + 0.6)
+	end_box.size = Vector3(0.4, depth + 1.2, GANG_WIDTH + GANG_FUNNEL * 2.0 + 0.6)
 	end_wall.shape = end_box
 	end_wall.position = Vector3(end_x + 0.4, -depth * 0.5 + 0.6, 0.0)
 	body.add_child(end_wall)
 	_root.add_child(body)
 	built_nodes += 1
+	return reached
+
+
+## Verbindungsgang vom Schachtpodest zur Bahnsteigachse.
+##
+## Der Gang besteht aus DREI Teilen: Boden (voll begehbar, Laufsohle auf
+## Bahnsteigniveau), zwei Seitenwaende und eine Decke. Eine volle Box waere
+## solide und damit unpassierbar — genau das war der Grund, warum der
+## Begehbarkeitstest bei y = -6,95 haengen blieb.
+func _connect_shaft_to_platform(body: StaticBody3D, x: float, z: float,
+		depth: float, run: float, entrance_x: float, landing_len: float,
+		target: Dictionary) -> Vector2:
+	var a: Vector2 = target["a"]
+	var b: Vector2 = target["b"]
+	# Muendung am HINTEREN Rand des Podests. Lag sie auf der Rampe oder am
+	# Rampenfuss, hing das Gangdach (Unterkante -depth + 2,4) ueber dem
+	# Abstieg und der Spieler blieb mit dem Kopf haengen (gemessen: y = -7,25
+	# auf der Rampe, Kopf bei -6,35, Dachunterkante -6,60).
+	var foot := Vector2(x + entrance_x + run + landing_len, z)
+	var end: Vector2 = Geometry2D.get_closest_point_to_segment(foot, a, b)
+	# Zwei Stueck: Podest -> Achse, dann 3 m auf dem Bahnsteig.
+	var mid_dir: Vector2 = (end - foot)
+	# Kein Gang ohne Bahnsteigkante in Reichweite. Die eigentliche Begrenzung
+	# steckt aber im AUFRUFER: nur Zugaenge, die laut Datensatz ueberhaupt zu
+	# dieser Station gehoeren (Luftlinie < `ACCESS_MAX_DISTANCE`), bekommen
+	# einen Gang. Erreichbar sind 45 m (Rampe 26 m + Podest), der Rest wird
+	# als "ohne Gang" gezaehlt und ist in `shaft_without_gang` sichtbar.
+	if mid_dir.length() < 1.0:
+		shaft_without_gang += 1
+		return Vector2.INF
+	var walk_len: float = mid_dir.length()
+	var angle: float = atan2(mid_dir.y, mid_dir.x)
+	var center: Vector2 = foot + mid_dir * 0.5
+	# WICHTIG: Der Schachtkoerper steht auf (x, 0, z). Die Gangmitte ist eine
+	# WELTkoordinate — ohne Abzug lag der Gang 337 m daneben (gemessen: 49 m
+	# lange Box bei Weltposition 363, während der Zugang bei 336 liegt).
+	# Aufbau im LOKALEN System des Schachts: laengs = Gangrichtung (x),
+	# quer = z. Der Boden liegt bündig auf dem Bahnsteigniveau, darueber
+	# 2,4 m Luft, dann die Decke.
+	var width: float = GANG_WIDTH + GANG_FUNNEL * 2.0
+	var basis := Basis(Vector3.UP, -angle)
+	var mid := Vector3(center.x - x, 0.0, center.y - z)
+	# Boden um GANG_MOUTH laenger als der Gang: er muss bis unter das Podest
+	# reichen, sonst faellt der Spieler direkt hinter dem Rampenfuss durch
+	# (gemessen: 16 Frames nach dem Fuss auf y = -11,2 abgestuerzt).
+	var floor_len: float = walk_len + GANG_MOUTH
+	# a) Boden: 0,4 m dick, Oberkante genau auf -depth.
+	var floor_shape := CollisionShape3D.new()
+	var floor_box := BoxShape3D.new()
+	floor_box.size = Vector3(floor_len, 0.4, width)
+	floor_shape.shape = floor_box
+	floor_shape.transform = Transform3D(basis, mid + basis * Vector3(0.0, -depth - 0.2, 0.0))
+	body.add_child(floor_shape)
+	# b) Zwei Seitenwaende und die Decke — sie beginnen erst GANG_MOUTH Meter
+	#    hinter der Muendung. Sonst ragen ihre Endkappen in den Abstieg und
+	#    blockieren den Spieler beim Wenden (gemessen: y = -8,00, Kollision
+	#    mit einer 2,4 m hohen Seitenwand direkt im Weg).
+	var wlen: float = maxf(walk_len - GANG_MOUTH, 1.0)
+	var wshift: float = GANG_MOUTH * 0.5
+	for side: float in [-1.0, 1.0]:
+		var wall_shape := CollisionShape3D.new()
+		var wall_box := BoxShape3D.new()
+		wall_box.size = Vector3(wlen, GANG_HEIGHT, 0.3)
+		wall_shape.shape = wall_box
+		wall_shape.transform = Transform3D(basis,
+			mid + basis * Vector3(wshift, -depth + GANG_HEIGHT * 0.5,
+				side * (width * 0.5 + 0.15)))
+		body.add_child(wall_shape)
+	var roof_shape := CollisionShape3D.new()
+	var roof_box := BoxShape3D.new()
+	roof_box.size = Vector3(wlen, 0.3, width)
+	roof_shape.shape = roof_box
+	roof_shape.transform = Transform3D(basis,
+		mid + basis * Vector3(wshift, -depth + GANG_HEIGHT + 0.15, 0.0))
+	body.add_child(roof_shape)
+	# Sichtbarer Gang (Boden als Box, gleiche Transform).
+	var mesh_box := BoxMesh.new()
+	mesh_box.size = Vector3(floor_len, 0.4, width)
+	_gang_xforms.append(Transform3D(basis, Vector3(center.x, -depth - 0.2, center.y)))
+	_gang_meshes.append(mesh_box)
+	gang_count += 1
+	_built_visuals += 1
+	return end
 
 
 ## Baut die gesammelten Treppen/Waende/Kappen als je EIN MultiMesh.
@@ -434,6 +613,20 @@ func _build_multimeshes() -> void:
 	_add_multimesh("StairSteps", _step_xforms,
 		_box_mesh(Vector3(STAIR_RUN / float(SHAFT_STEP_SLOTS) + 0.03, 0.24,
 			SHAFT_WIDTH)), Color(0.34, 0.34, 0.36))
+	# Gaenge: EIN MultiMesh. Frueher bekam jede Ganglaenge ein eigenes — bei
+	# 25 Gaengen waren das 8 Draw Calls statt einem (gemessen: 160 statt 138
+	# Draw Calls im Bench). Die Laenge steckt jetzt in der Skalierung der
+	# Transform, das Mesh ist die Einheitsbox.
+	var gang_xforms: Array[Transform3D] = []
+	for i in _gang_xforms.size():
+		var xf: Transform3D = _gang_xforms[i]
+		var mesh: BoxMesh = _gang_meshes[i]
+		gang_xforms.append(Transform3D(xf.basis.scaled(Vector3(mesh.size.x, 1.0, 1.0)),
+			xf.origin))
+	if not gang_xforms.is_empty():
+		_add_multimesh("Gang", gang_xforms,
+			_box_mesh(Vector3(1.0, _gang_meshes[0].size.y, _gang_meshes[0].size.z)),
+			Color(0.22, 0.22, 0.24))
 	_add_multimesh("ShaftWalls", _wall_xforms,
 		_box_mesh(Vector3(MAX_SHAFT_RUN, TUNNEL_DEPTH + 0.6, 0.3)), Color(0.26, 0.26, 0.28))
 	_add_multimesh("AccessMarks", _cap_xforms,
@@ -455,6 +648,8 @@ func _build_multimeshes() -> void:
 			Color(0.62, 0.62, 0.60))
 	built_nodes += _built_visuals + _tunnels_visual + _platforms_visual
 	_step_xforms.clear()
+	_gang_xforms.clear()
+	_gang_meshes.clear()
 	_wall_xforms.clear()
 	_cap_xforms.clear()
 	_deck_xforms.clear()

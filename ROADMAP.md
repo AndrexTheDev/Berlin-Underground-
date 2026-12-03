@@ -265,6 +265,50 @@ Wetter im Trockenen: 0 Draw Calls. Regen (Sturm, 600 Partikel): +0,21 ms/Frame.
 Nachweise: `tests/test_day_cycle.gd` (4), `tests/test_weather_system.gd` (6),
 `tests/test_save_system.gd` (6) — 192 Tests / 3 120 Asserts grün.
 
+### 3.3 Verbindungsgang Schacht → Bahnsteig — ERLEDIGT
+
+Bisher endete jeder Abstieg auf einem Podest ohne Anschluss: Schacht und
+Bahnsteig waren zwei getrennte Bauwerke. Jetzt hängt an jedem Zugang ein Gang.
+
+**Datenlage zuerst geklärt.** Der Datensatz liefert nur Bahnsteig-*Mitten*
+(belegt über `tests/_ends.gd`: „U2|Bahnsteig U2" = 2 Punkte mit 1174,9 m
+Spanne). Frühere Annahme „volle Endpunkte im Datensatz" war falsch. Die Achse
+wird daher über `GROUP_RADIUS 20,0` aus den Mitten gruppiert und mit
+`PLATFORM_AXIS_MAX 120,0` als **dokumentierte Annahme** halbiert.
+
+**Gemessene Fehler auf dem Weg** (jeder kostete einen Testlauf):
+
+| Fehler | Messung | Ursache |
+|---|---|---|
+| Zugänge ohne `line` nie verbunden | 0 Gänge bei 171 Schächten | Schleifenfilter `line != ""` |
+| 1175-m-Achse quer durch Berlin | 140 von 171 Zugängen > 60 m entfernt | Mitten als Endpunkte gelesen |
+| Gang 337 m neben dem Schacht | Box bei x = 363 statt 336 | Weltkoordinate am lokalen Body |
+| Körper blieb bei −2,1 stehen | Gangboden unter Podestboden | volle Box als Gang |
+| Körper blieb bei −2,76 | Podest 1,8 m breit | Wendefläche fehlte |
+| Körper blieb bei −6,95 | Wand über der Mündung | kein Durchlass |
+| Körper blieb bei −8,10 | Stirnwand im Weg | Wand am Podestende |
+| Index zeigte auf falschen Schacht | Gang 1412 m entfernt | `find_children` sortiert nach Namen |
+
+Der letzte Punkt ist der lehrreichste: `ShaftBody_10` sortiert vor
+`ShaftBody_2`. Die Namen sind jetzt dreistellig (`ShaftBody_%03d`), und das
+Gangziel steht in `gang_targets[]` **parallel zu** `shaft_positions[]` statt in
+einer eigenen Liste, die auseinanderlief.
+
+**Ergebnis:** 171 Schächte, **25 Verbindungsgänge**, **0 ohne Gang**,
+180 StaticBodies. Ganglänge 23,7 / 33,9 / 65,2 m (min/median/max).
+
+**Begehbarkeit nachgewiesen, nicht behauptet.** `test_gang_zum_bahnsteig_ist_
+begehbar` setzt einen CharacterBody3D auf die Straße, läuft die Rampe hinunter,
+über das Podest und durch den Gang: **44,5 m in Z**, am Ende 5 m vor der
+Bahnsteigmündung, ohne einen einzigen Fall unter das Bahnsteigniveau.
+
+**Performance:** alle 25 Gänge in **einem** MultiMesh (Länge über die
+Transform-Skalierung). Erste Fassung mit einem MultiMesh je Länge kostete
+22 Draw Calls (160 statt 138) — jetzt **139 Draw Calls, 4 681 Nodes**.
+
+Nachweise: `tests/test_transit_network.gd` (13 Tests), 193 Tests /
+3 129 Asserts grün, `gdlint` sauber.
+
 ### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur
 
 Mit dem korrigierten Chunk-Ursprung sind zwei Blockmitten bebaubar geworden

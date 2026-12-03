@@ -201,3 +201,128 @@ func test_rueckweg_funktioniert() -> void:
 		body.move_and_slide()
 		await get_tree().physics_frame
 	assert_gt(body.global_position.y, -1.5, "Rueckweg fuehrt wieder nach oben")
+
+## Roadmap 3.3 — Verbindungsgang Schacht -> Bahnsteig begehbar.
+##
+## Fruehere Fassungen endeten im Nichts: der Koerper lief die Rampe hinunter und
+## blieb auf dem Podest stehen. Hier laeuft er dieselbe Strecke in echten
+## Physik-Frames bis zur Muendung auf dem Bahnsteig.
+func test_gang_zum_bahnsteig_ist_begehbar() -> void:
+	var world := Node3D.new()
+	add_child_autofree(world)
+	var net := TransitNetwork.new()
+	net.enabled = false
+	world.add_child(net)
+	net.build()
+	var idx: int = -1
+	for i in net.gang_targets.size():
+		if net.gang_targets[i] != Vector2.INF:
+			idx = i
+			break
+	assert_gte(idx, 0, "mindestens ein Schacht mit Verbindungsgang")
+	if idx < 0:
+		return
+	# Namen sind dreistellig, damit Index und `find_children`-Reihenfolge
+	# zusammenpassen (vorher kam "ShaftBody_10" vor "ShaftBody_2").
+	var shaft_body := net.get_node("TransitNetwork/ShaftBody_%03d" % (idx + 1)) as StaticBody3D
+	assert_not_null(shaft_body, "Schachtkoerper gefunden")
+	var acc: Dictionary = net.shaft_positions[idx]
+	var c: Vector2 = acc["position"]
+	var depth: float = float(acc["depth"])
+	var goal: Vector2 = net.gang_targets[idx]
+	assert_ne(goal, Vector2.INF, "Gangziel bekannt")
+	var sz: float = WorldBuilder.get_chunk_size()
+	var coord: Vector2i = WorldBuilder.world_to_chunk(Vector3(c.x, 0.0, c.y))
+	var org: Vector3 = WorldBuilder.chunk_to_world(coord.x, coord.y)
+	var cs := Node3D.new()
+	world.add_child(cs)
+	cs.position = Vector3(org.x, 0.0, org.z)
+	ChunkCollision.attach(cs, sz, Vector2(org.x, org.z))
+	for k in 4:
+		await get_tree().physics_frame
+	var body := CharacterBody3D.new()
+	var shape := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.4
+	cap.height = 1.8
+	shape.shape = cap
+	body.add_child(shape)
+	body.collision_layer = 4
+	body.collision_mask = 1
+	world.add_child(body)
+	body.global_position = Vector3(c.x - 4.0, 1.5, c.y)
+	var best_y: float = 0.0
+	# Phase 0: Rampe hinunter (Richtung +X), bis unter y = -3.
+	for i in 400:
+		body.velocity.x = 2.5
+		body.velocity.z = 0.0
+		body.velocity.y -= 25.0 * get_physics_process_delta_time()
+		body.move_and_slide()
+		await get_tree().physics_frame
+		best_y = minf(best_y, body.global_position.y)
+		if body.global_position.y < -3.0:
+			break
+	assert_lt(best_y, -2.5, "Rampe fuehrt unter die Strasse")
+	# Etappe 1: weiter die Rampe hinunter bis zum Fuss (nur +X). Wer sofort
+	# diagonal zum Gangziel steuert, drueckt in die Schachtwand und bleibt
+	# stehen (gemessen: y = -2,75, genau die Rampenoberflaeche).
+	for i in 900:
+		body.velocity.x = 4.0
+		body.velocity.z = 0.0
+		body.velocity.y -= 25.0 * get_physics_process_delta_time()
+		body.move_and_slide()
+		await get_tree().physics_frame
+		best_y = minf(best_y, body.global_position.y)
+		# Am Podest anhalten, NICHT weiterlaufen: das Podest endet bei
+		# Schacht+29,2, dahinter liegt die Stirnwand.
+		if body.global_position.x > c.x + 28.6:
+			break
+	assert_lt(best_y, -depth + 1.0, "Rampe fuehrt bis auf Podestniveau")
+	assert_gt(body.global_position.x - c.x, 28.6, "Koerper steht auf dem Podest")
+	# Etappe 2: erst geradeaus auf die Podestmitte (x = Schacht + 29,6), dann
+	# in den Gang. Wer sofort schraeg steuert, drueckt gegen die Wand neben
+	# der Muendung (gemessen: blieb bei z = 1,0 m statt durchzulaufen).
+	var start_z: float = body.global_position.z
+	var mid_x: float = c.x + 29.6
+	for i in 120:
+		var dx: float = mid_x - body.global_position.x
+		body.velocity.x = signf(dx) * 2.0 if absf(dx) > 0.15 else 0.0
+		body.velocity.z = 0.0
+		body.velocity.y -= 25.0 * get_physics_process_delta_time()
+		body.move_and_slide()
+		await get_tree().physics_frame
+		if absf(body.global_position.x - mid_x) <= 0.2:
+			break
+	var stuck: int = 0
+	var last: Vector3 = body.global_position
+	for i in 3000:
+		var d := Vector3(goal.x - body.global_position.x, 0.0,
+			goal.y - body.global_position.z)
+		var dir: Vector3 = d.normalized() if d.length() > 0.6 else Vector3.ZERO
+		body.velocity.x = dir.x * 2.5
+		body.velocity.z = dir.z * 2.5
+		body.velocity.y -= 25.0 * get_physics_process_delta_time()
+		body.move_and_slide()
+		await get_tree().physics_frame
+		best_y = minf(best_y, body.global_position.y)
+		if body.global_position.distance_to(last) < 0.01:
+			stuck += 1
+		else:
+			stuck = 0
+		last = body.global_position
+		if stuck > 90:
+			break
+		var flat := Vector2(body.global_position.x, body.global_position.z)
+		if body.global_position.y < -depth - 2.0:
+			break
+		if flat.distance_to(goal) < 5.0:
+			break
+	# Boden im Schacht/Podest = -depth - 0,2 m (Plattendicke), die Kapsel steht
+	# also gut 0,9 m darueber: -depth + 0,7 ist die Untergrenze.
+	assert_lt(best_y, -depth + 1.0,
+		"Koerper erreicht das Bahnsteigniveau (gemessen %.2f, Ziel %.2f)"
+		% [best_y, -depth])
+	var travelled: float = absf(body.global_position.z - start_z)
+	assert_gt(travelled, 20.0, "Koerper laeuft den Gang entlang (%.1f m)" % travelled)
+	assert_lt(Vector2(body.global_position.x, body.global_position.z).distance_to(goal),
+		6.0, "Koerper erreicht die Bahnsteigmuendung")

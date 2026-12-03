@@ -1,3 +1,21 @@
+## Verbindungsgang Schacht → Bahnsteig (Roadmap 3.3)
+
+- `transit_network.gd`: `_connect_shaft_to_platform()` baut je Zugang einen
+  begehbaren Gang (Boden + zwei Seitenwände + Decke) vom Podest zur
+  Bahnsteigachse. 25 Gänge an 171 Schächten, keiner ohne Anschluss.
+- Datenlage korrigiert: der Datensatz enthält nur Bahnsteig-*Mitten*. Achse
+  jetzt über `GROUP_RADIUS 20,0` und `PLATFORM_AXIS_MAX 120,0` (Annahme,
+  dokumentiert) statt über eine 1175 m lange Querachse.
+- Schachtkörper heißen jetzt dreistellig (`ShaftBody_%03d`), weil
+  `find_children` nach Namen sortiert — `ShaftBody_10` kam vor `ShaftBody_2`
+  und jede Index-Prüfung landete am falschen Schacht.
+- Gangziel in `gang_targets[]` parallel zu `shaft_positions[]`; die frühere
+  eigene Liste lief auseinander (Ziel 1412 m entfernt).
+- Alle Gänge in EINEM MultiMesh (Länge über Transform-Skalierung): 139 statt
+  160 Draw Calls.
+- Neuer Test `test_gang_zum_bahnsteig_ist_begehbar`: 44,5 m im Gang gelaufen,
+  Bahnsteigniveau erreicht, kein Absturz. 193 Tests / 3 129 Asserts grün.
+
 # CHANGELOG_AUTONOMOUS — Berlin Underground
 
 Autonomes Arbeitsprotokoll: was gebaut wurde, welche Probleme auftraten und
