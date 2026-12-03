@@ -54,6 +54,11 @@ func test_wheel_satz_deckt_die_umgebung() -> void:
 		"numpy 1.x liegt dabei (bpy 4.5.9 braucht die 1.x-C-ABI)")
 	assert_true(names.contains("pyproj"),
 		"pyproj liegt dabei (tools/lod2_reproject.py nach kaltem Bootstrap)")
+	# fiona ist der einzige Weg zu GML/GPKG ohne System-GDAL: das Wheel bringt
+	# GDAL 3.9.2 mit. `pip install gdal` scheitert hier an gdal-config.
+	assert_true(names.contains("fiona"), "fiona liegt dabei (GDAL-Alternativpfad)")
+	for pkg: String in ["attrs", "click", "cligj", "certifi"]:
+		assert_true(names.contains(pkg), "fiona-Abhaengigkeit %s liegt dabei" % pkg)
 	assert_false(names.contains("numpy-2."),
 		"kein numpy 2.x im Repo — das bricht bpy mitten im Lauf")
 

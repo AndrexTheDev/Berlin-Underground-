@@ -242,13 +242,26 @@ damit ein frischer Checkout ohne Netzzugang auf fremde Hosts lauffähig ist.
 | Datei | Inhalt | Größe | SHA256 |
 |---|---|---|---|
 | `toolchains/godot-headless-4.7.2-linux-x86_64.xz` | Godot 4.7.2-stable, headless-only | 57 MB | `b94b4e05…2ce944d0` |
-| `toolchains/wheels/*.whl` | scons 4.11.1, gdtoolkit 4.5.0, **numpy 1.26.4** (+ lark, radon, mando, docopt-ng, colorama, PyYAML, regex, six, setuptools) | 24,9 MB | siehe `pip freeze` |
+| `toolchains/wheels/*.whl` | scons 4.11.1, gdtoolkit 4.5.0, **numpy 1.26.4**, **pyproj 3.7.2**, **fiona 1.10.1** (+ lark, radon, mando, docopt-ng, colorama, PyYAML, regex, six, setuptools, certifi, attrs, click, click-plugins, cligj) | 50 MB | siehe `pip freeze` |
 
 Lizenzen: Godot **MIT**, scons **MIT**, gdtoolkit **MIT**, lark **MIT**,
 radon **MIT**, mando **MIT**, docopt-ng **MIT**, colorama **BSD-3**,
 PyYAML **MIT**, regex **Apache-2.0**, six **MIT**, setuptools **MIT**,
-numpy **BSD-3**. Alle permissiv, alle mit Quelltext-Download — keine
-Copyleft-Pflicht für dieses Projekt.
+numpy **BSD-3**, pyproj **MIT**, fiona **BSD-3**, attrs **MIT**,
+click **BSD-3**, click-plugins **BSD-3**, cligj **BSD-3**, certifi **MPL-2.0**
+(reine CA-Liste, keine Code-Copyleft-Wirkung).
+Alle permissiv, alle mit Quelltext-Download — keine Copyleft-Pflicht für
+dieses Projekt.
+
+**Warum fiona:** das Wheel bringt **GDAL 3.9.2** gebündelt mit (GML- und
+GeoJSON-Treiber verifiziert). `pip install gdal`/`pygdal` scheitert hier an
+fehlendem `gdal-config` — fiona ist damit die einzige Möglichkeit, GML/GPKG
+ohne System-GDAL zu lesen. Verifiziert: `convert_pbf_with_fiona()` liest die
+2 355 LoD2-Grundrisse.
+
+**pyproj** braucht nur `tools/lod2_reproject.py` (LoD2-Umprojektion nach
+EPSG:25833); es fehlte nach einem kalten Bootstrap, weil es zuvor manuell
+nachinstalliert worden war — deshalb steht es jetzt im Repo.
 
 **numpy ist seit dem bpy-Umbau im Repo** und muss `< 2` bleiben: bpy 4.5.9 ist
 gegen die 1.x-C-ABI gebaut, mit numpy 2.x bricht `foreach_get` mitten im Lauf

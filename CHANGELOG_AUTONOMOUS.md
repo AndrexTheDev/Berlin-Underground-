@@ -31,7 +31,25 @@ der Preis dafür, dass ein kalter Checkout ohne Netzzugang **alles** hat.
 und `scons` aus den Wheels, `lod2_reproject.py --selftest` grün.
 EEVEE ist nicht verfügbar (kein EGL) — `tools/render_shots.py` nutzt `CYCLES`.
 
-**Verifiziert:** 214 Tests / 12 807 Asserts grün, `gdlint` sauber, Bench
+### Nachtrag: fiona (GDAL) ergänzt
+
+Ein Abgleich „welche Python-Pakete brauchen die Werkzeuge, welche liegen im
+Repo" fand noch eine Lücke: `tools/lod2_convert.py` hat einen zweiten Pfad über
+**fiona** — das Wheel bringt **GDAL 3.9.2** gebündelt mit. `pip install gdal`
+und `pygdal` scheitern hier an fehlendem `gdal-config`, fiona ist also die
+einzige Möglichkeit, GML/GPKG ohne System-GDAL zu lesen.
+
+Aufgenommen mit allen fünf Abhängigkeiten (attrs, certifi, click,
+click-plugins, cligj), zusammen 17 MB. Verifiziert: die GML- und
+GeoJSON-Treiber sind da, `convert_pbf_with_fiona()` liest die **2 355**
+LoD2-Grundrisse mit echten Ringen.
+
+`toolchains/wheels/` steht damit bei **50 MB / 19 Wheels** (mit der 57-MB-
+Godot-xz also ~107 MB Toolchain im Repo).
+
+**Verifiziert (komplett kalt, 32,0 s):** bpy 4.5.9, gdlint 4.5.0, scons,
+pyproj 3.7.2, fiona 1.10.1 / GDAL 3.9.2 — alle aus dem Repo, ohne Netz auf
+fremde Hosts. 214 Tests / 12 807 Asserts grün, `gdlint` sauber, Bench
 6,81 ms/Frame, 65 Draw Calls.
 
 ---

@@ -245,6 +245,19 @@ if ! "$PY_VENV/bin/python" -c "import pyproj" >/dev/null 2>&1; then
       || echo "[toolchain] Hinweis: pyproj nicht installiert (nur LoD2-Umprojektion)"
   fi
 fi
+# fiona (mit gebuendeltem GDAL 3.9.2) ist der Alternativpfad in
+# `tools/lod2_convert.py` — GML/GPKG lesen, wo der Regex-Parser nicht reicht.
+# Verifiziert: liest die 2355 LoD2-Grundrisse, GML- und GeoJSON-Treiber da.
+if ! "$PY_VENV/bin/python" -c "import fiona" >/dev/null 2>&1; then
+  if [ -d "$REPO_WHEELS" ]; then
+    echo "[toolchain] fiona aus Repo-Wheels (offline)"
+    "$PY_VENV/bin/pip" install -q --no-index --find-links "$REPO_WHEELS" fiona \
+      || echo "[toolchain] Hinweis: fiona nicht installiert (nur GML-Alternativpfad)"
+  else
+    "$PY_VENV/bin/pip" install -q fiona \
+      || echo "[toolchain] Hinweis: fiona nicht installiert (nur GML-Alternativpfad)"
+  fi
+fi
 echo "[toolchain] bereit. Nutzung:"
 echo "  export GODOT_BIN=$GODOT_BIN"
 echo "  tools/run_tests.sh \"\$GODOT_BIN\""
