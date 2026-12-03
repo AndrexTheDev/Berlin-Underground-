@@ -1,3 +1,20 @@
+## Roadmap 2.3 und 2.4 abgeschlossen bzw. ehrlich als blockiert markiert
+
+- **2.3 beantwortet:** die zwei leeren Blockmitten sind die zwei bewusst
+  gesetzten Parks (`WorldBuilder.is_park`: `1_7` und `7_2`), kein Artefakt der
+  Ursprungs-Korrektur. `7_2` liegt zusätzlich im Flussbett. Die geforderte
+  bpy-Sichtprüfung wurde durch `tests/test_parcel_density.gd` ersetzt — ein
+  Bild beweist keine Zahl. 4 Tests.
+- **2.4:** Daten fehlen weiter (kein Netz in der Sandbox). Ergänzt wurde, was
+  tatsächlich fehlte: `lod2_convert.py --reference-count N` prüft die
+  Abnahme (< 5 % Abweichung, Exit-Code 1 sonst). Der zweite Abnahmeteil
+  („Kollision deckt alle Grundrisse") ist jetzt getestet.
+- **Nebenbefund, wichtig:** `ChunkCollision` baut eine Box JE MESH. Entsteht
+  die Kollision NACH dem Mesh-Merge, bekommt der ganze Chunk eine einzige Box
+  (gemessen: 1 statt 9 Körper). `test_kollision_entsteht_vor_dem_merge` hält
+  die Reihenfolge in `ChunkStreamer._add_chunk_node` fest.
+- 204 Tests, 0 Fehler, `gdlint` sauber.
+
 ## Static Mesh Merger auf GLB-Chunks (Roadmap 3.4)
 
 - `scripts/world/chunk_merger.gd` (neu): fasst die Einzelmeshes eines

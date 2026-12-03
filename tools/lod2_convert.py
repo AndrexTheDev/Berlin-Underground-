@@ -203,6 +203,31 @@ def to_geojson(buildings: list[dict], source: str) -> dict:
     return {"type": "FeatureCollection", "features": features}
 
 
+def check_against_reference(geojson: dict, reference_count: int) -> int:
+    """Vergleicht die Gebaeudezahl mit einer amtlichen Referenz.
+
+    Die Abnahme in ROADMAP 2.4 verlangt eine Abweichung unter 5 Prozent. Bis
+    hierhin gab es dafuer kein Werkzeug - die Zahl der amtlichen Statistik
+    stand nirgends im Repo, also war die Abnahme gar nicht pruefbar.
+
+    Aufruf: --reference-count 370000 (Amt fuer Statistik Berlin-Brandenburg,
+    Stand des jeweiligen LoD2-Datensatzes). Die Zahl wird NICHT fest
+    eingetragen: sie haengt am Datensatz, nicht am Code.
+    """
+    actual = len(geojson.get("features", []))
+    if reference_count <= 0:
+        print("[lod2_convert] keine Referenzzahl uebergeben", file=sys.stderr)
+        return 1
+    delta = (actual - reference_count) / float(reference_count) * 100.0
+    print("[lod2_convert] %d Gebaeude, Referenz %d, Abweichung %+.2f %%"
+          % (actual, reference_count, delta))
+    if abs(delta) >= 5.0:
+        print("[lod2_convert] ABNAHME VERFEHLT: Abweichung >= 5 %", file=sys.stderr)
+        return 1
+    print("[lod2_convert] Abnahme erfuellt (Abweichung < 5 %)")
+    return 0
+
+
 def selftest() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "selftest.gml")
@@ -264,6 +289,8 @@ def main(argv=None) -> int:
     ap.add_argument("--in", dest="input", default="data/lod2")
     ap.add_argument("--out", default="data/lod2_buildings.geojson")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--reference-count", type=int, default=0,
+                    help="amtliche Gebaeudezahl fuer die Abnahme (< 5 %% Abweichung)")
     args = ap.parse_args(argv)
 
     if args.selftest:
@@ -306,6 +333,9 @@ def main(argv=None) -> int:
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(to_geojson(all_buildings, "berlin-lod2"), f, indent=1)
     print("[lod2_convert] %d Gebaeude -> %s" % (len(all_buildings), args.out))
+    if args.reference_count:
+        with open(args.out, encoding="utf-8") as f:
+            return check_against_reference(json.load(f), args.reference_count)
     return 0
 
 

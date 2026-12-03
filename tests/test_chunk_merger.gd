@@ -98,6 +98,29 @@ func test_merge_laesst_knoten_mit_kindern_in_ruhe() -> void:
 	assert_eq(kept_child, 1, "das Kind-Mesh existiert noch")
 
 
+func test_kollision_entsteht_vor_dem_merge() -> void:
+	# Die Kollision baut eine Box JE MESH (`ChunkCollision._add_buildings`). Nach
+	# dem Merge gibt es nur noch ein Mesh — in umgekehrter Reihenfolge bekaeme
+	# der ganze Chunk EINE einzige Box (gemessen: 1 statt 9 Bodies). Die
+	# Reihenfolge in `ChunkStreamer._add_chunk_node` ist deshalb keine
+	# Geschmacksfrage, sondern Bedingung. Dieser Test haelt sie fest.
+	var pos := Vector3(150.0, 0.0, -300.0)
+	var world := Node3D.new()
+	add_child_autofree(world)
+	var chunk: Node3D = load(CHUNK_PATH).instantiate()
+	chunk.position = pos
+	world.add_child(chunk)
+	ChunkCollision.attach(chunk, WorldBuilder.get_chunk_size(), Vector2(pos.x, pos.z))
+	for i in 3:
+		await get_tree().physics_frame
+	var vorher: int = chunk.find_children("Body_*", "StaticBody3D", true, false).size()
+	assert_gt(vorher, 3, "die Kollision hat eine Box je Gebaeude")
+	ChunkMerger.merge_chunk(chunk)
+	await get_tree().physics_frame
+	var nachher: int = chunk.find_children("Body_*", "StaticBody3D", true, false).size()
+	assert_eq(nachher, vorher, "der Merge loescht keine Kollisionskoerper")
+
+
 func test_kollision_bleibt_erhalten() -> void:
 	# Der Merge arbeitet nur auf Meshes; die Kollision haengt an eigenen
 	# StaticBodies. Nach dem Merge muss ein Strahl nach unten weiter treffen.

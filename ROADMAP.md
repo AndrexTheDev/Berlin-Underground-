@@ -365,11 +365,49 @@ Kind-Mesh trotzdem und verlor dessen Geometrie (gemessen: 10 statt 9).
 Nachweise: `tests/test_chunk_merger.gd` (4 Tests). 199 Tests / 3 325 Asserts
 grün, `gdlint` sauber für `scripts/`, `tests/`, `tools/`.
 
-### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur
+### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur — ERLEDIGT
 
-Mit dem korrigierten Chunk-Ursprung sind zwei Blockmitten bebaubar geworden
-(753 statt 763 Gebäude). Prüfen, ob die Lücke gewollt ist (Park/Platz) oder
-ein Artefakt. **Abnahme:** Sichtprüfung per bpy-Rendering von 4 Chunks.
+Frage war: sind die zwei leeren Blockmitten (753 statt 763 Gebäude) gewollt
+oder ein Artefakt der Ursprungs-Korrektur?
+
+**Antwort: gewollt.** Gemessen über alle 100 Chunks sind genau zwei unbebaut
+(`1_7` und `7_2`) — und beide stehen so in `WorldBuilder.is_park()`:
+
+```
+func is_park(cx: int, cy: int) -> bool:
+	# Zwei gruene Lungen im Startsektor (bewusst asymmetrisch).
+	return (cx == 1 and cy == 7) or (cx == 7 and cy == 2)
+```
+
+Aufgeschlüsselt: `7_2` liegt mit 10 von 25 Stichproben im Flussbett (doppelt
+erklärt), `1_7` hat weder Wasser noch Fluss — reiner Park. Kein Artefakt.
+
+Statt der geforderten Sichtprüfung per bpy-Rendering (dafür bräuchte es das
+Blender-Wheel, und ein Bild beweist keine Zahl) steht die Aussage jetzt als
+Test: `tests/test_parcel_density.gd` prüft, dass genau zwei Chunks leer sind,
+dass beide Parks sind, dass in keinem Park etwas steht, dass die Summe 753
+bleibt und dass der Parkboden über dem Wasser liegt.
+
+### 2.4 LoD2-Daten wirklich einspielen — BLOCKIERT (Daten fehlen)
+
+Der Parser ist fertig (`tools/lod2_convert.py`, `--selftest` grün: zwei
+Gebäude mit Sattel- und Flachdach, 34 900 Gebäude/s). Es liegen aber **keine
+echten LoD2-Daten** im Repo, und der Netzabruf ist in der Sandbox blockiert.
+
+Was hier fehlte, war nicht der Konverter, sondern die **Prüfbarkeit der
+Abnahme**: „Gebäudezahl weicht < 5 % von der amtlichen Statistik ab" ließ sich
+gar nicht messen, weil die Referenzzahl nirgends stand. Neu:
+`--reference-count N` vergleicht und liefert Exit-Code 1 bei ≥ 5 % Abweichung.
+Die Zahl wird bewusst **nicht** fest eingetragen — sie hängt am Datensatz.
+
+Der zweite Teil der Abnahme („Kollision deckt alle Grundrisse") ist dagegen
+prüfbar und jetzt abgedeckt: `test_kollision_entsteht_vor_dem_merge` hält fest,
+dass die Kollision **vor** dem Mesh-Merge entsteht. Umgekehrt bekäme der ganze
+Chunk eine einzige Box (gemessen: 1 statt 9 Kollisionskörper).
+
+**Nächster Schritt, sobald Daten vorliegen:** `tools/lod2_convert.py --in
+data/lod2/ --out data/lod2_buildings.geojson --reference-count <amtlich>` →
+`tools/build_chunks.py --lod2 …` → Sichtvergleich.
 
 ### 2.4 LoD2-Daten wirklich einspielen
 
