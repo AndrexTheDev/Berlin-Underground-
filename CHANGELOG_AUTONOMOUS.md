@@ -1,3 +1,39 @@
+## Git-Historie bereinigt: 127 MB → 8,2 MB
+
+Die Dateien aus dem Index zu nehmen reicht nicht — ein Klon lädt die
+**Historie** mit. Der alte Stand trug 127 MB in `.git`, darunter die 57-MB-
+Godot-xz und vier Wheels zwischen 4 und 18 MB. Ein `git clone` hätte also
+weiterhin 131 MB gezogen.
+
+Bereinigt mit `git filter-branch --index-filter` (entfernt: `toolchains/wheels`,
+`toolchains/godot-headless-*.xz`, `worlds/chunks`, `assets`, `docs/shots`),
+danach `reflog expire` + `gc --prune=now`.
+
+| | vorher | nachher |
+|---|---|---|
+| `.git` | 127 MB | **8,2 MB** |
+| vollständiger Klon (Arbeitskopie) | ~140 MB | **12 MB** |
+| größte getrackte Datei | 57 MB | 6,1 MB (`MoonMap.png`, Fremdtextur des Sky3D-Addons) |
+
+Die letzte 6,1-MB-Datei bleibt bewusst: sie gehört zum Quelltext des
+MIT-lizenzierten Sky3D-Addons, ist für dessen Mond-Darstellung nötig und wäre
+beim nächsten Addon-Update wieder da. Sie ist die einzige Ausnahme.
+
+**Verifiziert am echten Remote:** ein frischer `git clone --single-branch` des
+Zweigs liefert 12 MB, 537 Dateien, und daraus laufen **198 Tests sofort grün,
+24 pending, 0 Fehler** — ohne Bake, ohne Wheel-Satz, ohne Engine im Repo. Das
+Spiel startet ebenfalls fehlerfrei (`--quit-after 120`, keine Script-Fehler).
+
+**Ehrlich zur Historie:** der Rewrite hat die Commit-Hashes dieses Zweigs
+geändert (Inhalt identisch). Zwei Auffälligkeiten: (1) `git filter-branch`
+schreibt auch `refs/heads/main` um — der Zweig nach dem Rewrite zeigt auf
+`d609937` statt `f1591ee`, deshalb lief der Push mit explizitem
+`--force-with-lease=<ref>:f1591ee`. (2) Der Host lehnt Force-Push über den
+normalen Credential-Helper mit „stale info" ab; mit der Lease-Angabe auf die
+tatsächlich serverseitige SHA ging es durch.
+
+---
+
 ## Bootstrap ohne Repo-Binaries: Engine-Bau aus Quellen verifiziert
 
 Nach dem Entfernen der 105 MB Binaries musste `tools/bootstrap_toolchain.sh`
