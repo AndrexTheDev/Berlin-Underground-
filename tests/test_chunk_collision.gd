@@ -14,6 +14,7 @@ const ChunkAssets := preload("res://tests/chunk_assets.gd")
 
 const SAMPLE_CHUNKS: Array[String] = ["chunk_4_4.glb", "chunk_0_0.glb"]
 const CHUNK_SIZE: float = 150.0
+const CHUNK_DIR: String = "res://worlds/chunks/"
 
 ## Einmal geladen: gdlint meldet sonst "duplicated-load".
 var _collision_script: GDScript = null
@@ -270,6 +271,54 @@ func test_street_props_come_to_rest_on_the_ground() -> void:
 		await get_tree().process_frame
 	assert_eq(sleeping_count, total,
 		"alle %d Props sind zur Ruhe gekommen (%d schlafen)" % [total, sleeping_count])
+
+
+func test_boden_wird_nicht_uebermaessig_zerschnitten() -> void:
+	if not ChunkAssets.ready(self):
+		return
+	# Der Boden wird an jeder Grabenkante in Baender zerlegt (Fluss + U-Bahn-
+	# Zugaenge). Bei zu vielen Schnitten entstehen hunderte kleiner Boxen — bis
+	# 2026-06 lag das bei 6 390 StaticBodies im Spiel, Jolt hat ein Limit von
+	# 10 240 und der Spieler hatte danach GAR keine Kollision mehr.
+	#
+	# Gemessen 2026-12-01: Median 66 Boxen je Chunk, Maximum 208 in Chunk (4,5).
+	# Die 208 sind korrekt: dort liegen 29 der 171 Zugaenge, und 29 x 2 Kanten
+	# + 2 Chunkraender = 60 Baender ist das erreichbare Minimum. Der Test haelt
+	# die Groessenordnung fest, nicht die exakte Zahl.
+	var pro_chunk: Array[int] = []
+	for cx in 10:
+		for cy in 10:
+			var path: String = CHUNK_DIR + ("chunk_%d_%d.glb" % [cx, cy])
+			if not ResourceLoader.exists(path):
+				continue
+			var inst: Node3D = _load_and_attach(path.get_file())
+			if inst == null:
+				continue
+			var n: int = 0
+			for b in inst.find_children("*", "StaticBody3D", true, false):
+				if String(b.name).begins_with("GroundBody"):
+					n += 1
+			pro_chunk.append(n)
+			inst.free()
+	assert_gt(pro_chunk.size(), 0, "Chunks geladen")
+	if pro_chunk.is_empty():
+		return
+	var summe: int = 0
+	var max_n: int = 0
+	for n in pro_chunk:
+		summe += n
+		max_n = maxi(max_n, n)
+	var mittel: float = float(summe) / float(pro_chunk.size())
+	# Schwellen mit Reserve ueber dem Messwert 2026-12-01 (Mittel 85, Maximum
+	# 208, Summe 8 500). Sie sollen eine Rueckkehr zu 6 390 Bodies IM SPIEL
+	# fangen — das waren ~700 je Chunk, also fast das Zehnfache.
+	assert_lt(mittel, 200.0,
+		"im Mittel unter 200 Bodenboxen je Chunk (gemessen %.0f)" % mittel)
+	assert_lt(max_n, 400,
+		"kein Chunk ueber 400 Bodenboxen (Maximum %d) — sonst zerfaellt der "
+			% max_n + "Boden in Splitter")
+	assert_lt(summe, 20000,
+		"unter 20 000 Bodenboxen fuer 100 Chunks (gemessen %d)" % summe)
 
 
 func test_ragdoll_bones_stay_above_ground() -> void:

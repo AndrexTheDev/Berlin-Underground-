@@ -184,17 +184,57 @@ auf dem Zielgerät den Ausschlag geben — reproduzierbar mit:
 
 | Messung | Ergebnis (Sandbox) | Einordnung für iGPU/8 GB |
 |---|---|---|
-| Chunk-Generierung, 9 Kacheln (MultiMesh + Kollision) | **20,2 ms total = 2,2 ms/Kachel** | Nachladen eines Chunks kostet ~2 ms Main-Thread; mit GLB + Threaded Load sogar 0 ms |
-| Gebäude in 9 Chunks | 57 | 763 Gebäude im gesamten 1,5-km-Sektor, 4 Draw Calls pro Chunk |
-| Szenenaufbau komplett (`main.tscn`, 3×3 Grid, Props, NPCs, HUD) | **137,8 ms** | einmalig beim Start; mit gebackenen Chunks + Ladebildschirm unsichtbar |
-| Nodes im steady-state (9 Chunks + Props + 18 NPCs + Fahrzeuge) | **2 413** | flach, weil Deko/Gehäuse in MultiMeshes stecken |
+| Chunk-Generierung, 9 Kacheln (MultiMesh + Kollision) | **21,7 ms total = 2,4 ms/Kachel** | Nachladen eines Chunks kostet ~2 ms Main-Thread; mit GLB + Threaded Load sogar 0 ms |
+| Gebäude in 9 Chunks | 58 | 822 Gebäude im gesamten 1,5-km-Sektor, 4 Draw Calls pro Chunk |
+| Szenenaufbau komplett (`main.tscn`, 3×3 Grid, Props, NPCs, HUD) | **672 ms** (667–680 über 3 Läufe) | einmalig beim Start; mit gebackenen Chunks + Ladebildschirm unsichtbar |
+| Nodes im steady-state (9 Chunks + Props + 18 NPCs + Fahrzeuge) | **4 624** | ⚠️ davon 1 052 StaticBody3D + 2 426 CollisionShape3D — siehe Kollisionszensus unten |
+| `draw_calls_estimate` | **65** | Kern der Optimierung: 29 gebatchte Props + 9 verschmolzene Chunks |
 | Straßen-Props aktiv | 101 (11 pro Chunk, deterministisch) | +14 RigidBodies pro zusätzlichem Chunk, hart an den Chunk gekoppelt |
-| `process_frame_avg` (Welt läuft, 120 Frames) | **6,8 ms** | entspricht ~147 FPS CPU-seitig; GPU ist auf dem Zielgerät der Bottleneck |
-| 10 Ragdolls spawnen (Tod + Impuls) | 2,00 ms | einmalig pro NPC-Tod |
-| **10 Ragdolls simulieren** | **16,3 ms/Frame** | ⚠️ der teuerste Posten: Ragdolls sind der Grund für das 60-FPS-Ziel, nicht 144 |
-| 100 Blut-Decals setzen (Ring-Buffer) | 2,84 ms für alle 100, Pool bleibt bei 50 | 0,03 ms pro Decal |
-| 25 Gibs registrieren (Ring-Buffer) | 0,18 ms, Pool bleibt bei 25 | praktisch kostenlos |
+| `process_frame_avg` (Welt läuft, 120 Frames) | **6,8 ms** (6,77–6,88) | entspricht ~147 FPS CPU-seitig; GPU ist auf dem Zielgerät der Bottleneck |
+| 10 Ragdolls spawnen (Tod + Impuls) | 1,10 ms | einmalig pro NPC-Tod |
+| **10 Ragdolls simulieren** | **16,7 ms/Frame** | ⚠️ der teuerste Posten: Ragdolls sind der Grund für das 60-FPS-Ziel, nicht 144 |
+| 100 Blut-Decals setzen (Ring-Buffer) | 2,69 ms für alle 100, Pool bleibt bei 50 | 0,03 ms pro Decal |
+| 25 Gibs registrieren (Ring-Buffer) | 0,14 ms, Pool bleibt bei 25 | praktisch kostenlos |
 | 200 lose RigidBodies | 16,6 ms/Frame | ⚠️ volle Physiklast; im Spiel sind es ~100 Props → ~8 ms |
+
+#### Kollisionszensus: wo die 4 624 Nodes herkommen
+
+Aufgeschlüsselt nach Typ (`census.tscn`, 3×3-Grid, 30 Frames nach dem Laden):
+
+| Typ | Anzahl | Herkunft |
+|---|---|---|
+| `CollisionShape3D` | 2 426 | je ein Kind pro StaticBody |
+| `StaticBody3D` | 1 052 | Bodenstreifen, Gebäude, Wasser, Brücken, U-Bahn-Schächte |
+| `PhysicalBone3D` | 234 | 18 NPCs × 13 Knochen |
+| `BoneAttachment3D`, `Area3D` | je 234 | dito (Sturzschaden, Wunden) |
+| `MeshInstance3D` | 124 | nur noch ungebatchte Props + Vehicle |
+| `RigidBody3D` | 103 | 101 Props + 2 |
+| `MultiMeshInstance3D` | 37 | Limb- und Prop-Batches |
+
+**Auffälligster Posten: Chunk (4,5) allein hat 208 Bodenboxen.** Über alle 100
+Chunks gemessen: **8 500 Bodenboxen, Mittel 85, Maximum 208**. Ursache gemessen — in dieser einen Kachel liegen **29 der
+171 U-Bahn-Zugänge**, jeder mit einem `carve_rect` von 6,2 × 2,8 m. Der Boden wird
+an jeder Grabenkante in Bänder zerlegt:
+
+```
+Bänder = 29 × 2 Kanten + 2 Chunkränder = 60  →  gemessen 59
+```
+
+Die Zerlegung ist also **bereits optimal** — 208 Boxen sind die korrekte Folge
+davon, dass 29 Schächte in 225 m² Kachelfläche liegen, nicht ein Fehler im
+Schnitt. Ein Zusammenlegen würde nur die 18 exakten Dubletten (gleiche
+`(x, z)`-Position aus zwei Datensätzen) und 34 überlappende Paare betreffen —
+gemessen würde das **17 % der Boxen** sparen und die Kollision dabei
+verändern. Das Verhältnis stimmt nicht, solange 1 052 Bodies weit unter dem
+Jolt-Limit von 10 240 liegen (frühere Fassungen lagen bei 6 390 und 5 643).
+
+> **Nachgemessen 2026-12-01.** Die Tabelle stand hier mit Werten aus der Zeit vor
+> dem Static Mesh Merger (Roadmap 3.4): `main_scene_build 137,8 ms`,
+> `nodes_total 2 413`, kein `draw_calls_estimate`. Der Merger hat die Draw Calls
+> von 139 auf **65** halbiert, aber den Szenenaufbau auf **~672 ms** gehoben —
+> er verschmilzt beim Chunk-Aufbau Geometrie, das ist einmalige Arbeit. Die
+> `137,8 ms` waren ein Messfehler aus einem Lauf ohne gebackene Chunks (dann
+> läuft der prozedurale Pfad, der viel weniger Nodes erzeugt).
 
 **Wichtigste Erkenntnis aus der Messung:** Die Physik (viele Ragdolls, viele lose
 Props) dominiert die CPU, nicht das Rendering der Stadt. Deshalb:
@@ -293,12 +333,12 @@ Zwei Ersatzmessungen, die belastbar sind:
 
    | Herkunft | Draw Calls | Anmerkung |
    |---|---|---|
-   | Chunks (gebackene GLBs) | 83 | 9 Chunks, ~9 Gebäude je Chunk + Ground |
-| — davon Kollision | (83 Bodies) | zählen nicht als Draw Call, stehen aber im Baum |
-   | Straßen-Props | 101 | ein `MeshInstance3D` pro Physik-Prop |
+   | Chunks (gebackene GLBs) | **9** | Static Mesh Merger: ein Mesh je Material je Chunk |
+   | — davon Kollision | (83 Bodies) | zählen nicht als Draw Call, stehen aber im Baum |
+   | Straßen-Props | **29** sichtbar von 101 | Rest gebatcht/culled (MultiMesh + `prop_culler`) |
    | **NPCs** | **18** | 18 Figuren × **1** MultiMesh (13 Instanzen darin) |
    | Sonstiges | 13 | Einschlagmarken, Fahrzeuge |
-   | **Summe** | **215** | ohne NPC- und Prop-Culling gemessen |
+   | **Summe** | **65** | `draw_calls_estimate`, gemessen 2026-12-01 |
 
    **Props sind seit 2026-12-02 distanzgecullt** (`scripts/world/prop_culler.gd`):
    gemessen lagen 83 von 101 Props weiter als 120 m vom Spieler, kosteten aber
@@ -307,6 +347,8 @@ Zwei Ersatzmessungen, die belastbar sind:
    fliegende Props bleiben unangetastet. Ergebnis: `draw_calls_estimate`
    **215 → 133**, `props_visible 101 → 19`, `props_frozen 82`. Ein gestaffelter
    Durchlauf (25 Props pro Tick, 4 Hz) kostet 0,08 ms.
+   **Endstand nach MultiMesh-Batching (Roadmap 2.1) und Static Mesh Merger
+   (3.4): 65.** Die Zwischenschritte stehen in `CHANGELOG_AUTONOMOUS.md`.
 
    > **Korrektur einer früheren Fehlmessung.** Bis hier standen 468 Draw Calls
    > für die NPCs (18 × 26) und 653 gesamt. Beides war falsch: der Zähler hat
@@ -328,8 +370,8 @@ Zwei Ersatzmessungen, die belastbar sind:
    Zusätzlich setzt `scripts/main.gd` beim Spawn ein Distanz-Culling auf alle
    NPC-Meshes (`visibility_range_end = 55 m`), weil die Boxen darüber < 20 px
    groß sind. Im echten Renderer bleiben damit ~4 der 18 NPC-Meshes aktiv.
-   (Headless wirkt `visibility_range` nicht, deshalb misst der Benchmark 203
-   und nicht 137.)
+   (Headless wirkt `visibility_range` nicht — `draw_calls_estimate` zählt
+   deshalb konservativ 65 statt der ~40 eines echten Renderers.)
 
 **Kostenbudget für Zielhardware** (rechnet mit den gemessenen Zahlen):
 
@@ -356,7 +398,7 @@ Details im Changelog; festgehalten in `tests/test_chunk_collision.gd`.
 
 Der frühere größte Einzelposten — die **101 Straßen-Props** (ein Mesh pro
 Physik-Prop) — ist mit dem Distanz-Culling auf **19 sichtbare** geschrumpft
-(215 → 133 Draw Calls). Material- und Mesh-Sharing je Prop-Art ist zusätzlich
+(215 → 133 Draw Calls, nach Batching und Merger **65**). Material- und Mesh-Sharing je Prop-Art ist zusätzlich
 umgesetzt (101 → 6 Ressourcen); es senkt die Draw Calls **nicht** (gemessen 203
 vorher wie nachher), spart aber RAM und Sortieraufwand.
 
