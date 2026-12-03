@@ -83,6 +83,14 @@ func test_bootstrap_kennt_offline_pfade() -> void:
 		"der bpy-Download wird per Pruefsumme verifiziert")
 	assert_true(text.contains("--no-deps"),
 		"bpy wird ohne Fremd-Deps installiert (cython/numpy sonst im Cache noetig)")
+	# `--check` muss die GANZE Kette pruefen, nicht nur Godot und gdlint.
+	for teil: String in ["pyproj", "fiona", "numpy", "bpy importierbar"]:
+		assert_true(text.contains(teil),
+			"--check prueft %s mit" % teil)
+	# Ein fehlender Wheel-Cache ist kein Mangel — sonst meldet --check bei
+	# jedem sauberen Lauf "FEHLT" und man sucht einen Fehler, der keiner ist.
+	assert_true(text.contains("status_optional"),
+		"der optionale Wheel-Cache hat eine eigene Statuszeile")
 
 
 func test_manifest_nennt_die_toolchain_artefakte() -> void:

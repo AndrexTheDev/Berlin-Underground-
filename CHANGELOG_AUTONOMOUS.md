@@ -1,3 +1,30 @@
+## Werkzeug-Audit: was nach kaltem Bootstrap noch fehlte
+
+Systematisch alle `tools/*.py` gegen die frisch gebaute Toolchain laufen lassen
+und jeden Import gegen den Repo-Wheelsatz geprüft. Ergebnis:
+
+- **`tools/gore_mask.py` brach** — „No module named numpy". Das Skript läuft
+  ausdrücklich **ohne** Blender, also nicht im bpy-venv, und die py-venv hatte
+  kein numpy. numpy ist jetzt in beiden venvs aus dem Repo.
+- **`--check` log über den optionalen Wheel-Cache „FEHLT"** — irreführend, denn
+  ein leerer Cache ist der Normalzustand (er wird nach jeder Installation
+  gelöscht). Neue Zeile: „leer (ok, PyPI in ~3 s)". `--check` prüft jetzt die
+  **ganze** Kette: scons, pyproj, fiona/GDAL, numpy, „bpy importierbar" — vorher
+  nur Godot, gdtoolkit und ein paar Dateien.
+- **Alle Werkzeuge laufen:** `gore_mask` (PNG, 74,2 % Abdeckung), `gpu_budget`,
+  `lod2_convert --selftest`, `build_chunks --verify`, `blender_export --mode
+  props` (echtes GLB über bpy).
+- **Transit-Datensatz ist reproduzierbar:** `tools/build_transit_stops.py`
+  gegen den npm-Datensatz `vbb-entrances@0.2.1` neu gebaut → **byte-identisch**
+  zu `data/transit_stops.json` (329 Zugänge, S5/U2/U5/U8). Das war bisher
+  nirgends nachgewiesen.
+- **pyproj fehlte** der py-venv nach kaltem Bootstrap (siehe oben) — jetzt im
+  Repo und im Bootstrap.
+
+**Gemessen:** 214 Tests / 12 819 Asserts grün, `gdlint` sauber.
+
+---
+
 ## Toolchain wirklich vollständig: bpy-Cache entfällt, numpy und pyproj im Repo
 
 Beim Härtetest (bpy-Venv gelöscht, `~/.cache` geleert) kamen drei echte Lücken

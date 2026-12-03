@@ -81,6 +81,14 @@ status() {
   if "$@" >/dev/null 2>&1; then echo "OK"; else echo "FEHLT"; fi
 }
 
+# Wie `status`, aber ein Fehlschlag ist kein Mangel: der bpy-Wheel-Cache ist
+# reiner Beschleuniger und wird absichtlich nach jeder Installation geloescht.
+status_optional() {
+  printf '  %-26s ' "$1"
+  shift
+  if "$@" >/dev/null 2>&1; then echo "OK"; else echo "leer (ok, PyPI in ~3 s)"; fi
+}
+
 if [ "$MODE_CHECK" = "1" ]; then
   echo "Toolchain-Status ($TC)"
   status "Godot (entpackt)" test -x "$GODOT_BIN"
@@ -88,10 +96,14 @@ if [ "$MODE_CHECK" = "1" ]; then
   status "bpy (venv)" test -x "$BPY_VENV/bin/python"
   status "bpy Stubs" test -f "$BPY_STUBS/.done"
   status "Repo-Wheels (offline)" test -d "$REPO_WHEELS"
-  # Kein Muss: der Wheel-Cache ist nur Beschleuniger. PyPI laedt ihn in
-  # Sekunden nach, deshalb ist ein fehlender Cache kein Fehler.
-  status "bpy-Wheel-Cache (optional)" test -f "$BPY_WHEEL_CACHE/$BPY_WHEEL_NAME"
+  status_optional "bpy-Wheel-Cache" test -f "$BPY_WHEEL_CACHE/$BPY_WHEEL_NAME"
   status "gdlint (py venv)" test -x "$PY_VENV/bin/gdlint"
+  status "scons (py venv)" test -x "$PY_VENV/bin/scons"
+  status "pyproj" "$PY_VENV/bin/python" -c "import pyproj"
+  status "fiona/GDAL" "$PY_VENV/bin/python" -c "import fiona"
+  status "numpy<2 (py venv)" "$PY_VENV/bin/python" -c "import numpy"
+  status "bpy importierbar" env LD_LIBRARY_PATH="$BPY_STUBS" \
+    "$BPY_VENV/bin/python" -c "import bpy"
   if [ -x "$GODOT_BIN" ]; then
     echo "  Version: $("$GODOT_BIN" --version 2>/dev/null | tail -1)"
   fi
@@ -244,6 +256,12 @@ if ! "$PY_VENV/bin/python" -c "import pyproj" >/dev/null 2>&1; then
     "$PY_VENV/bin/pip" install -q pyproj \
       || echo "[toolchain] Hinweis: pyproj nicht installiert (nur LoD2-Umprojektion)"
   fi
+fi
+# numpy auch hier, nicht nur im bpy-venv: `tools/gore_mask.py` braucht es und
+# laeuft ausdruecklich OHNE Blender ("kein Blender, keine GPU").
+if ! "$PY_VENV/bin/python" -c "import numpy" >/dev/null 2>&1; then
+  "$PY_VENV/bin/pip" install -q --no-index --find-links "$REPO_WHEELS" "numpy<2" \
+    || echo "[toolchain] Hinweis: numpy fehlt in der py-venv (nur gore_mask.py)"
 fi
 # fiona (mit gebuendeltem GDAL 3.9.2) ist der Alternativpfad in
 # `tools/lod2_convert.py` — GML/GPKG lesen, wo der Regex-Parser nicht reicht.
