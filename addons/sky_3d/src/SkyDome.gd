@@ -12,7 +12,14 @@ extends Node
 signal day_night_changed(value)
 
 const FOG_SHADER: String = "res://addons/sky_3d/shaders/AtmFog.gdshader"
-const MOON_TEXTURE: Texture2D = preload("res://addons/sky_3d/assets/thirdparty/textures/moon/MoonMap.png")
+# PROJEKTANPASSUNG Berlin Underground: die 6,1-MB-"MoonMap.png" (GPoSM, MIT)
+# wurde entfernt — sie war die letzte Datei ueber der 1-MB-Grenze des Repos.
+# Der Mond entsteht jetzt prozedural im Shader (siehe SkyMaterial.gdshader,
+# `USE_TEXTURED_MOON`). Null ist hier gefahrlos: der Shader ignoriert den
+# Parameter, und `_update_moon_texture()` prueft `is_scene_built`.
+# Wer das Kartenbild will: Datei zuruecklegen und diese Zeile wiederherstellen
+# (Attribution steht in .../textures/moon/LICENSE.md).
+const MOON_TEXTURE: Texture2D = null
 # PROJEKTANPASSUNG Berlin Underground: die 4,6-MB-"Milkyway.jpg" (ESO/S.
 # Brunier, CC BY 4.0) wurde entfernt. Ein Berliner Nachthimmel mit
 # Stadtlicht braucht keine Milchstrassen-Panoramen, und die Datei war die

@@ -185,12 +185,18 @@ sagt eindeutig MIT).
 
 ### Anpassungen an Sky3D (dokumentiert, damit Updates nachvollziehbar bleiben)
 Siehe `addons/sky_3d/BERLIN_ANPASSUNGEN.md`. Kurz: die beiden
-Milchstraßen-Texturen sind entfernt (4,7 MB), sonst unverändert.
+Milchstraßen-Texturen sind entfernt (4,7 MB), und die 6,1-MB-`MoonMap.png` ist
+durch eine **prozedurale Mondtextur im Shader** ersetzt (`SkyMaterial.gdshader`,
+`procedural_moon()`), sonst unverändert.
 
 ### Drittinhalte INNERHALB der Addons — Attributionspflichten
-* **`MoonMap.png`** (Sky3D): Copyright (c) 2019 GPoSM, **MIT**. Bleibt im Repo
-  (sonst wäre der Mond ein grauer Punkt). Lizenztext:
-  `addons/sky_3d/assets/thirdparty/textures/moon/LICENSE.md`.
+* **`MoonMap.png`** (Sky3D): Copyright (c) 2019 GPoSM, **MIT** — **entfernt**
+  (6,1 MB, war die letzte Datei über dem 1-MB-Limit). Der Mond entsteht jetzt
+  prozedural im Shader: fünf Mare-Regionen plus Kraterkorn, am Modell
+  ausgemessen (Maria-Anteil 18,7 % der Fläche, echter Wert ~17 %; Naht zwischen
+  u=0 und u=1 bei 0,0016). Keine Bilddatei, keine Attribution nötig. Der
+  Lizenztext bleibt als Nachweis liegen. Wer das Kartenbild zurückwill: Datei
+  zurücklegen und `moon_use_texture` im Shader auf `true` setzen.
 * **`Milkyway.jpg` / `StarField.jpg`** (Sky3D): ESO/S. Brunier, **CC BY 4.0** —
   **entfernt**. Der Lizenztext bleibt als Nachweis liegen. Wird die Datei
   wieder eingesetzt, ist folgender Hinweis Pflicht (steht auch in

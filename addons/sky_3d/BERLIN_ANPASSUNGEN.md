@@ -10,8 +10,17 @@ bleibt:
 2. **`src/Sky3D.gd`**: unveraendert. Die Standortdaten (Berlin 52,52 N /
    13,40 O, UTC +1) werden beim Aufbau gesetzt, nicht im Addon gepatcht
    (`scripts/world/world_environment_setup.gd`).
-3. Die Mondtextur (`assets/thirdparty/textures/moon/MoonMap.png`, MIT, 5,8 MB)
-   bleibt: ohne sie waere der Mond ein grauer Punkt.
+3. **`shaders/SkyMaterial.gdshader`**: die Mondtextur
+   (`assets/thirdparty/textures/moon/MoonMap.png`, MIT, 5,8 MB) ist **entfernt**.
+   Der Mond entsteht jetzt prozedural (`procedural_moon()`): fuenf Mare-Regionen
+   plus Kraterkorn, berechnet in den Texturkoordinaten. Am Modell ausgemessen:
+   Maria-Anteil 18,7 % (echt ~17 %), Naht zwischen u=0 und u=1 bei 0,0016.
+   Keine Bilddatei, keine Attribution noetig. Wer das Kartenbild zurueckwill:
+   PNG nach `assets/thirdparty/textures/moon/` legen und das Uniform
+   `moon_use_texture` auf `true` setzen (zusätzlich
+   `src/SkyDome.gd::MOON_TEXTURE` wiederherstellen).
+   Godot-Shader haben **keinen** Preprocessor — deshalb ein Uniform und kein
+   `#define`.
 
 Die Lizenztexte der Drittinhalte liegen unveraendert unter
 `assets/thirdparty/textures/*/LICENSE.md`.

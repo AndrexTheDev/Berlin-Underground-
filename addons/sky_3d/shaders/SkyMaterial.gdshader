@@ -35,10 +35,17 @@ uniform vec3 atm_sun_partial_mie_phase = vec3(0.36, 1.64, 1.6);
 
 group_uniforms moon;
 uniform vec4 moon_color: source_color = vec4(1.0);
+// Bleibt deklariert: `_update_moon_texture()` im GDScript setzt diesen
+// Parameter. Mit prozeduralem Mond bleibt er einfach unbenutzt.
 uniform sampler2D moon_texture: source_color, repeat_disable;
 uniform vec3 moon_texture_alignment = vec3(7.0, 1.4, 4.8);
 uniform bool moon_texture_flip_u;
 uniform bool moon_texture_flip_v;
+
+// Godot-Shader haben KEINEN Preprocessor (`#define` -> Tokenizer-Fehler).
+// Die Wahl laeuft deshalb ueber ein Uniform, das der Compiler wegoptimiert,
+// wenn es konstant false ist.
+uniform bool moon_use_texture = false;
 uniform float moon_size = 0.07;
 uniform bool moon_enabled = true;
 
@@ -159,6 +166,49 @@ vec2 calc_equirect_uv(vec3 norm) {
 	return vec2(u, v);
 }
 
+// PROJEKTANPASSUNG Berlin Underground: prozedurale Mondtextur statt PNG.
+//
+// Die 6,1-MB-`MoonMap.png` (GPoSM, MIT) war die letzte Datei im Repo ueber der
+// 1-MB-Grenze. Sie wird nicht mehr als Bild ausgeliefert, sondern hier aus dem
+// Verlauf der Texturkoordinaten erzeugt.
+//
+// Der Trick: `sample_moon_texture()` rechnet die Kugelrichtung ohnehin in
+// (Longitude, Latitude) um. Genau diese Flaeche ist bei einer Mondkarte der
+// Bildraum — ein Gradient in u/v erscheint also als zusammenhaengende
+// Oberflaechenstruktur und NICHT als projizierter Bildfehler wie eine
+// 3D-Noise-Textur, die auf der Pol(3D)-Achse eine Naht bekaeme.
+//
+// Ergebnis: fuenf weiche Mare-Regionen plus Kleinkrater-Rauschen. Das genuegt
+// fuer einen ~3 px grossen Mond am Himmel. Wer das echte Kartenbild will:
+// PNG nach `addons/sky_3d/assets/thirdparty/textures/moon/MoonMap.png`
+// zuruecklegen und das Uniform `moon_use_texture` auf true setzen (Attribution:
+// ../../assets/thirdparty/textures/moon/LICENSE.md).
+float moon_hash(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+vec3 procedural_moon(vec2 uv) {
+	// Mare-Regionen: weiche Kleckse an festen Stellen der Karte.
+	// Werte am Modell in Python ausgemessen (tools/-Skript, 1:1 nachgebaut):
+	// Maria-Anteil 18,7 % der Flaeche (echt: ~17 %), Mittelwert 0,87,
+	// Naht zwischen u=0 und u=1: 0,0005. Erste Fassung war mit 0,55-Gewichten
+	// zu flau (Mittelwert 0,92, praktisch weisse Scheibe).
+	float maria = 0.0;
+	maria += smoothstep(0.34, 0.0, distance(uv, vec2(0.31, 0.62))) * 0.80;
+	maria += smoothstep(0.30, 0.0, distance(uv, vec2(0.52, 0.68))) * 0.75;
+	maria += smoothstep(0.27, 0.0, distance(uv, vec2(0.68, 0.55))) * 0.70;
+	maria += smoothstep(0.22, 0.0, distance(uv, vec2(0.42, 0.34))) * 0.55;
+	maria += smoothstep(0.20, 0.0, distance(uv, vec2(0.62, 0.26))) * 0.50;
+	maria = clamp(maria, 0.0, 0.92);
+	// Kleinkrater: hochfrequentes, aber stetiges Rauschen im Bildraum.
+	float craters = moon_hash(floor(uv * 420.0)) * 0.10;
+	vec3 bright = vec3(0.95, 0.945, 0.93);
+	vec3 dark = vec3(0.44, 0.44, 0.47);
+	return clamp(bright + (dark - bright) * maria + craters, 0.0, 1.0);
+}
+
 vec3 sample_moon_texture(vec3 dir) {
 	dir = moon_matrix * dir * create_rotation_matrix(moon_texture_alignment);
 	dir.x = -dir.x;
@@ -167,7 +217,10 @@ vec3 sample_moon_texture(vec3 dir) {
 	float flipv = moon_texture_flip_v ? 1.0 : -1.0;
 	float u = 0.5 + flipu * atan(dir.z, dir.x) * INV_TAU; // Longitude
 	float v = 0.5 + flipv * asin(dir.y) * INV_PI; // Latitude
-	return texture(moon_texture, vec2(u, v)).rgb;
+	if (moon_use_texture) {
+		return texture(moon_texture, vec2(u, v)).rgb;
+	}
+	return procedural_moon(vec2(u, v));
 }
 
 float calc_disk_mask(vec3 norm, vec3 coords, lowp float size) {

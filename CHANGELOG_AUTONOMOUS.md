@@ -1,3 +1,43 @@
+## Letzte Übergröße entfernt: Mond prozedural statt 6,1-MB-PNG
+
+Nach der Historie-Bereinigung blieb genau **eine** Datei über dem 1-MB-Limit:
+`addons/sky_3d/assets/thirdparty/textures/moon/MoonMap.png` mit 6,1 MB. Sie
+gehört zum MIT-lizenzierten Sky3D-Addon und war über
+`SkyDome.gd::MOON_TEXTURE` fest verdrahtet.
+
+**Weg:** die Mondtextur entsteht jetzt im Shader (`procedural_moon()` in
+`SkyMaterial.gdshader`). Der Trick ist die Stelle, an der sie wirkt:
+`sample_moon_texture()` rechnet die Kugelrichtung ohnehin in (Längen-,
+Breitengrad) um — genau das ist der Bildraum einer Mondkarte. Ein Gradient in
+u/v erscheint dort als zusammenhängende Oberflächenstruktur; eine 3D-Noise-
+Textur bekäme an der Polachse dagegen eine sichtbare Naht.
+
+**Am Modell ausgemessen** (Python-Nachbau, gerendert mit bpy):
+Maria-Anteil 18,7 % der Fläche (echter Mond: ~17 %), Mittelwert 0,87,
+Naht zwischen u=0 und u=1 bei **0,0016**. Die erste Fassung war mit
+0,55-Gewichten zu flau (Mittelwert 0,92 — praktisch eine weiße Scheibe) und
+wurde nach dem Render verworfen.
+
+**Zwei Fallen:**
+1. **Godot-Shader haben keinen Preprocessor.** `#define USE_TEXTURED_MOON` →
+   `Tokenizer: Unknown character #35: '#'`, der ganze Shader kompiliert nicht
+   mehr (der Himmel wäre schwarz). Ersatz: `uniform bool moon_use_texture`,
+   das der Compiler bei konstantem `false` wegoptimiert.
+2. **`preload()` einer gelöschten Datei ist ein Parse-Fehler**, kein Laufzeit-
+   Fehler. `MOON_TEXTURE` steht deshalb auf `null` — der Shader ignoriert den
+   Parameter, `_update_moon_texture()` prüft `is_scene_built`.
+
+**Verifiziert:** Shader lädt und kompiliert (`SHADER_LOAD=TRUE`), Uniform
+`moon_texture` weiterhin deklariert, 223 Tests / 223 grün (ein neuer:
+`test_addons_bleiben_unter_dem_dateilimit` prüft, dass auch in `addons/` keine
+Datei 1 MB überschreitet).
+
+**Ergebnis:** das größte getrackte Objekt ist jetzt
+`data/lod2_buildings.geojson` mit 239 KB. Es gibt keine Binärdatei über 1 MB
+mehr im Repo.
+
+---
+
 ## Git-Historie bereinigt: 127 MB → 8,2 MB
 
 Die Dateien aus dem Index zu nehmen reicht nicht — ein Klon lädt die

@@ -72,6 +72,29 @@ func _scanne(pfad: String, befund: Array[String]) -> void:
 			befund.append(pfad.trim_prefix("res://") + "/" + datei)
 
 
+func test_addons_bleiben_unter_dem_dateilimit() -> void:
+	# Die Ausnahme fuer Addons (Fremdtexturen, Fonts) heisst NICHT, dass dort
+	# alles erlaubt ist. Vorher lag hier die 6,1-MB-`MoonMap.png`; sie ist
+	# durch eine prozedurale Mondtextur ersetzt. 1 MB pro Datei ist das
+	# Arbeitslimit — auch fuer Fremdcode.
+	var befund: Array[String] = []
+	_scanne_gross("res://addons", befund)
+	assert_eq(befund.size(), 0,
+		"keine Datei ueber 1 MB in addons/: %s" % str(befund))
+
+
+func _scanne_gross(pfad: String, befund: Array[String]) -> void:
+	var dir := DirAccess.open(pfad)
+	if dir == null:
+		return
+	for unter: String in dir.get_directories():
+		_scanne_gross(pfad + "/" + unter, befund)
+	for datei: String in dir.get_files():
+		var voll: String = pfad + "/" + datei
+		if FileAccess.get_file_as_bytes(voll).size() > 1_000_000:
+			befund.append(voll.trim_prefix("res://"))
+
+
 func test_daten_metadaten_sind_klein_genug() -> void:
 	# Metadaten dürfen im Repo bleiben, aber nur als Leichtgewicht. 1 MB ist
 	# das Arbeitslimit pro Datei (GitHub-Hardlimit wäre 100 MB).
