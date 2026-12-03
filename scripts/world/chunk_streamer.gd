@@ -27,6 +27,11 @@ signal streaming_stats_changed(loaded: int, pending: int)
 ## Ohne das gibt es im GLB-Pfad keine StaticWorld — Spieler, Props und NPCs
 ## fallen durch den Boden.
 @export var add_glb_collision: bool = true
+## Einzelmeshes eines gebackenen Chunks zu einem Mesh je Material zusammenfassen
+## (Static Mesh Merger). Die Kollision bleibt davon unberuehrt.
+@export var merge_chunks: bool = true
+## Zaehler fuer die Bench: {meshes_before, meshes_after, merged}.
+var merge_stats: Dictionary = {"meshes_before": 0, "meshes_after": 0, "merged": 0}
 ## Prozedurale Chunks (chunk_generator.gd) bauen ihre Kinder bereits in
 ## Weltkoordinaten und duerfen NICHT zusaetzlich verschoben werden.
 @export var place_procedurally: bool = false
@@ -291,6 +296,19 @@ func _add_chunk_node(coord: Vector2i, node: Node3D) -> void:
 	if parent == null:
 		parent = self
 	parent.add_child(node)
+	# Einzelmeshes zusammenfassen: die gebackenen GLB-Chunks bringen je
+	# Gebaeude eine MeshInstance3D mit, die prozeduralen bauen MultiMeshes.
+	# Gemessen im Spiel: 77 von 126 sichtbaren Meshes waren einzelne Gebaeude
+	# aus GLBs. Der Merge laeuft NACH dem Setzen der Position, weil er die
+	# Welttransform in die Vertices backt.
+	if merge_chunks:
+		var stats: Dictionary = ChunkMerger.merge_chunk(node)
+		if int(stats.get("merged", 0)) > 0:
+			merge_stats["meshes_before"] = int(merge_stats["meshes_before"]) \
+				+ int(stats["meshes_before"])
+			merge_stats["meshes_after"] = int(merge_stats["meshes_after"]) \
+				+ int(stats["meshes_after"])
+			merge_stats["merged"] = int(merge_stats["merged"]) + int(stats["merged"])
 	_loaded[coord] = node
 	_pending.erase(coord)
 	_pending_unload.erase(coord)

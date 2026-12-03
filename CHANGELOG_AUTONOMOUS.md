@@ -1,3 +1,21 @@
+## Static Mesh Merger auf GLB-Chunks (Roadmap 3.4)
+
+- `scripts/world/chunk_merger.gd` (neu): fasst die Einzelmeshes eines
+  gebackenen GLB-Chunks zu einem Mesh je Material zusammen. Genutzt wird das
+  ohnehin vorhandene Addon `addons/static_mesh_merger/`.
+- `chunk_streamer.gd`: `merge_chunks` (Standard an) ruft den Merge nach dem
+  Setzen der Chunk-Position auf; `merge_stats` zählt mit.
+- **Draw Calls 139 → 65** (`mesh_by_chunks` 83 → 9), Frame-Zeit unverändert
+  (6,77 ms), Chunk-Aufbau +70 ms einmalig.
+- Der Halter trägt die inverse Welttransform des Chunk-Knotens — der Merger
+  backt Weltkoordinaten in die Vertices, ohne Gegenrechnung springt die Stadt.
+- Knoten mit Kindern (LOD) und mit Skript werden samt Teilbaum übersprungen.
+  Erste Fassung verschmolz das Kind-Mesh trotzdem (10 statt 9) und verlor
+  dessen Geometrie; der Test hat es gefunden.
+- Kollision unberührt (`test_kollision_bleibt_erhalten`: Strahl trifft vor und
+  nach dem Merge auf derselben Höhe).
+- 199 Tests / 3 325 Asserts grün.
+
 ## Beschilderung an den U-Bahn-Zugängen
 
 - `transit_network.gd`: `_build_signs()` / `_update_signs()`. Jeder Zugang

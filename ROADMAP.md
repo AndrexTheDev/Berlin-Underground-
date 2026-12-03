@@ -328,6 +328,43 @@ geprüft wurden.
 Nachweise: `tests/test_transit_network.gd` (15 Tests), **195 Tests /
 3 307 Asserts grün**, `gdlint` sauber für `scripts/`, `tests/`, `tools/`.
 
+### 3.4 Static Mesh Merger auf GLB-Chunks — ERLEDIGT
+
+Zuerst gemessen, wo überhaupt Einzelmeshes stehen. Ergebnis im laufenden Spiel
+nach 4 s: **77 von 126 sichtbaren `MeshInstance3D` waren einzelne Gebäude**
+(`B_altbau_*`, `B_klinker_*`, `B_beton_*`). Der Grund: die *prozeduralen*
+Chunks bauen ihre Gebäude als MultiMesh, die *gebackenen* GLB-Chunks kommen
+mit einer `MeshInstance3D` je Gebäude aus dem Blender-Export.
+
+**Eingebaut:** `scripts/world/chunk_merger.gd` fasst die Einzelmeshes eines
+Chunks über den Static Mesh Merger zu **einem** Mesh je Material zusammen
+(`ChunkStreamer.merge_chunks`, abschaltbar). Der Halter bekommt die **inverse
+Welttransform** des Chunk-Knotens: der Merger backt Welttransformationen in die
+Vertices, ohne Gegenrechnung wäre die Stadt um die Chunkposition gesprungen.
+
+**Ergebnis (Bench):**
+
+| | vorher | nachher |
+|---|---|---|
+| Draw Calls | 139 | **65** |
+| `mesh_by_chunks` | 83 | **9** |
+| Nodes | 4 694 | 4 620 |
+| `process_frame_avg` | 6,869 ms | 6,765 ms |
+| `main_scene_build` | 694 ms | 764 ms (+70 ms) |
+
+Im laufenden Spiel nach 4 s: 58 statt 132 sichtbare Einzelmeshes. Der Aufpreis
+beim Chunk-Aufbau (~8 ms je Chunk) fällt einmalig an, die Draw Calls dauerhaft.
+
+**Was der Merge NICHT anfasst:** die Kollision. Sie läuft über
+`ChunkCollision.attach()` mit eigenen StaticBodies und bleibt unberührt —
+`test_kollision_bleibt_erhalten` prüft das mit einem Strahl vor und nach dem
+Merge (gleiche Aufschlaghöhe). Knoten mit Kindern (LOD-Ketten) und Knoten mit
+Skript werden **samt Teilbaum** übersprungen; eine erste Fassung verschmolz das
+Kind-Mesh trotzdem und verlor dessen Geometrie (gemessen: 10 statt 9).
+
+Nachweise: `tests/test_chunk_merger.gd` (4 Tests). 199 Tests / 3 325 Asserts
+grün, `gdlint` sauber für `scripts/`, `tests/`, `tools/`.
+
 ### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur
 
 Mit dem korrigierten Chunk-Ursprung sind zwei Blockmitten bebaubar geworden
