@@ -299,7 +299,15 @@ func test_boden_wird_nicht_uebermaessig_zerschnitten() -> void:
 				if String(b.name).begins_with("GroundBody"):
 					n += 1
 			pro_chunk.append(n)
-			inst.free()
+			# `queue_free()`, nicht `free()`: die GLB-Nodes tragen MeshInstances,
+			# deren RIDs der Renderer noch haelt. Sofortiges Freigeben fuehrt zu
+			# "Parameter \"m\" is null" — und GUT schreibt die Fehler dem NAECHSTEN
+			# Test zu (gemessen: test_street_props_come_to_rest_on_the_ground rot).
+			inst.queue_free()
+	# Erst die Freigaben abwarten, dann auswerten: sonst laufen die 100
+	# GLB-Nodes noch im Baum, waehrend der naechste Test seine eigene Welt baut.
+	for i in 3:
+		await get_tree().process_frame
 	assert_gt(pro_chunk.size(), 0, "Chunks geladen")
 	if pro_chunk.is_empty():
 		return

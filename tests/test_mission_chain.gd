@@ -97,3 +97,108 @@ func test_starting_a_second_mission_abandons_the_first() -> void:
 		"die neue Mission ist die aktive")
 	assert_false(_system.call("is_completed", "kotti_prophet"),
 		"die abgebrochene Mission gilt nicht als abgeschlossen")
+
+
+# --- Die gelieferten Missionsdaten ------------------------------------------
+# Die sieben Tests oben bauen ihre Missionen im Setup und pruefen damit die
+# Mechanik. Was nie geprueft wurde: die Daten in `data/missions.json` selbst.
+# Eine Mission mit unbekanntem `requires` waere fuer immer gesperrt (die Kette
+# ist dann nicht durchspielbar), ein Ziel ausserhalb der Welt waere
+# unerreichbar — beides faellt in keinem Mechanik-Test auf.
+
+const MISSIONS_PATH := "res://data/missions.json"
+const WORLD_HALF := 750.0
+const OBJECTIVES := ["reach", "dismember_count", "kill_count", "steal_vehicle"]
+
+
+func _mission_data() -> Array:
+	var doc: Variant = JSON.parse_string(
+		FileAccess.get_file_as_string(MISSIONS_PATH))
+	if doc == null or not doc is Dictionary:
+		return []
+	return (doc as Dictionary).get("missions", [])
+
+
+func test_missionsdatei_ist_lesbar_und_gefuellt() -> void:
+	assert_true(FileAccess.file_exists(MISSIONS_PATH), "data/missions.json existiert")
+	var missions: Array = _mission_data()
+	assert_gte(missions.size(), 4,
+		"mindestens 4 Missionen sind ausgeliefert (sind %d)" % missions.size())
+
+
+func test_jede_mission_hat_vollstaendige_felder() -> void:
+	var fehlend: Array[String] = []
+	for m: Variant in _mission_data():
+		var mission: Dictionary = m
+		for key: String in ["id", "title", "briefing", "objective",
+				"objective_value", "target_pos", "target_radius", "reward_eur"]:
+			if not mission.has(key):
+				fehlend.append("%s ohne %s" % [mission.get("id", "?"), key])
+		if mission.has("objective") \
+				and not OBJECTIVES.has(String(mission["objective"])):
+			fehlend.append("%s hat unbekanntes objective '%s'"
+				% [mission["id"], mission["objective"]])
+	assert_eq(fehlend.size(), 0, "unvollstaendige Missionen: %s" % str(fehlend))
+
+
+func test_missionen_liegen_in_der_spielwelt() -> void:
+	var draussen: Array[String] = []
+	for m: Variant in _mission_data():
+		var mission: Dictionary = m
+		var target: Array = mission["target_pos"]
+		var x: float = float(target[0])
+		var z: float = float(target[2])
+		var radius: float = float(mission["target_radius"])
+		if absf(x) + radius > WORLD_HALF or absf(z) + radius > WORLD_HALF:
+			draussen.append("%s bei (%.0f, %.0f) r=%.0f"
+				% [mission["id"], x, z, radius])
+	assert_eq(draussen.size(), 0,
+		"Ziele ausserhalb der 1500-m-Welt: %s" % str(draussen))
+
+
+func test_missionskette_ist_durchspielbar() -> void:
+	# Jedes `requires` muss auf eine existierende Mission zeigen, und es darf
+	# keinen Zyklus geben — sonst ist die Kette fuer immer gesperrt.
+	var missions: Array = _mission_data()
+	var ids: Dictionary = {}
+	for m: Variant in missions:
+		ids[String((m as Dictionary)["id"])] = true
+	var broken: Array[String] = []
+	var requires: Dictionary = {}
+	for m: Variant in missions:
+		var mission: Dictionary = m
+		var id: String = String(mission["id"])
+		var req: Array = mission.get("requires", [])
+		requires[id] = req
+		for r: Variant in req:
+			if not ids.has(String(r)):
+				broken.append("%s braucht unbekanntes '%s'" % [id, r])
+	assert_eq(broken.size(), 0, "kaputte Vorbedingungen: %s" % str(broken))
+	# Genau eine Mission ohne Vorbedingung: der Einstieg.
+	var ohne: int = 0
+	for id: String in requires:
+		if (requires[id] as Array).is_empty():
+			ohne += 1
+	assert_eq(ohne, 1, "genau eine Einstiegsmission ohne Vorbedingung (sind %d)" % ohne)
+	# Von der Einstiegsmission muss jede andere erreichbar sein.
+	var start: String = ""
+	for id: String in requires:
+		if (requires[id] as Array).is_empty():
+			start = id
+	var erreicht: Dictionary = {}
+	var offen: Array[String] = [start]
+	while not offen.is_empty():
+		var cur: String = offen.pop_back()
+		if erreicht.has(cur):
+			continue
+		erreicht[cur] = true
+		for id: String in requires:
+			if (requires[id] as Array).has(cur) and not erreicht.has(id):
+				offen.append(id)
+	var unerreichbar: Array[String] = []
+	for id: String in requires:
+		if not erreicht.has(id):
+			unerreichbar.append(id)
+	assert_eq(unerreichbar.size(), 0,
+		"alle Missionen von '%s' aus erreichbar, sonst gesperrt: %s"
+			% [start, str(unerreichbar)])
