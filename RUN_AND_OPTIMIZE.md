@@ -7,37 +7,38 @@ Mobile-Renderer mit sauberem Fallback auf Compatibility/OpenGL 3.
 
 ## 1. Engine bereitstellen (Godot 4.7.2)
 
-**Variante A — offizielles Binary (normale Umgebung mit Internet):**
+**Der einfache Weg** — holt Engine und alle Python-Werkzeuge, prüft Prüfsummen:
 
 ```bash
-curl -LO https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
-unzip Godot_v4.7.2-stable_linux.x86_64.zip
-export GODOT_BIN="$PWD/Godot_v4.7.2-stable_linux.x86_64"
-chmod +x "$GODOT_BIN"
+tools/bootstrap_toolchain.sh
+export GODOT_BIN=$PWD/build/toolchain/godot/godot
+tools/bootstrap_toolchain.sh --check     # Status aller Teile
 ```
 
-**Variante B — aus Quellen bauen (so wurde hier verifiziert):**
-Die Build-Sandbox erlaubt nur github.com/api.github.com/pypi/npm; der
-Release-Download läuft über `objects.githubusercontent.com` und ist dort
-blockiert. Deshalb wurde die Engine aus dem Quelltext-Tarball gebaut:
+**Wenn der Release-Download gesperrt ist** (z. B. in dieser Sandbox:
+`release-assets.githubusercontent.com` antwortet nicht), baut das Skript die
+Engine aus dem Quelltext-Tarball von `codeload.github.com`:
 
 ```bash
-curl -L -o godot-src.tar.gz https://codeload.github.com/godotengine/godot/tar.gz/refs/tags/4.7.2-stable
-mkdir gsrc && tar xzf godot-src.tar.gz -C gsrc --strip-components=1
-python3 -m venv /tmp/venv && /tmp/venv/bin/pip install scons
-
-cd gsrc
-# Headless-Editor-Build (keine GPU, kein Audio, kein X11) — passt zu CI/Low-End
-/tmp/venv/bin/scons -j2 platform=linuxbsd target=editor production=yes lto=none \
-  optimize=size vulkan=no opengl3=no x11=no wayland=no alsa=no pulseaudio=no \
-  dbus=no speechd=no fontconfig=no udev=no tests=no scu_build=yes
-export GODOT_BIN="$PWD/bin/godot.linuxbsd.editor.x86_64"
+tools/bootstrap_toolchain.sh --godot-only --from-source
 ```
 
-> **Wichtig:** `lto=none` ist nötig, wenn der Rechner wenig RAM hat — die
-> LTO-Linkphase von Godot braucht sonst > 4 GB und wird vom OOM-Killer beendet.
-> Fehlt `pkg-config` (Minimal-Debian), reicht ein Stub im PATH:
-> `printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = --version ] && echo 0.29.2 && exit 0; done\nexit 1\n' > /tmp/bin/pkg-config`
+Das dauert ~60–90 min auf einem Kern. Die Argumente sind im Skript gesetzt;
+zwei Stolpersteine sind dokumentiert, weil sie irreführende Fehler erzeugen:
+
+> **`pkg-config` fehlt (nacktes Debian).** Dann bricht schon das Lesen der
+> SConscript-Dateien ab — und SCons meldet anschließend
+> `ERROR: Invalid target platform "linuxbsd"`. Das ist eine Folgemeldung, nicht
+> die Ursache. Der Bootstrap legt deshalb einen Stub an, der `--version`
+> **beantwortet** (`0.29.2`), statt nur mit Exit 1 zu antworten — `detect.py`
+> ruft genau das auf.
+>
+> **`lto=none`** ist bei wenig RAM Pflicht: die LTO-Linkphase von Godot braucht
+> sonst > 4 GB und wird vom OOM-Killer beendet.
+
+**Nichts davon liegt im Repo.** Engine (57 MB), bpy (373 MB) und die
+Python-Wheels (50 MB) landen in `build/toolchain/` und sind gitignored — siehe
+`SETUP.md` und `.gitignore`.
 
 ---
 

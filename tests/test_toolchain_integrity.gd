@@ -1,108 +1,97 @@
 extends GutTest
-## Toolchain-Sicherung: was im Repo liegen MUSS, damit ein frischer Checkout
-## offline lauffähig ist.
+## Toolchain-Vertrag: das Repo bleibt schlank, die Werkzeuge bleiben nutzbar.
 ##
-## Hintergrund: die Sandbox setzt den Arbeitsbaum zwischen Sitzungen gelegentlich
-## auf den Ausgangscommit zurück. Alles, was nur unter `build/` (gitignored) lag,
-## ist dann weg. Diese Tests prüfen die Dateien, die im Repo liegen und den
-## Neuaufbau tragen — nicht den entpackten Zustand.
+## Früher stand hier das Gegenteil — „Godot-xz muss im Repo liegen, Wheels
+## müssen im Repo liegen". Das war mit 105 MB Binärlast erkauft. Jetzt gilt:
+## `tools/bootstrap_toolchain.sh` holt alles nach `build/toolchain/`
+## (gitignored), und das Repo enthält **keine** kompilierten Artefakte.
+##
+## Diese Tests halten beides fest: die Abwesenheit im Repo UND die Fähigkeit
+## des Skripts, die Kette vollständig aufzubauen.
+
+const BOOTSTRAP := "res://tools/bootstrap_toolchain.sh"
 
 
-func test_godot_cache_liegt_im_repo() -> void:
-	var path: String = "res://toolchains/godot-headless-4.7.2-linux-x86_64.xz"
-	assert_true(FileAccess.file_exists(path), "Godot-xz liegt im Repo")
-	var size: int = int(FileAccess.open(path, FileAccess.READ).get_length())
-	# 57 MB gepackt. Kleiner waere ein abgebrochener Download, groesser ein
-	# versehentlich entpacktes Binary.
-	assert_gt(size, 40 * 1024 * 1024, "Godot-xz ist vollstaendig (> 40 MB)")
-	assert_lt(size, 80 * 1024 * 1024, "Godot-xz ist noch gepackt (< 80 MB)")
+func _bootstrap_text() -> String:
+	if not FileAccess.file_exists(BOOTSTRAP):
+		fail_test("bootstrap_toolchain.sh fehlt")
+		return ""
+	return FileAccess.get_file_as_string(BOOTSTRAP)
 
 
-func test_python_wheels_liegen_im_repo() -> void:
-	# Ohne diese Wheels braucht jeder frische Checkout PyPI fuer `gdlint`.
-	var dir := DirAccess.open("res://toolchains/wheels")
-	assert_not_null(dir, "Wheel-Verzeichnis existiert")
-	if dir == null:
-		return
-	var names: Array[String] = []
-	for file in dir.get_files():
-		if file.ends_with(".whl"):
-			names.append(file)
-	assert_gt(names.size(), 5, "mehrere Wheels vorhanden")
-	var joined := " ".join(names).to_lower()
-	# Die zwei, ohne die die Pruefkette nicht laeuft.
-	assert_true(joined.contains("gdtoolkit"), "gdtoolkit-Wheel liegt dabei")
-	assert_true(joined.contains("scons"), "scons-Wheel liegt dabei")
+func test_bootstrap_holt_die_engine() -> void:
+	var text: String = _bootstrap_text()
+	# Der Release-Download (primär) und der Quellen-Bau (Fallback) müssen
+	# beide verdrahtet sein — in dieser Sandbox ist nur der zweite erreichbar.
+	assert_true(text.contains("github.com/godotengine/godot/releases/download"),
+		"Godot-Release-URL ist verdrahtet")
+	assert_true(text.contains("codeload.github.com/godotengine/godot/tar.gz"),
+		"Quellen-Fallback ist verdrahtet")
+	assert_true(text.contains("4.7.2"), "Godot-Version ist festgelegt")
 
 
-func test_wheel_satz_deckt_die_umgebung() -> void:
-	# Der Satz im Repo ist genau das, was `pip freeze` ausgibt. Fehlt ein
-	# Wheel, bricht `pip install --no-index` in einer frischen venv ab.
-	var dir := DirAccess.open("res://toolchains/wheels")
-	if dir == null:
-		fail_test("Wheel-Verzeichnis fehlt")
-		return
-	var names := ""
-	for file in dir.get_files():
-		names += " " + file.to_lower()
-	# Abhaengigkeiten von gdtoolkit, die sonst still nachgeladen werden muessten.
-	for pkg: String in ["lark", "radon", "mando", "docopt", "colorama", "pyyaml", "regex"]:
-		assert_true(names.contains(pkg), "Wheel fuer %s liegt dabei" % pkg)
-	# numpy ist der einzige echte Laufzeit-Baustein (bpy braucht es) und muss
-	# < 2 sein: bpy 4.5.9 ist gegen die 1.x-C-ABI gebaut.
-	assert_true(names.contains("numpy-1."),
-		"numpy 1.x liegt dabei (bpy 4.5.9 braucht die 1.x-C-ABI)")
-	assert_true(names.contains("pyproj"),
-		"pyproj liegt dabei (tools/lod2_reproject.py nach kaltem Bootstrap)")
-	# fiona ist der einzige Weg zu GML/GPKG ohne System-GDAL: das Wheel bringt
-	# GDAL 3.9.2 mit. `pip install gdal` scheitert hier an gdal-config.
-	assert_true(names.contains("fiona"), "fiona liegt dabei (GDAL-Alternativpfad)")
-	for pkg: String in ["attrs", "click", "cligj", "certifi"]:
-		assert_true(names.contains(pkg), "fiona-Abhaengigkeit %s liegt dabei" % pkg)
-	assert_false(names.contains("numpy-2."),
-		"kein numpy 2.x im Repo — das bricht bpy mitten im Lauf")
+func test_bootstrap_kennt_die_wheel_kette() -> void:
+	var text: String = _bootstrap_text()
+	for paket: String in ["gdtoolkit", "scons", "pyproj", "fiona", "numpy<2"]:
+		assert_true(text.contains(paket), "bootstrap installiert %s" % paket)
+	# bpy braucht --no-deps: cython/numpy/requests wuerden sonst aus dem
+	# Wheel-Cache verlangt, der bewusst nicht existiert.
+	assert_true(text.contains("--no-deps"),
+		"bpy wird ohne Fremd-Deps installiert")
+	assert_true(text.contains("--no-index"),
+		"mit lokalem Wheel-Satz laeuft pip offline")
 
 
-func test_bootstrap_kennt_offline_pfade() -> void:
-	# Der Nachweis, dass die Sicherung nicht nur Dateien sind, sondern benutzt
-	# wird: das Skript muss beide Offline-Quellen kennen.
-	var f := FileAccess.open("res://tools/bootstrap_toolchain.sh", FileAccess.READ)
-	assert_not_null(f, "bootstrap_toolchain.sh lesbar")
-	if f == null:
-		return
-	var text := f.get_as_text()
-	assert_true(text.contains("--no-index"), "pip laeuft mit --no-index (offline)")
-	assert_true(text.contains("toolchains/wheels") or text.contains("REPO_WHEELS"),
-		"Repo-Wheels sind verdrahtet")
-	assert_true(text.contains("BPY_WHEEL_CACHE"), "bpy-Cache ist verdrahtet")
-	# Der Wheel-Cache ist nur Beschleuniger und wird nach der Installation
-	# geloescht; $HOME/.cache faellt aus dem Snapshot, deshalb /tmp.
-	assert_true(text.contains("/tmp/bpy-wheels"),
-		"bpy-Cache liegt unter /tmp (ueberlebt keinen Snapshot, ist egal)")
+func test_bootstrap_prueft_pruefsummen() -> void:
+	var text: String = _bootstrap_text()
 	assert_true(text.contains("BPY_WHEEL_SHA256"),
 		"der bpy-Download wird per Pruefsumme verifiziert")
-	assert_true(text.contains("--no-deps"),
-		"bpy wird ohne Fremd-Deps installiert (cython/numpy sonst im Cache noetig)")
-	# `--check` muss die GANZE Kette pruefen, nicht nur Godot und gdlint.
+	assert_true(text.contains("0bca32fe"), "die bpy-Pruefsumme steht im Skript")
+
+
+func test_bootstrap_meldet_sich_selbst_erklaerend() -> void:
+	var text: String = _bootstrap_text()
 	for teil: String in ["pyproj", "fiona", "numpy", "bpy importierbar"]:
-		assert_true(text.contains(teil),
-			"--check prueft %s mit" % teil)
-	# Ein fehlender Wheel-Cache ist kein Mangel — sonst meldet --check bei
-	# jedem sauberen Lauf "FEHLT" und man sucht einen Fehler, der keiner ist.
+		assert_true(text.contains(teil), "--check prueft %s mit" % teil)
 	assert_true(text.contains("status_optional"),
-		"der optionale Wheel-Cache hat eine eigene Statuszeile")
+		"optionale Bestandteile haben eine eigene Statuszeile")
+	# Der pkg-config-Stub ist Pflicht: ohne ihn bricht der Quellen-Bau mit der
+	# irrefuehrenden Meldung "Invalid target platform linuxbsd" ab.
+	assert_true(text.contains("pkg-config"), "pkg-config-Stub ist vorgesehen")
+
+
+func test_repo_enthaelt_keine_toolchain_binaries() -> void:
+	# Genau das ist der Punkt: 105 MB waren hier, jetzt nichts.
+	for path: String in ["res://toolchains/wheels",
+			"res://toolchains/godot-headless-4.7.2-linux-x86_64.xz"]:
+		assert_false(FileAccess.file_exists(path),
+			"%s liegt NICHT im Repo (nur in build/toolchain/)" % path)
+	var dir := DirAccess.open("res://toolchains")
+	if dir != null:
+		for file in dir.get_files():
+			assert_false(file.ends_with(".xz") or file.ends_with(".whl"),
+				"keine Binaries in toolchains/: %s" % file)
 
 
 func test_manifest_nennt_die_toolchain_artefakte() -> void:
-	# Definition of Done dieses Projekts: jeder Fetch steht im Manifest.
+	# Definition of Done dieses Projekts: jede Beschaffung steht im Manifest.
 	var f := FileAccess.open("res://ASSETS_LICENSE_MANIFEST.md", FileAccess.READ)
 	assert_not_null(f, "Manifest lesbar")
 	if f == null:
 		return
 	var text := f.get_as_text()
-	# Das Manifest beschreibt die Toolchain jetzt als "nicht im Repo, per Skript
-	# reproduzierbar" — die Godot-Version muss dort trotzdem stehen, damit
-	# Versionsdrift auffällt.
 	assert_true(text.contains("Godot 4.7.2"), "Godot 4.7.2 steht im Manifest")
 	assert_true(text.contains("gdtoolkit"), "gdtoolkit steht im Manifest")
-	assert_true(text.contains("bpy"), "bpy-Herkunft steht im Manifest")
+	assert_true(text.contains("bootstrap_toolchain.sh"),
+		"das Manifest verweist auf das Bootstrap-Skript")
+
+
+func test_manifest_nennt_die_lod2_quelle() -> void:
+	var f := FileAccess.open("res://ASSETS_LICENSE_MANIFEST.md", FileAccess.READ)
+	if f == null:
+		return
+	var text := f.get_as_text()
+	assert_true(text.contains("DL-DE-Zero-2.0"),
+		"die LoD2-Lizenz steht im Manifest")
+	assert_true(text.contains("lod2_buildings.geojson"),
+		"die LoD2-Datei steht im Manifest")

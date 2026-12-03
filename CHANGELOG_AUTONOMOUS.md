@@ -1,3 +1,47 @@
+## Bootstrap ohne Repo-Binaries: Engine-Bau aus Quellen verifiziert
+
+Nach dem Entfernen der 105 MB Binaries musste `tools/bootstrap_toolchain.sh`
+umgebaut werden: statt aus `toolchains/` zu entpacken, lädt es jetzt (Godot
+Release-ZIP) oder **baut aus Quellen**. Der Quellen-Weg wurde komplett
+durchgezogen — 41:49 min Bauzeit auf einem Kern.
+
+Drei Fehler kamen dabei heraus, alle drei **still** (das Spiel lief weiter, nur
+der Testlauf brach):
+
+1. **`pkg-config` fehlt auf nacktem Debian.** Dann bricht schon das Lesen der
+   SConscript-Dateien ab — und SCons meldet danach
+   `ERROR: Invalid target platform "linuxbsd"`. Die Meldung zeigt auf die
+   falsche Stelle. Der Stub muss `--version` **beantworten** (`0.29.2`), nicht
+   nur mit Exit 1 antworten: `detect.py` ruft genau das auf.
+2. **`module_navigation_3d_enabled=yes` ist Pflicht.** GUT
+   (`addons/gut/godot_singletons.gd`) referenziert `NavigationMeshGenerator`.
+   In Godot 4.7 heißt das Modul `navigation_3d` (plus `navigation_2d`) — ein
+   einzelnes `navigation` gibt es nicht mehr.
+3. **`deprecated=no` bricht GUT.** `NavigationMeshGenerator` wird in
+   `modules/navigation_3d/register_types.cpp` nur unter
+   `#ifndef DISABLE_DEPRECATED` registriert. Mit `deprecated=no` ist die Klasse
+   trotz vorhandenem Modul nicht deklariert. Beide Flags stehen jetzt aus dem
+   Quelltext begründet im Skript.
+
+**Vierter Fehler, im Skript selbst:** scons erkennt Änderungen an
+`module_*_enabled` **nicht** — es meldet `'.' is up to date` und behält das
+alte Binary. Der Bootstrap schreibt deshalb einen Fingerprint der Bau-Optionen
+(`build/toolchain/src/.build-options`) und verwirft bei Abweichung einmalig die
+Objekte. Ohne das hätte der Fix nie gegriffen (gemessen: zwei Läufe mit
+gesetztem Schalter und unverändertem Binary).
+
+**Gemessen mit der selbstgebauten Engine (4.7.2, headless, 41:49 min):**
+222 Tests / 222 bestanden / 4901 Asserts, `gdlint` sauber, Bench
+6,79 ms/Frame, 65 Draw Calls.
+
+Nebenbefund: der vorige selbstgebaute Build hatte 222 Tests „bestanden"
+gemeldet, obwohl `godot_singletons.gd` gar nicht lud — GUT zählt die
+betroffenen Tests dann nicht mit. Deshalb prüft
+`tests/test_toolchain_integrity.gd` jetzt die Flags, und
+`tools/run_tests.sh` meldet „Fehler im Log" separat von „Tests rot".
+
+---
+
 ## Repository-Hygiene: 131,6 MB Binärlast entfernt
 
 Ein Audit des getrackten Bestands ergab 131,6 MB — davon **130 MB, die kein

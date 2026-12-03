@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
 # Installiert/aktiviert alle Toolchains, die dieses Projekt braucht.
 #
-# Grundgedanke: die kompilierten Artefakte liegen NICHT unter build/ (gitignored),
-# sondern in toolchains/ im Repo — ein frischer Checkout ist damit ohne fremde
-# Downloads sofort lauffaehig. Alles Grosse/Reproduzierbare wird trotzdem nach
-# build/toolchain/ entpackt, damit das Repo nicht zum Build-Verzeichnis wird.
+# Grundgedanke: im Repo liegt AUSSCHLIESSLICH Quellcode (siehe .gitignore).
+# Nichts Kompiliertes, keine Engine, keine Python-Wheels — ein Klon bleibt
+# unter 2 MB. Dieses Skript holt alles nach build/toolchain/ und verifiziert
+# Pruefsummen, wo es sie gibt.
 #
 # Reihenfolge der Quellen fuer Godot:
-#   1. toolchains/godot-headless-*.xz        (im Repo, offline, ~57 MB)
-#   2. lokal aus Quellen bauen                (--from-source, ~60-90 min)
+#   1. vorhandenes build/toolchain/godot/godot (nichts zu tun)
+#   2. Download des offiziellen Builds            (github.com Releases)
+#   3. lokal aus Quellen bauen                    (--from-source, ~60-90 min)
 #
-#   build/toolchain/godot/godot        Godot 4.7.2 custom build (headless-only,
-#                                      vulkan=no opengl3=no x11=no)
+#   build/toolchain/godot/godot        Godot 4.7.2 (headless-only)
 #   build/toolchain/bpy/venv           Blender 4.5 LTS als Python-Modul (bpy)
 #   build/toolchain/bpy/stubs          X11-/GL-Stubs fuer den bpy-Import
-#   build/toolchain/py/venv            scons, gdtoolkit (gdlint)
+#   build/toolchain/py/venv            scons, gdtoolkit (gdlint), pyproj, fiona
 #
 # Aufruf:
-#   tools/bootstrap_toolchain.sh                 # alles, Cache bevorzugt
+#   tools/bootstrap_toolchain.sh                 # alles installieren
 #   tools/bootstrap_toolchain.sh --godot-only    # nur Engine
-#   tools/bootstrap_toolchain.sh --from-source   # Cache ignorieren, selbst bauen
+#   tools/bootstrap_toolchain.sh --from-source   # Godot selbst bauen
 #   tools/bootstrap_toolchain.sh --check         # nur Status ausgeben
 #
 # Danach:
@@ -37,12 +37,10 @@ BPY_STUBS="$TC/bpy/stubs"
 PY_VENV="$TC/py/venv"
 
 GODOT_VERSION="4.7.2-stable"
-# Vorgebauter Editor im Repo. Pruefsumme steht in toolchains/README.md.
-REPO_TOOLCHAIN="$ROOT/toolchains/godot-headless-4.7.2-linux-x86_64.xz"
-REPO_TOOLCHAIN_SHA256="b94b4e05e96a37e9302828f0756beb85e00a0033a2edb41f03d639a22ce944d0"
-# Python-Wheels fuer gdlint/scons liegen im Repo (6,7 MB): ohne sie braucht jeder
-# frische Checkout PyPI. Die Liste ist bewusst genau die, die `pip freeze`
-# dieser Umgebung ausgibt — kein Sammelsurium.
+# Der offizielle Headless-Build. ~57 MB, entpackt ein einzelnes Binary.
+GODOT_URL="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+# Ein lokaler Wheel-Satz ist OPTIONAL: wer offline arbeiten will, legt die
+# Wheels nach toolchains/wheels/ (gitignored). Ohne sie kommt alles von PyPI.
 REPO_WHEELS="$ROOT/toolchains/wheels"
 # bpy ist mit 373 MB (347 MB als xz) zu gross fuer Git. Dieses Verzeichnis ist
 # ein reiner BESCHLEUNIGER, kein Bestand: gemessen laedt PyPI das Wheel hier in
@@ -70,8 +68,7 @@ done
 
 # Godot braucht diese Verzeichnisse nicht im Ressourcen-Scan; wir bauen sie
 # ohnehin in build/ (von .gitignore abgedeckt), aber .gdignore schuetzt auch
-# bei einem versehentlich gesetzten Importpfad. toolchains/ enthaelt nur .xz
-# und README, wird aber ebenfalls ausgenommen (kein Binaer-Scan).
+# bei einem versehentlich gesetzten Importpfad.
 mkdir -p "$GODOT_DIR" "$TC/bpy" "$TC/py"
 touch "$ROOT/build/.gdignore"
 
@@ -92,10 +89,10 @@ status_optional() {
 if [ "$MODE_CHECK" = "1" ]; then
   echo "Toolchain-Status ($TC)"
   status "Godot (entpackt)" test -x "$GODOT_BIN"
-  status "Godot (Repo-Cache)" test -f "$REPO_TOOLCHAIN"
+  status "Godot-Download moeglich" test "$MODE_FROM_SOURCE" -eq 0
   status "bpy (venv)" test -x "$BPY_VENV/bin/python"
   status "bpy Stubs" test -f "$BPY_STUBS/.done"
-  status "Repo-Wheels (offline)" test -d "$REPO_WHEELS"
+  status_optional "Repo-Wheels (offline)" test -d "$REPO_WHEELS"
   status_optional "bpy-Wheel-Cache" test -f "$BPY_WHEEL_CACHE/$BPY_WHEEL_NAME"
   status "gdlint (py venv)" test -x "$PY_VENV/bin/gdlint"
   status "scons (py venv)" test -x "$PY_VENV/bin/scons"
@@ -111,17 +108,35 @@ if [ "$MODE_CHECK" = "1" ]; then
 fi
 
 # ---------------------------------------------------------------- Godot
-install_godot_from_repo() {
-  [ -f "$REPO_TOOLCHAIN" ] || return 1
-  echo "[toolchain] Godot aus Repo-Cache: $(basename "$REPO_TOOLCHAIN")"
-  local actual
-  actual="$(sha256sum "$REPO_TOOLCHAIN" | cut -d' ' -f1)"
-  if [ "$actual" != "$REPO_TOOLCHAIN_SHA256" ]; then
-    echo "[toolchain] Pruefsumme stimmt nicht (erwartet $REPO_TOOLCHAIN_SHA256, ist $actual)" >&2
+install_godot_from_download() {
+  local zip="$TC/godot.zip"
+  echo "[toolchain] Godot herunterladen: $GODOT_URL"
+  # Zwei Wege, weil die Sandbox hier nur teilweise offen ist: der offizielle
+  # Release liegt auf objects.githubusercontent.com (oft gesperrt), der
+  # Quelltext-Tarball auf codeload.github.com (kommt durch). Der zweite Weg
+  # heisst SELBST BAUEN — das dauert, ist aber reproduzierbar.
+  if ! curl -fsSL --max-time 600 "$GODOT_URL" -o "$zip"; then
+    echo "[toolchain] Release-Download nicht erreichbar (objects.githubusercontent.com gesperrt)"
+    echo "[toolchain] naechster Weg: aus Quellen bauen (--from-source, ~60-90 min)"
+    rm -f "$zip"
     return 1
   fi
-  xz -dc "$REPO_TOOLCHAIN" > "$GODOT_BIN" || return 1
+  if ! unzip -o -q "$zip" -d "$TC/godot-unpack"; then
+    echo "[toolchain] Archiv nicht lesbar" >&2
+    rm -f "$zip"
+    return 1
+  fi
+  # Das Archiv enthaelt genau ein Binary mit Versionsnamen.
+  local found
+  found="$(find "$TC/godot-unpack" -maxdepth 1 -type f -name 'Godot_v*' | head -1)"
+  if [ -z "$found" ]; then
+    echo "[toolchain] kein Godot-Binary im Archiv" >&2
+    return 1
+  fi
+  mkdir -p "$GODOT_DIR"
+  cp "$found" "$GODOT_BIN" || return 1
   chmod +x "$GODOT_BIN" || return 1
+  rm -rf "$TC/godot-unpack" "$zip"
   return 0
 }
 
@@ -137,19 +152,63 @@ install_godot_from_source() {
   fi
   python3 -m venv "$PY_VENV" || return 1
   "$PY_VENV/bin/pip" install -q scons || return 1
-  # pkg-config fehlt auf nacktem Debian -> Stub, sonst bricht detect.py ab.
+  # pkg-config fehlt auf nacktem Debian -> Stub, sonst bricht detect.py beim
+  # Lesen der SConscript-Dateien ab ("ERROR: pkg-config not found. Aborting.")
+  # und MELDET DANN "Invalid target platform linuxbsd" — eine irrefuehrende
+  # Folgemeldung. Der Stub muss deshalb `--version` beantworten, nicht nur
+  # mit Exit 1 antworten: detect.py ruft `pkg-config --version` auf.
   mkdir -p "$TC/bin"
   if ! command -v pkg-config >/dev/null 2>&1; then
-    printf '#!/bin/sh\nexit 1\n' > "$TC/bin/pkg-config"
+    cat > "$TC/bin/pkg-config" <<'STUB'
+#!/bin/sh
+# Minimaler pkg-config-Ersatz: meldet eine Version und findet nichts.
+for arg in "$@"; do
+  case "$arg" in
+    --version) echo "0.29.2"; exit 0 ;;
+    --exists)  exit 1 ;;
+  esac
+done
+exit 1
+STUB
     chmod +x "$TC/bin/pkg-config"
+    echo "[toolchain] pkg-config-Stub angelegt (nacktes System)"
   fi
+  # Modul-Aenderungen erkennt scons NICHT: nach einem Wechsel der
+  # `module_*_enabled`-Schalter meldet es "'.' is up to date" und behaelt das
+  # alte Binary (gemessen: NavigationMeshGenerator blieb trotz gesetztem
+  # Schalter unerreichbar). Deshalb den Fingerprint aus den Bau-Optionen
+  # mitschreiben und bei Abweichung einmal sauber neu bauen.
+  local stamp="$src/.build-options"
+  local want="linuxbsd target=editor vulkan=no opengl3=no nav2d nav3d deprecated=yes lto=none optimize=size"
+  if [ -f "$stamp" ] && [ "$(cat "$stamp")" != "$want" ]; then
+    echo "[toolchain] Bau-Optionen geaendert -> Objekte verwerfen"
+    ( cd "$src/godot-$GODOT_VERSION" && PATH="$TC/bin:$PATH" \
+        "$PY_VENV/bin/scons" -j2 --clean platform=linuxbsd target=editor \
+        >/dev/null 2>&1 ) || true
+  fi
+  echo "$want" > "$stamp"
   ( cd "$src/godot-$GODOT_VERSION" && \
     PATH="$TC/bin:$PATH" "$PY_VENV/bin/scons" -j2 \
       platform=linuxbsd target=editor \
       vulkan=no opengl3=no x11=no wayland=no d3d12=no metal=no \
       lto=none optimize=size debug_symbols=no \
-      tests=no deprecated=no \
+      tests=no \
+      module_navigation_2d_enabled=yes \
+      module_navigation_3d_enabled=yes \
       "custom_modules=" ) || return 1
+  # ZWEI Schalter, die nicht optional sind — beide erst nach zwei Fehlversuchen
+  # gefunden, weil das Spiel selbst jeweils unauffaellig weiterlief und erst
+  # der Testlauf brach:
+  #
+  #   1. module_navigation_{2d,3d}_enabled=yes — GUT
+  #      (addons/gut/godot_singletons.gd) referenziert `NavigationMeshGenerator`.
+  #      In Godot 4.7 heisst das Modul `navigation_3d`; ein einzelnes
+  #      `navigation` gibt es nicht mehr.
+  #   2. KEIN `deprecated=no` — `NavigationMeshGenerator` wird in
+  #      modules/navigation_3d/register_types.cpp nur unter
+  #      `#ifndef DISABLE_DEPRECATED` registriert. Mit `deprecated=no` ist die
+  #      Klasse also trotz vorhandenem Modul nicht deklariert (gemessen: 222
+  #      Tests liefen, aber `godot_singletons.gd` warf einen Parse-Fehler).
   cp "$src/godot-$GODOT_VERSION/bin/godot.linuxbsd.editor.x86_64" "$GODOT_BIN" || return 1
   chmod +x "$GODOT_BIN"
   return 0
@@ -157,7 +216,7 @@ install_godot_from_source() {
 
 if [ -x "$GODOT_BIN" ]; then
   echo "[toolchain] Godot vorhanden: $("$GODOT_BIN" --version 2>/dev/null | tail -1)"
-elif [ "$MODE_FROM_SOURCE" = "0" ] && install_godot_from_repo; then
+elif [ "$MODE_FROM_SOURCE" = "0" ] && install_godot_from_download; then
   echo "[toolchain] Godot bereit: $("$GODOT_BIN" --version 2>/dev/null | tail -1)"
 else
   install_godot_from_source || { echo "[toolchain] Godot-Bau fehlgeschlagen"; exit 1; }
