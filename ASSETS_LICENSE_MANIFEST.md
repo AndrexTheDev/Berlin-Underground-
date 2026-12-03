@@ -195,3 +195,39 @@ python3 tools/geo_fetch.py --source osm  --bbox 13.4000,52.5150,13.4250,52.5300
 
 Jeder Fetch-Lauf **muss** anschließend in Abschnitt 1 dieser Datei eingetragen
 werden (Datei, Quelle, Lizenz, SHA256). Das ist Teil der Definition of Done.
+
+## 5b. Toolchain-Artefakte im Repo
+
+Diese Dateien liegen **absichtlich** im Repo und nicht nur als Download-Skript,
+damit ein frischer Checkout ohne Netzzugang auf fremde Hosts lauffähig ist.
+
+| Datei | Inhalt | Größe | SHA256 |
+|---|---|---|---|
+| `toolchains/godot-headless-4.7.2-linux-x86_64.xz` | Godot 4.7.2-stable, headless-only | 57 MB | `b94b4e05…2ce944d0` |
+| `toolchains/wheels/*.whl` | scons 4.11.1, gdtoolkit 4.5.0 (+ lark, radon, mando, docopt-ng, colorama, PyYAML, regex, six, setuptools) | 6,7 MB | siehe `pip freeze` |
+
+Lizenzen: Godot **MIT**, scons **MIT**, gdtoolkit **MIT**, lark **MIT**,
+radon **MIT**, mando **MIT**, docopt-ng **MIT**, colorama **BSD-3**,
+PyYAML **MIT**, regex **Apache-2.0**, six **MIT**, setuptools **MIT**.
+Alle permissiv, alle mit Quelltext-Download — keine Copyleft-Pflicht für
+dieses Projekt.
+
+### bpy 4.5.9 — nicht im Repo, aber reproduzierbar
+
+373 MB Wheel (347 MB xz) sind zu groß für ein sinnvolles Git-Repo. Der
+**Maschinen-Cache** ist der Ersatz:
+
+```bash
+pip download --no-deps -d ~/.cache/bpy-wheels bpy==4.5.9   # einmalig, mit Netz
+tools/bootstrap_toolchain.sh                                # danach offline
+```
+
+```
+sha256  0bca32fe0658388f5ef669631220d7147fc2544bb0103a0042603519552b6b6a
+        bpy-4.5.9-cp311-cp311-manylinux_2_28_x86_64.whl
+```
+
+bpy ist **GPL-2.0-or-later** (Blender). Es wird nur als Werkzeug zum Backen und
+Rendern benutzt, **nicht** mit dem Spiel ausgeliefert — es entsteht keine
+abgeleitete Werk-Kombination, die das Spiel unter GPL stellen müsste. Das ist
+in Abschnitt 2b bereits so festgehalten.

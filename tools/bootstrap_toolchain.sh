@@ -40,6 +40,15 @@ GODOT_VERSION="4.7.2-stable"
 # Vorgebauter Editor im Repo. Pruefsumme steht in toolchains/README.md.
 REPO_TOOLCHAIN="$ROOT/toolchains/godot-headless-4.7.2-linux-x86_64.xz"
 REPO_TOOLCHAIN_SHA256="b94b4e05e96a37e9302828f0756beb85e00a0033a2edb41f03d639a22ce944d0"
+# Python-Wheels fuer gdlint/scons liegen im Repo (6,7 MB): ohne sie braucht jeder
+# frische Checkout PyPI. Die Liste ist bewusst genau die, die `pip freeze`
+# dieser Umgebung ausgibt — kein Sammelsurium.
+REPO_WHEELS="$ROOT/toolchains/wheels"
+# bpy ist mit 373 MB (347 MB als xz) zu gross fuer Git. Dieses Verzeichnis ist
+# ein MASCHINEN-Cache: wer den Wheel dort ablegt, installiert ohne PyPI. Der
+# Pfad steht hier, damit es EINE dokumentierte Stelle gibt statt "irgendwo".
+BPY_WHEEL_CACHE="${BPY_WHEEL_CACHE:-$HOME/.cache/bpy-wheels}"
+BPY_WHEEL_NAME="bpy-4.5.9-cp311-cp311-manylinux_2_28_x86_64.whl"
 
 MODE_FROM_SOURCE=0
 MODE_CHECK=0
@@ -72,7 +81,8 @@ if [ "$MODE_CHECK" = "1" ]; then
   status "Godot (Repo-Cache)" test -f "$REPO_TOOLCHAIN"
   status "bpy (venv)" test -x "$BPY_VENV/bin/python"
   status "bpy Stubs" test -f "$BPY_STUBS/.done"
-  status "scons (py venv)" test -x "$PY_VENV/bin/scons"
+  status "Repo-Wheels (offline)" test -d "$REPO_WHEELS"
+  status "bpy-Wheel-Cache" test -f "$BPY_WHEEL_CACHE/$BPY_WHEEL_NAME"
   status "gdlint (py venv)" test -x "$PY_VENV/bin/gdlint"
   if [ -x "$GODOT_BIN" ]; then
     echo "  Version: $("$GODOT_BIN" --version 2>/dev/null | tail -1)"
@@ -144,7 +154,21 @@ if [ ! -x "$BPY_VENV/bin/python" ]; then
   python3 -m venv "$BPY_VENV" || exit 1
 fi
 if ! "$BPY_VENV/bin/python" -c "import bpy" >/dev/null 2>&1; then
-  "$BPY_VENV/bin/pip" install -q "bpy==4.5.9" || exit 1
+  # Reihenfolge: lokaler Wheel-Cache > PyPI. Im Sandbox-Alltag ist Netzzugang
+  # die Ausnahme, der Cache der Normalfall.
+  if [ -f "$BPY_WHEEL_CACHE/$BPY_WHEEL_NAME" ]; then
+    echo "[toolchain] bpy aus Wheel-Cache: $BPY_WHEEL_CACHE"
+    "$BPY_VENV/bin/pip" install -q --no-index \
+      --find-links "$BPY_WHEEL_CACHE" "bpy==4.5.9" || exit 1
+  else
+    echo "[toolchain] bpy nicht im Cache, lade von PyPI (373 MB, dauert)"
+    "$BPY_VENV/bin/pip" install -q "bpy==4.5.9" || exit 1
+    # Fuer den naechsten Lauf ablegen, damit der Download nur EINMAL passiert.
+    mkdir -p "$BPY_WHEEL_CACHE"
+    "$BPY_VENV/bin/pip" download --no-deps -q -d "$BPY_WHEEL_CACHE" \
+      "bpy==4.5.9" 2>/dev/null || \
+      echo "[toolchain] Hinweis: Wheel konnte nicht in den Cache kopiert werden"
+  fi
 fi
 if [ ! -f "$BPY_STUBS/.done" ]; then
   BPY_VENV="$BPY_VENV" "$BPY_VENV/bin/python" "$HERE/blender/make_stubs.py" "$BPY_STUBS" || exit 1
@@ -162,7 +186,13 @@ if [ ! -x "$PY_VENV/bin/python" ]; then
   python3 -m venv "$PY_VENV" || exit 1
 fi
 if ! "$PY_VENV/bin/python" -c "import gdtoolkit" >/dev/null 2>&1; then
-  "$PY_VENV/bin/pip" install -q scons "gdtoolkit==4.*" || exit 1
+  if [ -d "$REPO_WHEELS" ] && ls "$REPO_WHEELS"/*.whl >/dev/null 2>&1; then
+    echo "[toolchain] Python-Werkzeuge aus Repo-Wheels (offline)"
+    "$PY_VENV/bin/pip" install -q --no-index --find-links "$REPO_WHEELS" \
+      "gdtoolkit==4.*" scons || exit 1
+  else
+    "$PY_VENV/bin/pip" install -q scons "gdtoolkit==4.*" || exit 1
+  fi
 fi
 echo "[toolchain] bereit. Nutzung:"
 echo "  export GODOT_BIN=$GODOT_BIN"
