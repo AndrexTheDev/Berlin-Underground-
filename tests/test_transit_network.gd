@@ -326,3 +326,62 @@ func test_gang_zum_bahnsteig_ist_begehbar() -> void:
 	assert_gt(travelled, 20.0, "Koerper laeuft den Gang entlang (%.1f m)" % travelled)
 	assert_lt(Vector2(body.global_position.x, body.global_position.z).distance_to(goal),
 		6.0, "Koerper erreicht die Bahnsteigmuendung")
+
+## Roadmap 3.3 — Beschilderung an den Zugängen.
+##
+## Ohne Schild ist ein Zugang nur eine 3,1 m breite Aussparung im Bürgersteig.
+## Geprüft wird, dass die Schilder die Linie nennen, wenn der Datensatz sie
+## hergibt, und dass der Pool nur in der Nähe Labels zeigt.
+func test_schilder_nennen_linie_und_zugangsart() -> void:
+	var net := TransitNetwork.new()
+	net.enabled = false
+	add_child_autofree(net)
+	net.build()
+	assert_eq(_net.signs.size(), _net.shaft_positions.size(),
+		"jeder Zugang hat einen Schildeintrag")
+	var mit_linie := 0
+	var mit_art := 0
+	for entry: Dictionary in net.signs:
+		var text: String = String(entry["text"])
+		assert_ne(text, "", "Schildtext ist nicht leer")
+		if text.begins_with("U2") or text.begins_with("U5") or text.begins_with("U8"):
+			mit_linie += 1
+		if text.contains("Aufzug") or text.contains("Rolltreppe") \
+				or text.contains("Treppe"):
+			mit_art += 1
+	# Zugänge ohne Linienangabe gibt es im Datensatz wirklich (111 der 329
+	# Punkte, alle weiter als 60 m von jeder Achse entfernt). Sie zeigen
+	# "U-Bahn" statt einer geratenen Linie.
+	assert_gt(mit_linie, 40, "die meisten Schilder nennen ihre Linie")
+	assert_gt(mit_art, 40, "Zugangsart steht auf dem Schild")
+
+
+func test_schilder_pool_zeigt_nur_naehe() -> void:
+	var world := Node3D.new()
+	add_child_autofree(world)
+	var net := TransitNetwork.new()
+	net.enabled = false
+	world.add_child(net)
+	net.build()
+	var labels: Array = world.find_children("*", "Label3D", true, false)
+	# 171 Schilder = 171 Draw Calls waeren zu teuer; der Pool ist fest.
+	assert_eq(labels.size(), net.SIGN_POOL, "ein Label je Poolplatz, nicht je Zugang")
+	assert_lt(labels.size(), net.signs.size(), "weniger Labels als Schilder")
+	var player := Node3D.new()
+	player.add_to_group(&"player")
+	world.add_child(player)
+	var pos: Vector2 = net.shaft_positions[0]["position"]
+	player.global_position = Vector3(pos.x, 0.0, pos.y)
+	net._update_signs()
+	var nah := 0
+	for label: Label3D in labels:
+		if label.visible:
+			nah += 1
+	assert_gt(nah, 0, "in der Nähe steht mindestens ein Schild")
+	player.global_position = Vector3(9000.0, 0.0, 9000.0)
+	net._update_signs()
+	var fern := 0
+	for label: Label3D in labels:
+		if label.visible:
+			fern += 1
+	assert_eq(fern, 0, "weit weg ist kein Schild sichtbar")

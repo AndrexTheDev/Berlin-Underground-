@@ -64,6 +64,13 @@ const GANG_HEIGHT: float = 2.4
 const GANG_FUNNEL: float = 1.0
 ## Der Gang liegt um diesen Betrag hoeher als der Boden: sonst bildet seine
 ## Unterkante eine 40-cm-Stufe am Rampenende.
+## Wie viele Schilder gleichzeitig sichtbar sind. Jedes Label3D ist ein
+## eigener Draw Call; 171 Schilder ueber die ganze Stadt waeren 171 Draw Calls
+## fuer Text, den man aus der Ferne nicht liest.
+const SIGN_POOL: int = 12
+## Ab dieser Entfernung verschwindet ein Schild (Meter).
+const SIGN_RANGE: float = 28.0
+
 ## Laenge der offenen Muendung (ohne Waende/Decke) am Schachtende.
 const GANG_MOUTH: float = 4.0
 ## Laengste Verbindung Podest -> Bahnsteigachse (m).
@@ -100,6 +107,8 @@ var shafts: int = 0
 var shaft_without_gang: int = 0
 ## Fertige Verbindungsgaenge Schacht -> Bahnsteig.
 var gang_count: int = 0
+## Beschilderung je Zugang: {position, text, kind, line}.
+var signs: Array[Dictionary] = []
 ## Gangmuendung je Zugang, PRO SCHACHT indexiert (leer = kein Gang).
 ## Frueher eine separate Liste — die lief gegen `shaft_positions` auseinander,
 ## weil nicht jeder Zugang eine M16nde bekommt (gemessen: Ziel 1412 m weg).
@@ -125,6 +134,10 @@ var _cap_xforms: Array[Transform3D] = []
 ## (nie mehr als eine Handvoll Groessen — hier reicht eine Liste).
 var _gang_xforms: Array[Transform3D] = []
 var _gang_meshes: Array[Mesh] = []
+## Container der Beschilderung (wird mit dem Netz verworfen).
+var _signs_root: Node3D = null
+## Die Labels des Pools, der Reihe nach neu belegt.
+var _sign_labels: Array[Label3D] = []
 ## Bahnsteigdecks und Tunnelroehren je Linie: je EIN MultiMesh, damit die
 ## Linienfarbe erhalten bleibt (5 Linien = 5 statt 8x2 Draw Calls).
 var _deck_xforms: Dictionary = {}
@@ -136,9 +149,11 @@ var _serial: int = 0
 
 
 func _ready() -> void:
-	set_physics_process(false)
+	set_process(false)
 	if enabled:
 		build()
+		# Schilder nur nachfuehren, wenn es welche gibt.
+		set_process(not signs.is_empty())
 
 
 ## Baut das Netz. Rueckgabe: Anzahl der sichtbaren Knoten (0 = keine Daten).
@@ -153,6 +168,7 @@ func build() -> int:
 	add_child(_root)
 	_build_platforms(data.get("stops", []))
 	_build_shafts(data.get("stops", []))
+	_build_signs()
 	_build_multimeshes()
 	# Aussparungen VOR dem Bau der Chunk-Kollision bekannt machen. Die Chunks
 	# streamen nach, lesen die Liste also beim Anlegen.
@@ -169,6 +185,9 @@ func _reset() -> void:
 	shaft_positions.clear()
 	carve_rects.clear()
 	ChunkCollision.carve_rects = carve_rects
+	signs.clear()
+	_sign_labels.clear()
+	_signs_root = null
 	_step_xforms.clear()
 	_gang_xforms.clear()
 	_gang_meshes.clear()
@@ -381,6 +400,7 @@ func _build_shafts(stops: Array) -> void:
 		shafts += 1
 		shaft_positions.append({
 			"position": Vector2(x, z), "kind": kind, "line": line, "depth": depth,
+			"platform": _platform_label(target),
 		})
 
 
@@ -601,6 +621,174 @@ func _connect_shaft_to_platform(body: StaticBody3D, x: float, z: float,
 	gang_count += 1
 	_built_visuals += 1
 	return end
+
+
+## Wie ein Bahnsteig auf dem Schild heisst: Linie und Richtung.
+##
+## Der Datensatz kennt keine Stationsnamen (nur Linie und Lage), deshalb steht
+## auf dem Schild die Linie und die Himmelsrichtung — das ist die Angabe, die
+## man an einer echten U-Bahn-Treppe auch braucht, um die richtige Seite zu
+## nehmen.
+func _platform_label(target: Dictionary) -> String:
+	if target.is_empty():
+		return ""
+	var line: String = String(target.get("line", ""))
+	var center: Vector2 = target.get("center", Vector2.ZERO)
+	var axis: Vector2 = target.get("axis", Vector2.ZERO)
+	# Richtung der Bahnsteigachse als Himmelsrichtung, in die man faehrt.
+	var dir := "Mitte"
+	if axis.length() > 0.1:
+		var deg: float = rad_to_deg(atan2(axis.y, axis.x))
+		if deg > 135.0 or deg < -135.0:
+			dir = "West"
+		elif deg > 45.0:
+			dir = "Sued"
+		elif deg < -45.0:
+			dir = "Nord"
+		else:
+			dir = "Ost"
+	var suffix := ""
+	if center != Vector2.ZERO:
+		suffix = " (%d|%d)" % [int(center.x), int(center.y)]
+	return ("%s > %s%s" % [line, dir, suffix]).strip_edges()
+
+
+## Schild ueber jedem Zugang: Linie, Richtung und Zugangsart.
+##
+## Ohne Beschilderung findet man den Graben von der Strasse nicht — er ist nur
+## eine 3,1 m breite Aussparung im Buergersteig. Die Schilder haengen an EINEM
+## Container, damit sie zusammen mit dem Netz verworfen werden, und werden nur
+## gebaut, wenn Bilder gewuenscht sind.
+func _build_signs() -> void:
+	if not build_visuals or shaft_positions.is_empty():
+		return
+	_signs_root = Node3D.new()
+	_signs_root.name = "Signs"
+	_root.add_child(_signs_root)
+	for entry: Dictionary in shaft_positions:
+		var pos: Vector2 = entry["position"]
+		var kind: String = String(entry["kind"])
+		var line: String = String(entry["line"])
+		var platform: String = String(entry.get("platform", ""))
+		var text: String = ""
+		if platform != "":
+			text = platform
+		elif line != "":
+			text = line
+		else:
+			# Zugang ohne Linienangabe (111 der 329 Punkte): die naechste Linie
+			# im Umfeld ist die Angabe, die ein echtes Schild auch traegt.
+			var near_line: String = _nearest_line(pos)
+			text = near_line if near_line != "" else "U-Bahn"
+		# Zugangsart in Klammern: ein Aufzug ist fuer manche Spieler die einzige
+		# Moeglichkeit hinunter, das gehoert an das Schild.
+		var kind_label: String = _kind_label(kind)
+		if kind_label != "":
+			text += " [%s]" % kind_label
+		signs.append({"position": pos, "text": text, "kind": kind, "line": line})
+	# Nur ein fester Pool an Label3D-Knoten: sie werden beim Laufen auf die
+	# naechsten Zugaenge verteilt (siehe `_update_signs`). So kostet die
+	# Beschilderung SIGN_POOL Draw Calls statt einen je Zugang.
+	var pool: int = mini(SIGN_POOL, signs.size())
+	for i in pool:
+		var label := Label3D.new()
+		label.pixel_size = 0.004
+		label.font_size = 96
+		label.outline_size = 18
+		label.modulate = Color(0.98, 0.86, 0.20)
+		label.outline_modulate = Color(0.05, 0.05, 0.06)
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.visible = false
+		_signs_root.add_child(label)
+		_sign_labels.append(label)
+
+
+## Verteilt den Schilder-Pool auf die naechsten Zugaenge.
+##
+## Laeuft nur, wenn es Schilder gibt und ein Spieler in der Szene ist. Ohne
+## Spieler (Bench, Tests) bleibt der Pool aus — dann kostet die Beschilderung
+## nichts.
+func _process(_delta: float) -> void:
+	if _sign_labels.is_empty():
+		set_process(false)
+		return
+	_update_signs()
+
+
+## Setzt die sichtbaren Schilder auf den SIGN_POOL naechsten Zugaengen.
+func _update_signs() -> void:
+	var viewer := _viewer_position()
+	if viewer == Vector3.INF:
+		return
+	# Nachbarschaftsgitter waere hier Overkill: 171 Zugaege, einmal pro Frame
+	# eine Distanz — das ist billiger als jede Sortierung ueber Knoten.
+	var near: Array = []
+	for i in signs.size():
+		var pos: Vector2 = signs[i]["position"]
+		var d: float = Vector2(pos.x - viewer.x, pos.y - viewer.z).length()
+		if d < SIGN_RANGE:
+			near.append([d, i])
+	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for k in _sign_labels.size():
+		var label: Label3D = _sign_labels[k]
+		if k >= near.size():
+			label.visible = false
+			continue
+		var entry: Dictionary = signs[int(near[k][1])]
+		var pos: Vector2 = entry["position"]
+		label.text = String(entry["text"])
+		label.position = Vector3(pos.x + SHAFT_HALF_WIDTH + 0.6, 2.4, pos.y)
+		label.visible = true
+
+
+## Position des Spielers (oder einer Kamera). `Vector3.INF`, wenn keiner da ist.
+func _viewer_position() -> Vector3:
+	var tree := get_tree()
+	if tree == null:
+		return Vector3.INF
+	var players := tree.get_nodes_in_group("player")
+	if not players.is_empty():
+		var p: Node3D = players[0] as Node3D
+		if p != null and is_instance_valid(p):
+			return p.global_position
+	var cam := get_viewport().get_camera_3d() if get_viewport() != null else null
+	if cam != null:
+		return cam.global_position
+	return Vector3.INF
+
+
+## Linie des naechsten Bahnsteigs zu einer Position ("" wenn keiner nah ist).
+func _nearest_line(pos: Vector2) -> String:
+	var best: float = ACCESS_MAX_DISTANCE
+	var line: String = ""
+	for record: Dictionary in platforms:
+		if String(record["line"]) == "":
+			continue
+		# Abstand zur ACHSE, nicht zur Mitte: ein Zugang am Ende eines 120 m
+		# langen Bahnsteigs waere zur Mitte 173 m entfernt und faende seine
+		# eigene Linie nicht (gemessen: Schild zeigte "U-Bahn" statt "U8").
+		var a: Vector2 = record["a"]
+		var b: Vector2 = record["b"]
+		var d: float = pos.distance_to(Geometry2D.get_closest_point_to_segment(pos, a, b))
+		if d < best:
+			best = d
+			line = String(record["line"])
+	return line
+
+
+## Deutsche Bezeichnung der Zugangsart aus dem Datensatz.
+func _kind_label(kind: String) -> String:
+	match kind:
+		"lift":
+			return "Aufzug"
+		"escalator":
+			return "Rolltreppe"
+		"stairs":
+			return "Treppe"
+		"access":
+			return ""
+		_:
+			return ""
 
 
 ## Baut die gesammelten Treppen/Waende/Kappen als je EIN MultiMesh.

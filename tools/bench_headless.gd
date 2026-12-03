@@ -221,10 +221,19 @@ func _bench_world() -> void:
 		# "Node-Instanzen" und "Draw Calls" nicht verwechselt werden.
 		if not (node as GeometryInstance3D).visible:
 			invisible_count += 1
+	# Label3D ist KEIN MeshInstance3D, rendert aber trotzdem: ein eigenes
+	# Mesh mit Font-Atlas, also ein Draw Call je Schild. Vorher fehlte diese
+	# Zahl komplett in der Schaetzung (171 U-Bahn-Schilder = 171 Draw Calls,
+	# die niemand gesehen hat).
+	var label_count := 0
+	for node in main_node.find_children("*", "Label3D", true, false):
+		if (node as Label3D).visible:
+			label_count += 1
 	_results["multimesh_instances"] = mmi_count
 	_results["mesh_instances"] = mesh_count
 	_results["mesh_instances_invisible"] = invisible_count
-	_results["draw_calls_estimate"] = mmi_count + mesh_count - invisible_count
+	_results["label3d_instances"] = label_count
+	_results["draw_calls_estimate"] = mmi_count + mesh_count - invisible_count + label_count
 	# Aufschluesselung: woher kommen die Draw Calls?
 	var per_root := {}
 	for node in main_node.find_children("*", "MeshInstance3D", true, false):

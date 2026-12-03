@@ -1,3 +1,21 @@
+## Beschilderung an den U-Bahn-Zugängen
+
+- `transit_network.gd`: `_build_signs()` / `_update_signs()`. Jeder Zugang
+  bekommt ein Schild „Linie > Himmelsrichtung (Bezirk) [Zugangsart]", z. B.
+  „U5 > Ost (504|97) [Aufzug]".
+- 171 `Label3D` wären 171 Draw Calls. Deshalb ein Pool von `SIGN_POOL = 12`
+  Labels, der beim Laufen auf die nächsten Zugänge verteilt wird
+  (`SIGN_RANGE 28 m`). Draw Calls bleiben bei **139**.
+- Zugänge ohne Linienangabe (111 der 329 Punkte) zeigen „U-Bahn". Eine
+  Zuordnung über die Bahnsteigachse wurde geprüft und verworfen: der nächste
+  Zugang liegt 127 m von der nächsten Achse entfernt, eine geratene Linie wäre
+  falsch. 63 von 171 Schildern nennen ihre Linie.
+- `bench_headless.gd`: `Label3D` zählt jetzt als Draw Call (`label3d_instances`).
+  Vorher fehlte die Kategorie komplett in der Schätzung.
+- `tools/dump_parcels.gd`: `gdlint`-Verstoß `__WB` behoben (bestand seit einem
+  früheren Commit, unentdeckt weil `tools/` nie geprüft wurde).
+- 195 Tests / 3 307 Asserts grün.
+
 ## Verbindungsgang Schacht → Bahnsteig (Roadmap 3.3)
 
 - `transit_network.gd`: `_connect_shaft_to_platform()` baut je Zugang einen

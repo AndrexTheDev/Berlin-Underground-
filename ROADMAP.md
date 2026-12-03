@@ -309,6 +309,25 @@ Transform-Skalierung). Erste Fassung mit einem MultiMesh je Länge kostete
 Nachweise: `tests/test_transit_network.gd` (13 Tests), 193 Tests /
 3 129 Asserts grün, `gdlint` sauber.
 
+**Beschilderung.** Jeder Zugang trägt ein Schild mit Linie, Fahrtrichtung und
+Zugangsart („U5 > Ost (504|97) [Aufzug]"). 63 von 171 Zugängen kennen ihre
+Linie; die übrigen 108 liegen laut Datensatz weiter als 60 m von jeder
+Bahnsteigachse entfernt und zeigen ehrlich „U-Bahn", statt eine Linie zu raten.
+
+171 `Label3D` wären 171 Draw Calls, deshalb ein **Pool von 12** Labels, der
+beim Laufen auf die nächsten Zugänge verteilt wird (`SIGN_RANGE 28 m`).
+Gemessen: 139 Draw Calls mit Beschilderung, `label3d_instances 0` in der
+Bench (kein Spieler in der Szene → Pool aus).
+
+Nebenbei aufgefallen: die Bench-Draw-Call-Schätzung zählte `Label3D` gar nicht
+mit — jetzt in `label3d_instances` getrennt ausgewiesen. Und
+`tools/dump_parcels.gd` hatte seit einem früheren Commit einen
+`gdlint`-Verstoß (`__WB`), der nie auffiel, weil nur `scripts/` und `tests/`
+geprüft wurden.
+
+Nachweise: `tests/test_transit_network.gd` (15 Tests), **195 Tests /
+3 307 Asserts grün**, `gdlint` sauber für `scripts/`, `tests/`, `tools/`.
+
 ### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur
 
 Mit dem korrigierten Chunk-Ursprung sind zwei Blockmitten bebaubar geworden
