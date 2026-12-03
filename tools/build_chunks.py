@@ -1077,8 +1077,19 @@ def main(argv=None) -> int:
         os.makedirs(args.out, exist_ok=True)
     tex_uris = None
     if not args.verify and not args.no_textures and not args.embed_textures:
-        tex_uris = write_texture_files(args.out)
-        print("Texturen extern: %d Materialien -> %s" % (len(tex_uris), args.out))
+        if not load_texture_set():
+            # Still ohne Texturen zu backen war eine Falle: `tests/test_world_
+            # textures` prueft TEXCOORD_0/Texturen an den GLBs und schlug dann
+            # mit "hat TEXCOORD_0" fehl, obwohl der Bake "erfolgreich" war.
+            print("WARNUNG: kein Textursatz in %s — die Chunks bekommen nur "
+                  "Farbfaktoren (keine UVs, keine Normalen)." % TEXTURE_DIR)
+            print("         Vorher backen: tools/blender_bake_textures.py "
+                  "-- --out %s" % TEXTURE_DIR)
+            print("         Danach build_chunks.py erneut laufen lassen.")
+        else:
+            tex_uris = write_texture_files(args.out)
+            print("Texturen extern: %d Materialien -> %s"
+                  % (len(tex_uris), args.out))
     lod2_chunks = 0
     for cy in range(grid):
         for cx in range(grid):

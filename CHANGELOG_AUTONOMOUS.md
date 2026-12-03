@@ -1,3 +1,31 @@
+## Reihenfolge-Fehler in SETUP.md gefunden — im frischen Klon nachgestellt
+
+Beim Durchspielen von Stufe 2 **in einem echten Klon** (nicht in der
+Arbeitskopie mit Altbestand) fielen 2 Tests um:
+
+```
+Expected [<null>] to be anything but NULL:  B_klinker_53_-34 hat TEXCOORD_0
+```
+
+Ursache: meine Anleitung in `SETUP.md` ließ `build_chunks.py` **vor**
+`blender_bake_textures.py` laufen. Die Chunks lesen aber
+`assets/textures/manifest.json` — ohne Textursatz backen sie GLBs ohne
+`TEXCOORD_0`, ohne Normalen und ohne Texturbezug. Das Skript meldete trotzdem
+„erfolgreich"; aufgefallen wäre es erst beim Testlauf.
+
+**Zwei Korrekturen:**
+- `SETUP.md`: Texturen → Assets → **Chunks** (Reihenfolge begründet).
+- `build_chunks.py` warnt jetzt, wenn der Textursatz fehlt, und nennt den
+  Befehl, der ihn erzeugt. Silent-Fallback war hier die eigentliche Falle.
+- Neuer Test: `test_bake_warnt_bei_fehlendem_textursatz` prüft beides — die
+  Warnung im Skript und die Reihenfolge in `SETUP.md`.
+
+**Verifiziert im frischen Klon mit korrigierter Reihenfolge:** 223 → **224
+Tests, 224 bestanden**, 4902 Asserts, GLBs mit 22,9 KB statt 13,8 KB (die
+Differenz sind die Texturen).
+
+---
+
 ## Letzte Übergröße entfernt: Mond prozedural statt 6,1-MB-PNG
 
 Nach der Historie-Bereinigung blieb genau **eine** Datei über dem 1-MB-Limit:

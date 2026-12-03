@@ -98,3 +98,28 @@ func test_materials_carry_albedo_and_normal_texture() -> void:
 	assert_eq(with_albedo, total, "jedes Mesh hat eine Albedo-Textur")
 	assert_eq(with_normal, total, "jedes Mesh hat eine Normalmap")
 	assert_eq(sizes.keys(), [512], "Texturen sind 512 px breit")
+
+
+func test_bake_warnt_bei_fehlendem_textursatz() -> void:
+	# Im Test nachgestellt: Bake OHNE vorher gebackene Texturen erzeugt GLBs
+	# ohne TEXCOORD_0 und ohne Texturen — und meldete frueher trotzdem
+	# "erfolgreich". Erst dieser Testlauf fiel dann um. `build_chunks.py`
+	# gibt jetzt eine Warnung mit dem richtigen Befehl aus; SETUP.md nennt die
+	# Reihenfolge (Texturen -> Chunks).
+	var f := FileAccess.open("res://tools/build_chunks.py", FileAccess.READ)
+	assert_not_null(f, "build_chunks.py lesbar")
+	if f == null:
+		return
+	var text := f.get_as_text()
+	assert_true(text.contains("WARNUNG: kein Textursatz"),
+		"der Bake warnt, wenn der Textursatz fehlt")
+	assert_true(text.contains("blender_bake_textures.py"),
+		"die Warnung nennt den Befehl, der den Textursatz erzeugt")
+	var setup := FileAccess.get_file_as_string("res://SETUP.md")
+	# Reihenfolge in SETUP.md: Texturen muessen VOR den Chunks stehen.
+	var tex_pos: int = setup.find("blender_bake_textures.py")
+	var chunk_pos: int = setup.find("build_chunks.py --out worlds/chunks")
+	assert_gt(tex_pos, 0, "SETUP.md nennt den Textur-Bake")
+	assert_gt(chunk_pos, 0, "SETUP.md nennt den Chunk-Bake")
+	assert_lt(tex_pos, chunk_pos,
+		"SETUP.md backt Texturen VOR den Chunks (sonst GLBs ohne UVs)")

@@ -61,14 +61,18 @@ export GODOT_BIN=build/toolchain/godot/godot
 PY=build/toolchain/py/venv/bin/python
 BPY="env LD_LIBRARY_PATH=build/toolchain/bpy/stubs build/toolchain/bpy/venv/bin/python"
 
-# 1) 100 GLB-Chunks (inkl. LoD2, Spree, Brücken) — ~20 s
-$PY tools/build_chunks.py --out worlds/chunks --chunks 10
+# 1) PBR-Texturen ZUERST (albedo + normal + manifest.json)
+$BPY tools/blender_bake_textures.py -- --out assets/textures
 
 # 2) Spiel-Assets über bpy: Props, Gibs, Fahrzeuge, Hero, Skyline
 $BPY tools/blender_export.py -- --mode all --out assets
 
-# 3) PBR-Texturen (albedo + normal + manifest.json)
-$BPY tools/blender_bake_textures.py -- --out assets/textures
+# 3) 100 GLB-Chunks (inkl. LoD2, Spree, Brücken) — ~20 s
+#    MUSS NACH 1) LAUFEN: die Chunks lesen assets/textures/manifest.json ein.
+#    In der falschen Reihenfolge entstehen GLBs ohne TEXCOORD_0 und ohne
+#    Texturen — der Bake meldet trotzdem Erfolg, erst test_world_textures
+#    schlägt fehl (im Test nachgestellt).
+$PY tools/build_chunks.py --out worlds/chunks --chunks 10
 
 # 4) Klassen neu registrieren, dann starten
 "$GODOT_BIN" --headless --path . --import
