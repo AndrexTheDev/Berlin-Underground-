@@ -24,6 +24,10 @@ const LOD_FAR: float = 420.0
 var coord: Vector2i = Vector2i.ZERO
 var building_count: int = 0
 var prop_count: int = 0
+## Ampel-Linsenpositionen (Weltkoordinaten) mit Farbe — fuer das Ticken beim
+## Umschalten. Der Generator kennt die Linsen, der AudioDirector spielt sie.
+var ampel_lenses: Array[Vector3] = []
+var ampel_lens_green: Array[bool] = []
 ## Anzahl der Pflasterstreifen (Nebenstrassen) in diesem Chunk.
 var side_street_instances: int = 0
 ## Anzahl der Strassenmoebel je Art (aus `StreetFurniture.counts`).
@@ -304,6 +308,11 @@ func _build_street_furniture() -> void:
 	chunk_root.add_child(furniture)
 	furniture.build(coord, position, WorldBuilder)
 	furniture_count = furniture.counts.duplicate()
+	ampel_lenses.clear()
+	ampel_lens_green.clear()
+	for xf: Vector3 in furniture.ampel_lens_positions:
+		ampel_lenses.append(position + xf)
+	ampel_lens_green.assign(furniture.ampel_lens_green)
 
 
 # ------------------------------------------------------ Strassenmarkierung

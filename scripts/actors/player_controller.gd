@@ -291,6 +291,37 @@ func _unhandled_input(event: InputEvent) -> void:
 		camera_pivot.rotation.x = _pitch
 
 
+## Schrittgeraeusch nach Untergrund: auf Kopfsteinpflaster klingt der Schritt
+## dumpf, auf Asphalt hell. Der Takt kommt aus der Geschwindigkeit, nicht aus
+## einem Timer — so laufen Schritt und Bewegung synchron.
+##
+## Prozeduraler Sound statt Asset (`AudioDirector` synthetisiert beide Klaenge
+## beim Start), und die Materialwahl kommt aus derselben Quelle wie die Optik
+## (`WorldBuilder.is_inner_street`).
+const STEP_INTERVAL: float = 0.42
+
+
+func _update_footstep_sound(delta: float) -> void:
+	if not is_on_floor():
+		_step_accum = 0.0
+		return
+	var tempo: float = Vector2(velocity.x, velocity.z).length()
+	if tempo < 0.6:
+		_step_accum = 0.0
+		return
+	_step_accum += delta * (tempo / 4.0)
+	if _step_accum < STEP_INTERVAL:
+		return
+	_step_accum = 0.0
+	var key: StringName = &"footstep"
+	if WorldBuilder.is_inner_street(global_position.x, global_position.z):
+		key = &"cobble_step"
+	AudioDirector.play_at(key, global_position, 0.30, randf_range(1.25, 1.45))
+
+
+var _step_accum: float = 0.0
+
+
 func _physics_process(delta: float) -> void:
 	if current_vehicle != null:
 		return
@@ -344,6 +375,7 @@ func _physics_process(delta: float) -> void:
 	if is_on_floor() and Input.is_action_just_pressed("jump"):
 		velocity.y = jump_velocity
 		AudioDirector.play_at(&"footstep", global_position, 0.35, 1.4)
+	_update_footstep_sound(delta)
 	move_and_slide()
 	# Absturzschutz: unter y = -50 wird der Spieler zurueckgesetzt (kein Softlock).
 	if global_position.y < -50.0:

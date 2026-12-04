@@ -1,3 +1,40 @@
+## Strassenklang — Ampelmännchen, BSR-Deckel, Pflaster, Stadtbett
+
+Das Straßenbild war bisher **stumm**: Optik und Licht standen, aber es gab
+keinen Klang, der zu ihnen gehörte. Alles synthetisiert (`AudioStreamWAV`,
+Sinus + Rauschen) — weiterhin keine Audiodatei im Repo.
+
+### Was neu ist
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Synthese | `scripts/game/audio_director.gd` | `ampel_rot`, `ampel_gruen` (Ticken), `bsr_deckel`, `cobble_step`, `city_ambience` (Loop ueber `_synth_loop`) |
+| Ampeln | `scripts/world/street_furniture.gd` | `ampel_lens_positions` / `ampel_lens_green` — der Generator kennt die Linsen (MultiMesh-Instanzen sind headless nicht lesbar) |
+| Chunk | `scripts/world/chunk_generator.gd` | reicht die Linsen in Weltkoordinaten weiter |
+| Spiel | `scripts/main.gd` | `_collect_ampels()`, `_tick_ampeln()` (eine Ampel je Chunk alle 6 s, deterministisch aus der Koordinate), `_build_ambience()` |
+| Spieler | `scripts/actors/player_controller.gd` | `_update_footstep_sound()` — Takt aus der Geschwindigkeit, Klang aus dem Untergrund (Pflaster vs. Asphalt) |
+
+### Gemessen (dieser Lauf)
+
+| Pruefung | Ergebnis |
+|---|---|
+| Tests gesamt | **394** in 50 Skripten, **367 gruen**, 27 pending, **6 481 Asserts**, 0 Fehler, beide Renderer |
+| Spielstart `--quit-after 500` | **0** Warnungen, **0** Fehler (dreimal hintereinander) |
+| Stream-Katalog | **23 Klaenge** (vorher 18), 24 Player im Pool |
+| Ampel-Linsen im Startchunk | je Ampel eine Position, alle ueber 3 m Hoehe |
+| Stadtbett | Loop ueber 44 100 Samples (2 s), `LOOP_FORWARD` |
+
+### Ein Fehler: der Loop hinterliess ein Objekt-Leck
+
+Ein im Start gespielter 2D-`AudioStreamPlayer` erschien beim Beenden als
+**„2 ObjectDB instances were leaked"** (`AudioStreamWAV` + `AudioStreamPlaybackWAV`).
+Die erste Diagnose („`get_output_device_list()` ist im Sandbox leer") war
+**falsch** — gemessen meldet Godot dort `["Default"]` mit dem Treiber `Dummy`.
+Der Loop startet jetzt nur, wenn der Treiber **nicht** `Dummy` ist; danach
+dreimal hintereinander 0 Warnungen.
+
+---
+
 ## Lichtpool-Cache und ein Waechter gegen stille Test-Luecken
 
 Der Lichtpool sortierte 203 Laternenkandidaten **jedes Mal**, wenn `_process`

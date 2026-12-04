@@ -32,6 +32,12 @@ const MAX_PER_KIND := {
 
 var seed_value: int = 0
 var chunk_coord: Vector2i = Vector2i.ZERO
+## Positionen der Ampel-Linsen im Chunk (lokal) und ihre Farbe. Der
+## Chunk-Generator meldet sie an den AudioDirector weiter; ohne diese Liste
+## wuesste niemand, wo die Ampeln stehen (MultiMesh-Instanzen sind headless
+## nicht lesbar).
+var ampel_lens_positions: Array[Vector3] = []
+var ampel_lens_green: Array[bool] = []
 ## Statistik nach dem Bau: {art: anzahl}
 var counts: Dictionary = {}
 
@@ -161,8 +167,12 @@ func _add_ampel_lenses(ampeln: Array[Transform3D], rng: RandomNumberGenerator) -
 		var linse := Transform3D(xf.basis, xf.origin + vorne + Vector3(0, 3.62, 0))
 		if rng.randf() < 0.7:
 			gruen.append(linse)
+			ampel_lens_green.append(true)
 		else:
 			rot.append(linse)
+			ampel_lens_green.append(false)
+		# `linse.origin` enthaelt die 3,62 m bereits (oben addiert).
+		ampel_lens_positions.append(linse.origin)
 	_add_lens_multi("AmpelLinsenGruen", gruen, ProceduralTextures.ampelmann(true),
 		Color(0.10, 0.95, 0.30))
 	_add_lens_multi("AmpelLinsenRot", rot, ProceduralTextures.ampelmann(false),

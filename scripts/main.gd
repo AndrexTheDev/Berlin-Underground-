@@ -37,6 +37,11 @@ var sky: Node = null
 var weather: WeatherSystem = null
 var _pawns_spawned: bool = false
 var _spawned_prop_chunks: Dictionary = {}
+## Ampel-Linsen je Chunk: {coord: {orte: Array[Vector3], gruen: Array[bool], takt: float}}
+var _ampel_licht: Dictionary = {}
+## Stadtgrundbett (synthetisiertes Fernverkehrs-Rauschen), laeuft als Loop.
+var _ambience: AudioStreamPlayer = null
+var _ambience_started: bool = false
 var prop_count: int = 0
 
 ## Strassenobjekte: Muelltonnen, Kisten, Faesser, Fahrraeder, Stuehle, Schilder.
@@ -68,6 +73,7 @@ func _ready() -> void:
 	_build_mission_scenes()
 	_build_atmosphere()
 	_build_light_zones()
+	_build_ambience()
 	# Werkbank-Zustand an das Speichersystem haengen: das SaveSystem kennt die
 	# Werkbank nicht (keine Szenenabhaengigkeit), bekommt sie aber ueber diese
 	# beiden Callables beim Speichern gereicht.
@@ -132,11 +138,50 @@ func _collect_lamps(chunk_node: Node3D) -> void:
 	# fuellen. Die Ampel-Masten tragen ohnehin kein Laternenlicht.
 
 
+## Ampel-Linsen eines geladenen Chunks an den AudioDirector melden. Ohne das
+## tickt beim Umschalten nichts — und das Ticken der Ost-Ampeln ist eines der
+## wenigen Geraeusche, die eine Berliner Strasse unverwechselbar machen.
+func _collect_ampels(chunk_node: Node3D) -> void:
+	var coord: Vector2i = coord_from_chunk_name(chunk_node.name)
+	if not "ampel_lenses" in chunk_node:
+		return
+	var orte: Array = chunk_node.get("ampel_lenses")
+	var farben: Array = chunk_node.get("ampel_lens_green")
+	_ampel_licht[coord] = {"orte": orte, "gruen": farben, "takt": 0.0}
+
+
+## Ampeln ticken: alle paar Sekunden schaltet eine um. Der Zustand ist
+## zufaellig, aber deterministisch aus der Chunk-Koordinate — beim Zurueckkommen
+## tickt dieselbe Ampel im selben Rhythmus.
+func _tick_ampeln(delta: float) -> void:
+	if _ampel_licht.is_empty():
+		return
+	for coord: Vector2i in _ampel_licht:
+		var eintrag: Dictionary = _ampel_licht[coord]
+		eintrag["takt"] = float(eintrag.get("takt", 0.0)) + delta
+		if float(eintrag["takt"]) < 6.0:
+			continue
+		eintrag["takt"] = 0.0
+		var orte: Array = eintrag.get("orte", [])
+		if orte.is_empty():
+			continue
+		# EINE Ampel dieses Chunks tickt, die naechste beim naechsten Mal —
+		# alle gleichzeitig waere ein Metronom.
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(coord) ^ int(Time.get_ticks_msec() / 6000)
+		var idx: int = rng.randi_range(0, orte.size() - 1)
+		var gruen: Array = eintrag.get("gruen", [])
+		var ist_gruen: bool = bool(gruen[idx]) if idx < gruen.size() else true
+		AudioDirector.play_at(&"ampel_gruen" if ist_gruen else &"ampel_rot",
+			orte[idx], 0.55, rng.randf_range(0.96, 1.05))
+
+
 ## Chunk entladen: seine Laternen aus dem Licht-Pool nehmen.
 func _on_chunk_unloaded(coord: Vector2i) -> void:
 	_spawned_prop_chunks.erase(coord)
 	if light_zones != null:
 		light_zones.clear_chunk_lamps(coord)
+	_ampel_licht.erase(coord)
 
 
 ## "Chunk_4_5" -> Vector2i(4, 5). Fuer die Chunk-Buchhaltung der Laternen.
@@ -198,6 +243,49 @@ func _build_atmosphere() -> void:
 		player.global_position.x if player != null else 0.0,
 		player.global_position.z if player != null else 0.0)
 	_atmosphere_timer = 0.0
+
+
+## Stadtgrundbett: ein leiser, geloopter Rauschanteil, damit die Stadt nicht
+## still steht, wenn niemand in der Naehe ist. 2D-Player (kein 3D-Positional),
+## weil es von ueberall kommt — ein 3D-Player waere an einen Ort gebunden.
+##
+## Bewusst OHNE `play()` im Start: in der Headless-Pruefung hinterliess ein
+## laufender 2D-Player bei `--quit-after` den Stream samt Playback als
+## "2 ObjectDB instances were leaked" (gemessen). Ohne echte Audioausgabe
+## (Sandbox) ist der Loop ohnehin nicht hoerbar; `_process` startet ihn erst,
+## wenn die Audioausgabe Treiber meldet.
+func _build_ambience() -> void:
+	var stream: AudioStreamWAV = AudioDirector.get_stream(&"city_ambience")
+	if stream == null:
+		return
+	_ambience = AudioStreamPlayer.new()
+	_ambience.name = "CityAmbience"
+	_ambience.stream = stream
+	_ambience.volume_db = -14.0
+	add_child(_ambience)
+
+
+## Beim Verlassen der Szene den Loop stoppen: ein laufender
+## `AudioStreamPlaybackWAV` haelt Stream und Playback am Leben und erscheint im
+## Shutdown als "2 ObjectDB instances were leaked" (gemessen). Stoppen gibt
+## beide frei.
+func _exit_tree() -> void:
+	if _ambience != null and _ambience.playing:
+		_ambience.stop()
+
+
+## Startet das Stadtbett, sobald es eine echte Audioausgabe gibt. Im
+## Headless-Lauf bleibt es aus (kein Treiber, kein Ton).
+func _ensure_ambience_playing() -> void:
+	if _ambience == null or _ambience.playing or _ambience_started:
+		return
+	# Der Dummy-Treiber (headless/CI) hat zwar ein Geraet in der Liste, gibt aber
+	# keinen Ton aus — dort startet der Loop nicht, sonst haengt er beim Beenden
+	# als Objekt-Leck im Shutdown (gemessen).
+	if AudioServer.get_driver_name() == "Dummy":
+		return
+	_ambience.play()
+	_ambience_started = true
 
 
 func _find_environment() -> Environment:
@@ -414,6 +502,8 @@ func _process(delta: float) -> void:
 	# Atmosphaere: Nebel, Lichtfarbe und Glow folgen der Tageszeit. 2x pro
 	# Sekunde reicht — ein langsamer Tageslauf braucht keine Framegenauigkeit,
 	# und jede Neuberechnung setzt Materialeigenschaften neu.
+	_tick_ampeln(delta)
+	_ensure_ambience_playing()
 	_atmosphere_timer -= delta
 	if _atmosphere_timer <= 0.0:
 		_atmosphere_timer = 0.5
@@ -511,6 +601,7 @@ func _on_chunk_loaded(coord: Vector2i) -> void:
 			break
 	if chunk_node != null:
 		_collect_lamps(chunk_node)
+		_collect_ampels(chunk_node)
 	if not spawn_props or _spawned_prop_chunks.has(coord):
 		return
 	if chunk_node == null:

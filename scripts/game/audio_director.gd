@@ -93,6 +93,21 @@ func _build_streams() -> void:
 	_streams[&"piss"] = _synth(1150.0, 1.0, 0.4, 0.35)
 	# Anzuenden der Benzinspur: tiefes Wusch plus Rauschen.
 	_streams[&"fire_whoosh"] = _synth(220.0, 0.85, 0.55, 0.8)
+	# --- Strassenbild-Runde -------------------------------------------------
+	# Ampelmännchen-Ticken beim Umschalten: das trockene Doppelklicken der
+	# Ost-Ampeln, hoch und kurz. Zwei Toene, damit es nicht wie ein Metronom
+	# klingt (der Wechsel zwischen Rot und Gruen ist ein anderer Ton).
+	_streams[&"ampel_rot"] = _synth(1320.0, 0.02, 0.05, 0.28)
+	_streams[&"ampel_gruen"] = _synth(1760.0, 0.02, 0.05, 0.24)
+	# BSR-Muelltonne: Blechdeckel auf Blech, kurz und scheppernd.
+	_streams[&"bsr_deckel"] = _synth(540.0, 0.55, 0.12, 0.45)
+	# Kopfsteinpflaster unter Reifen/Fuessen: dumpfes Mahlen statt Asphalt-
+	# Klacken. Eigener Kanal, weil das Material den Klang macht, nicht das
+	# Ereignis.
+	_streams[&"cobble_step"] = _synth(190.0, 0.75, 0.07, 0.30)
+	# Ferne Stadt: ein weiches, tiefes Rauschen als Grundbett (Verkehr in der
+	# Ferne). Wird als Loop gespielt, nicht als Einmal-Effekt.
+	_streams[&"city_ambience"] = _synth_loop(96.0, 0.92, 2.0, 0.22)
 
 
 func _synth(freq: float, noise_mix: float, decay: float, volume: float) -> AudioStreamWAV:
@@ -115,6 +130,18 @@ func _synth(freq: float, noise_mix: float, decay: float, volume: float) -> Audio
 	stream.mix_rate = STREAM_RATE
 	stream.stereo = false
 	stream.data = data
+	return stream
+
+
+## Endlos-Schleife fuer das Stadtgrundbett: dieselbe Synthese, aber ohne
+## abklingende Huelle — sonst waere die Stadt alle zwei Sekunden still.
+## `AudioStreamWAV.loop_mode` macht daraus einen nahtlosen Loop.
+func _synth_loop(freq: float, noise_mix: float, length: float,
+		volume: float) -> AudioStreamWAV:
+	var stream: AudioStreamWAV = _synth(freq, noise_mix, length, volume)
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = int(STREAM_RATE * length)
 	return stream
 
 
