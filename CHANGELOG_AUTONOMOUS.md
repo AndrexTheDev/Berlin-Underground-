@@ -33,6 +33,18 @@ unangetastet, bis er wieder im Baum ist.
 Stand danach: **234 Tests, 4 942 Asserts, beide Renderer, 0 Engine-Fehler,
 zwei Läufe hintereinander.**
 
+**Restliche Stellen bewusst nicht angefasst.** Ein Durchlauf über alle
+`global_position`/`global_transform`-Zugriffe findet 109 ohne
+`is_inside_tree()`-Wächter. Davon sind die meisten harmlos (Zugriff auf
+`self` oder auf Objekte, die per `add_child()` gerade eingehängt wurden).
+Die kritischen sind die über Gruppen-Iteration:
+`fire_system` (Polizei als Zeugen), `traffic_manager` (Spawn-Freiraum),
+`skateboard_system` (Abschleppen). Gemessen im Normalbetrieb:
+**0 von 72 Props außerhalb des Baums** — die Stellen sind nur während des
+Szenenabbaus erreichbar, also nicht im Spiel. Sie umzubauen hieße,
+Verhalten zu ändern, das niemand auslösen kann; das ist kein Fortschritt,
+sondern Risiko.
+
 ## Es gab keinen Weg, das Spiel zu beenden
 
 Audit der Laufzeit statt der Tests: `main.tscn` headless gestartet und alle
