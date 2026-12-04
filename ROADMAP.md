@@ -14,7 +14,7 @@ Werkbank im Unterschlupf (E), fuenf Aufsatz-Slots (Optik, Muendung,
 Underbarrel, Magazin, Schaft), Dead-Rising-Kombis aus Griff + Kopf — freies
 Tape-Together **und** fuenf benannte Blueprints. Alles prozedural.
 
-**Gemessen:** 291 Tests / 264 gruen / 5 066 Asserts, beide Renderer gruen,
+**Gemessen:** 293 Tests / 266 gruen / 5 081 Asserts, beide Renderer gruen,
 Spielstart 0 Warnungen, Werkbank 12 sichtbare Meshes und 0,13 ms Bauzeit,
 9 geteilte Materialien fuer 30 Meshes. Details und die vier gefundenen Fehler
 stehen im `CHANGELOG_AUTONOMOUS.md`.

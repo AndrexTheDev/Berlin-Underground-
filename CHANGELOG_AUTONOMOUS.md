@@ -23,7 +23,7 @@ nur die Architektur der Vorbilder: `Marker3D`-Sockets je Aufsatzplatz,
 
 | Pruefung | Ergebnis |
 |---|---|
-| Tests gesamt | **291** in 36 Skripten, **264 gruen**, 27 pending, **5 066 Asserts**, 0 Fehler |
+| Tests gesamt | **293** in 37 Skripten, **266 gruen**, 27 pending, **5 081 Asserts**, 0 Fehler |
 | Beide Renderer | `mobile` und `gl_compatibility` gruen |
 | Spielstart `--quit-after 400` | **0** Warnungen, **0** Fehler |
 | Draw-Call-Budget der Werkbank | **12 sichtbare Meshes**, Bau **0,13 ms** |
@@ -31,6 +31,7 @@ nur die Architektur der Vorbilder: `Marker3D`-Sockets je Aufsatzplatz,
 | Kombi bauen | **0,44 ms** pro Kombi (inkl. Rad-Eintrag) |
 | Aufsatz montieren | **0,058 ms** |
 | Werkbank-Erreichbarkeit | **2,08 m** Abstand, Interaktions-Ray reicht 3,4 m |
+| F5/F9 mit Werkbank | gebaute Waffe und Aufsatz kommen zurueck, zweimal F9 ergibt keine doppelten Waffen |
 
 ### Vier Fehler, die erst die Messung gezeigt hat
 
