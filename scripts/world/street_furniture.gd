@@ -36,6 +36,12 @@ var chunk_coord: Vector2i = Vector2i.ZERO
 ## Chunk-Generator meldet sie an den AudioDirector weiter; ohne diese Liste
 ## wuesste niemand, wo die Ampeln stehen (MultiMesh-Instanzen sind headless
 ## nicht lesbar).
+## Position jedes Graffiti-Strichs (lokal) — fuer Tests und Diagnose. Ohne
+## diese Liste waere nicht messbar, ob die Tags wirklich an einer Wand sitzen.
+## Positionen in WELTkoordinaten (der Graffiti-Anker wird aus Weltpunkten
+## gerechnet, nicht aus Chunk-lokalen).
+var graffiti_positions: Array[Vector3] = []
+
 var ampel_lens_positions: Array[Vector3] = []
 var ampel_lens_green: Array[bool] = []
 ## Statistik nach dem Bau: {art: anzahl}
@@ -220,14 +226,19 @@ static func _lens_material(textur: Texture2D, farbe: Color) -> StandardMaterial3
 
 
 # --- Graffiti -------------------------------------------------------------
-## Graffiti sitzen in den unteren 2,5 m einer Fassade, die an eine
-## **Nebenstrasse** grenzt. Auf der Hauptstrasse waere das unrealistisch — dort
-## wird geputzt, in den Nebenstrassen nicht.
+## Graffiti sitzen in den unteren 2,5 m einer Fassade. Statt eines
+## Spline-Meshes (teuer, eigenes Material pro Tag) wird ein MultiMesh aus
+## flachen Quadern an die Wand gelegt: 3-6 Striche je Tag, leicht gedreht, in
+## 4 Farben. Das ist derselbe Look wie ein gemaltes Tag und kostet einen
+## Draw Call fuer den ganzen Chunk.
 ##
-## Statt eines Spline-Meshes (teuer, eigenes Material pro Tag) wird ein
-## MultiMesh aus flachen Quadern an die Wand gelegt: 3-6 Striche je Tag, leicht
-## gedreht, in 4 Farben. Das ist derselbe Look wie ein gemaltes Tag und kostet
-## einen Draw Call fuer den ganzen Chunk.
+## **Der Fehler dieser Funktion (gefunden per Messung):** sie suchte „einen
+## Punkt auf dem Gehweg" und schob ihn 2,4-3,6 m in Richtung Strasse — das
+## ist die FALSSCHE Richtung. Gemessen lagen **0 von 450** Strichen in einem
+## Gebaeude, der weiteste 383 m von der naechsten Wand entfernt (die 2,4 m
+## trafen einfach den Buergersteig, und an einer Chunkkante die Nachbarstrasse).
+## Jetzt kommt die Wand aus dem Parzellendatensatz: `facade_point_near()`
+## liefert Kantenpunkt und Aussennormale, der Strich liegt 3 cm davor.
 func _build_graffiti(origin: Vector3, world: WorldBuilder,
 		rng: RandomNumberGenerator) -> void:
 	var half: float = WorldBuilder.CHUNK_SIZE * 0.5
@@ -238,33 +249,30 @@ func _build_graffiti(origin: Vector3, world: WorldBuilder,
 		versuche += 1
 		var wx: float = origin.x + rng.randf_range(-half, half)
 		var wz: float = origin.z + rng.randf_range(-half, half)
-		if not world.is_sidewalk(wx, wz):
+		# Nur an Stellen, die man von der Strasse aus sieht: Gehweg, nicht
+		# mitten im Block.
+		if not world.is_sidewalk(wx, wz) or world.is_street(wx, wz):
 			continue
-		# Wand in der Naehe suchen: die Gehwegkante ist der beste Anker, den
-		# WorldBuilder hergibt. Ein Tag sitzt an der Wand dahinter.
-		if world.is_street(wx, wz):
+		var wand: Dictionary = WorldBuilder.facade_point_near(wx, wz, 9.0)
+		if not bool(wand.get("found", false)):
 			continue
-		var lx: float = wx - origin.x
-		var lz: float = wz - origin.z
-		# Blickrichtung zur naechsten Strasse bestimmt die Wandnormalen.
-		var naechste: Vector3 = world.nearest_street_point(Vector3(wx, 0, wz))
-		var zur_strasse: Vector3 = (naechste - Vector3(wx, 0, wz))
-		zur_strasse.y = 0.0
-		if zur_strasse.length_squared() < 0.04:
+		# Die Wand liegt maximal 9 m weg; weiter draussen ist es kein Tag an
+		# dieser Strasse mehr.
+		var normale: Vector3 = wand["normal"]
+		if normale.length_squared() < 0.5:
 			continue
-		# Die Wand zeigt zur Strasse (Normale = Richtung Strasse).
-		var normale: Vector3 = zur_strasse.normalized()
+		# 3 cm vor der Wand, damit die Quader nicht in der Fassade stecken.
+		var anker: Vector3 = (wand["point"] as Vector3) + normale * 0.03
 		var rechts: Vector3 = normale.cross(Vector3.UP).normalized()
-		var tiefe: float = 2.4 + rng.randf() * 1.2
-		var wand: Vector3 = Vector3(wx, 0.0, wz) + normale * tiefe
-		# Winkel, damit das Tag an der Wand liegt (Basis aus rechts/up/normale).
 		var basis := Basis(rechts, Vector3.UP, normale)
 		# Nie ueber den Deckel hinaus: ein Tag besteht aus 3-6 Strichen, und ohne
 		# Begrenzung kam der Chunk gemessen auf 20 statt 18 Striche.
 		var anzahl: int = mini(rng.randi_range(3, 6),
 			int(MAX_PER_KIND["graffiti"]) - tags.size())
 		for i in anzahl:
-			var versatz: Vector3 = rechts * rng.randf_range(-0.8, 0.8) \
+			# Quer nur ±0,45 m: bei ±0,8 m rutschte gemessen jeder 12. Strich
+			# ueber das Fassadenende hinaus (0,53-0,75 m neben der Wand).
+			var versatz: Vector3 = rechts * rng.randf_range(-0.45, 0.45) \
 				+ Vector3.UP * rng.randf_range(0.55, 2.45)
 			var skala := Basis.IDENTITY.scaled(Vector3(
 				rng.randf_range(0.10, 0.30),
@@ -272,8 +280,12 @@ func _build_graffiti(origin: Vector3, world: WorldBuilder,
 				0.02))
 			var dreh := Basis.IDENTITY.rotated(normale,
 				rng.randf_range(-0.9, 0.9))
-			var xf := Transform3D(basis * dreh * skala, wand + versatz)
+			var xf := Transform3D(basis * dreh * skala, anker + versatz)
 			tags.append(xf)
+			# `anker` rechnet bereits in Weltkoordinaten (wx/wz kommen aus
+			# origin + Zufall); ein zweites +origin verschiebt die Liste um eine
+			# Chunkbreite (gemessen: Tag bei z = 157 in Chunk 5,5 mit Mitte 75).
+			graffiti_positions.append(xf.origin)
 			farben.append(_graffiti_color(rng))
 	if tags.is_empty():
 		return

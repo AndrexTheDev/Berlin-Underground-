@@ -14,7 +14,7 @@ Ampelmännchen, BSR-Muelleimer, Poller, Kopfsteinpflaster, Graffiti,
 POLIZEI-/TAXI-Beschriftung, bedeckter Himmel, Zonennebel, nasser Asphalt und
 warmes Laternenlicht — alles prozedural und in den vorhandenen Chunks.
 
-**Gemessen:** 394 Tests / 367 gruen / 6 481 Asserts (beide Renderer),
+**Gemessen:** 399 Tests / 372 gruen / 6 577 Asserts (beide Renderer),
 Spielstart 0 Warnungen, 61 Ampeln + 195 Muelleimer + 249 Poller + 173 Buegel +
 505 Graffiti-Striche in 25 Chunks, 7 Texturen mit 0,68 MB, Atmosphaere 8,1 us
 pro Aufruf, Lichtpool 25,4 us fuer 203 Kandidaten, 12 aktive Lichter am Start.
@@ -28,6 +28,7 @@ in GDScript und Python identisch.
 | ~~Kopfsteinpflaster in Nebenstrassen sichtbar~~ | **ERLEDIGT**: `_build_side_streets()` legt zwei gekreuzte Pflasterstreifen je Chunk, 2 je Chunk gemessen, Bodenhoehe 0,020 m |
 | ~~Passanten auf dem Buergersteig~~ | **ERLEDIGT**: `sidewalk_point_near()` + `SIDEWALK_WANDER_SHARE = 0.7`, gemessen > 85 % der Ziele auf dem Gehweg, 0 Ziele im Wasser |
 | ~~Lichtpool ohne Neusortierung~~ | **ERLEDIGT**: Cache haelt die Auswahl bis 3 m Bewegung, gemessen 33,0 -> 12,2 us (Faktor 2,7), 1 statt 100 Sortierungen |
+| ~~Graffiti an echten Fassaden~~ | **ERLEDIGT**: `facade_point_near()` liefert Kantenpunkt + Aussennormale, gemessen **450 von 450** Strichen an einer Wand (vorher 0), Höhe 0,55–2,45 m |
 | Sichtpruefung am Bildschirm | Screenshot-Export mit echten Treibern (Sandbox hat nur `dummy`) zeigt Ampelmännchen und POLIZEI-Band lesbar |
 | Klang am Ohr pruefen | `city_ambience` ist auf echter Hardware hoerbar (Sandbox hat nur den `Dummy`-Audiotreiber), Ampel-Ticken im 6-s-Takt nachweisbar |
 

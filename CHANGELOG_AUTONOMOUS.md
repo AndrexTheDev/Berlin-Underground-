@@ -1,3 +1,49 @@
+## Graffiti hängen wirklich an Wänden — und ein Skript-Wächter
+
+Gemessen statt geglaubt: In 25 Chunks lagen **0 von 450 Graffiti-Strichen in
+einem Gebäude**, der weiteste **383 m** von der nächsten Wand entfernt. Die
+Platzierung nahm einen Gehwegpunkt und schob ihn 2,4–3,6 m in Richtung
+*Straße* — also von der Wand **weg**. An einer Chunkkante landete der Strich
+damit in der Nachbarstraße, in der Blockmitte im Nichts.
+
+### Was neu ist
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Fassadensuche | `scripts/world/world_builder.gd` | `facade_point_near(x, z, max_dist)` → `{found, point, normal, dist}`: Kantenpunkt der nächsten Parzelle + Aussennormale |
+| Graffiti | `scripts/world/street_furniture.gd` | Anker kommt aus der Fassadensuche (3 cm davor), nicht mehr aus „Richtung Straße"; Querversatz von ±0,8 auf ±0,45 m |
+| Diagnose | `scripts/world/street_furniture.gd` | `graffiti_positions` in **Weltkoordinaten** — Voraussetzung dafür, dass die Platzierung überhaupt messbar ist |
+| Wächter | `tools/check_scripts.gd` | lädt **jedes** `.gd` im Projekt und meldet Parse-Fehler (Exit 1) |
+| Abnahme | `tools/run_tests.sh` | neuer Schritt **[3/5]**: der Wächter läuft vor den Tests |
+| Tests | `tests/test_world_integrity.gd` | 5 Tests: alle Striche an einer Wand, in den unteren 2,5 m, nicht auf der Fahrbahn, Normale zeigt nach außen, keine erfundene Wand im Fluss |
+
+### Gemessen (dieser Lauf)
+
+| Prüfung | Ergebnis |
+|---|---|
+| Graffiti in 25 Chunks | **450, davon 450 an einer Wand** (vorher **0**) — Abstand 3 cm, Toleranz < 0,5 m |
+| Höhe der Striche | 0,55–2,45 m (untere 2,5 m der Fassade) |
+| Auf der Fahrbahn | **0** Striche |
+| Fassadensuche | **99 von 300** Zufallspunkten haben eine Wand in 12 m; **0** Normalen zeigen ins Gebäude |
+| Skript-Wächter | **735 Dateien geprüft, 0 kaputt**, Laufzeit 2,1 s |
+| Tests gesamt | **399** in 51 Skripten, **372 grün**, 27 pending, **6 577 Asserts**, 0 Fehler, beide Renderer |
+| Spielstart `--quit-after 500` | **0** Warnungen, **0** Fehler |
+
+### Zwei Werkzeug-Lücken, die erst der Fehler zeigte
+
+1. **`gdlint` übersieht Strukturfehler.** Ein doppeltes `if` ohne Block ging
+   durch den Linter („no problems found") und ließ erst die Engine scheitern —
+   mit der irreführenden Folge „Could not resolve class StreetFurniture" und
+   **435 Folgefehlern**. Deshalb lädt `tools/check_scripts.gd` jetzt jedes
+   Skript mit der echten Engine; es ist fester Teil von `run_tests.sh`.
+2. **Ein Punkt *in* einem Gebäude ist kein gültiger Testfall.** Die
+   Normalenprüfung schlug für 80 von 99 Punkten an — weil aus dem Hausinneren
+   heraus „1 m in Normalenrichtung" noch im Haus liegt. Im Spiel werden
+   Graffiti nur von Gehwegen aus gesetzt; der Test schließt solche Startpunkte
+   jetzt aus, statt eine falsche Aussage zu erzwingen.
+
+---
+
 ## Strassenklang — Ampelmännchen, BSR-Deckel, Pflaster, Stadtbett
 
 Das Straßenbild war bisher **stumm**: Optik und Licht standen, aber es gab
