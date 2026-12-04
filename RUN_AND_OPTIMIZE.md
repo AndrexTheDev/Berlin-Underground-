@@ -262,6 +262,46 @@ nicht: ohne FSR liest sie niemand.
 
 ---
 
+## 5b. Release-Export: was ins PCK kommt und was nicht
+
+`export_presets.cfg` ist gitignored, deshalb liegt die geprüfte Vorlage als
+`export_presets.example.cfg` im Repo:
+
+```bash
+cp export_presets.example.cfg export_presets.cfg
+./build/toolchain/godot/godot --headless --path . \
+    --export-pack "Linux" build/export/spiel.pck
+```
+
+**Zwei Fallen, beide gemessen:**
+
+1. **`.cfg` kennt kein `#`.** Ein `#`-Kommentar macht das ganze Preset still
+   unlesbar: `ERROR: Invalid export preset name: Linux.`, Exit 1, ohne
+   Zeilenangabe. Kommentare mit `;`.
+2. **`geojson` ist für Godot ein TextFile.** Der Dateisystem-Export
+   überspringt `TextFile`-Einträge. `data/missions.json` und
+   `data/transit_stops.json` (beide in der Standardliste `txt,md,cfg,ini,log,
+   json,yml,yaml,toml,xml`) landen von allein im PCK,
+   `data/lod2_buildings.geojson` nicht. Gemessen: ohne `include_filter`
+   **2 329 540 B**, mit `include_filter="data/lod2_buildings.geojson"`
+   **2 568 552 B** — die Differenz ist genau die Datei (239 012 B). Ohne den
+   Filter baut ein Release die prozeduralen Ersatzgebäude statt der 346
+   LoD2-Körper.
+
+`exclude_filter="tests/*"` hält die Suite draußen (gemessen: 0 `res://tests/`
+im Log, beide Filter zusammen 2 406 568 B).
+
+**Was ein Export aus dem frischen Klon trotzdem nicht hat** (und was das Spiel
+dagegen tut): `worlds/chunks/` → prozeduraler Fallback in
+`chunk_streamer.gd`; `assets/textures/`, `assets/audio/` → fehlen, Materialien
+und Ton fallen auf ihre Defaults zurück; der SFX-Bus wird von
+`audio_director.gd::_ensure_sfx_bus()` zur Laufzeit angelegt. Ein Export läuft
+also, sieht aber anders aus als ein Build mit gebackenen Chunks — das ist
+gewollt und der Preis des THIN-REPO-Protokolls.
+
+`test_export_vorlage_nennt_alle_laufzeit_daten` (in `test_repo_hygiene.gd`)
+prüft Vorlage, `;`-Kommentare und den `include_filter`.
+
 ## 6. Bekannte Grenzen dieses Builds — und was daraus wurde
 
 ### Grenze A: kein sichtbares Fenster in dieser Sandbox → gelöst durch Cycles-CPU

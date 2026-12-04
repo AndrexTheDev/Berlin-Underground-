@@ -1,3 +1,35 @@
+## Ein Export hätte das Spiel ohne LoD2 ausgeliefert
+
+Der letzte offene Release-Punkt war „kein Export-Preset". Also einen gebaut:
+`--export-pack` lief auf Anhieb durch, Exit 0, 2,3 MB PCK. Erst der Blick in
+das Log zeigt, was drin ist:
+
+```
+res://data/missions.json      ✓
+res://data/transit_stops.json ✓
+res://data/lod2_buildings.geojson   ← fehlt
+```
+
+Ursache im Godot-Quelltext (`editor_export_platform.cpp`,
+`_export_find_resources`): der Dateisystem-Export verwirft jeden Eintrag mit
+Typ `TextFile`. Und `TextFile` wird alles, dessen Endung in der Editor-Liste
+`docks/filesystem/textfile_extensions` steht — Standard:
+`txt,md,cfg,ini,log,json,yml,yaml,toml,xml`. **`geojson` steht da nicht.**
+Zwei JSON-Dateien rutschen also durch (Random), die eigentliche LoD2-Quelle
+nicht. Ein Release hätte prozedurale Ersatzgebäude gebaut und niemand hätte
+den Unterschied gesehen — dieselbe Klasse wie der Audio-Bus, nur leiser.
+
+**Behoben und belegt:** `export_presets.example.cfg` im Repo (die echte Datei
+bleibt gitignored), `include_filter="data/lod2_buildings.geojson"`,
+`exclude_filter="tests/*"`. Gemessen: 2 329 540 B → 2 568 552 B, die Differenz
+239 012 B ist exakt `wc -c data/lod2_buildings.geojson`; 0 `res://tests/` im
+Log. Test `test_export_vorlage_nennt_alle_laufzeit_daten` hält das fest.
+
+**Zweite Falle, selbst hineingelaufen:** `.cfg` kennt `#` nicht. Die erste
+Fassung der Vorlage hatte `#`-Kopfzeilen, und Godot antwortete nur
+`ERROR: Invalid export preset name: Linux.` — Exit 1, keine Zeile, kein
+Hinweis. Kommentare in `.cfg` sind `;`. Steht jetzt im Test.
+
 ## Die dokumentierte Performance-Schraube war wirkungslos
 
 `RUN_AND_OPTIMIZE.md` nennt als ersten Hebel bei < 30 FPS:

@@ -117,3 +117,25 @@ func test_setup_dokumentiert_die_regenerierung() -> void:
 		assert_true(text.contains(befehl), "SETUP.md nennt %s" % befehl)
 	assert_true(text.contains("prozedural"),
 		"SETUP.md sagt, dass das Spiel auch ohne Assets läuft")
+
+
+func test_export_vorlage_nennt_alle_laufzeit_daten() -> void:
+	# `export_presets.cfg` ist gitignored, also muss die Vorlage im Repo
+	# stimmen — sonst exportiert jeder sein eigenes Release.
+	var path := "res://export_presets.example.cfg"
+	assert_true(FileAccess.file_exists(path), "Export-Vorlage liegt im Repo")
+	if not FileAccess.file_exists(path):
+		return
+	var text: String = FileAccess.get_file_as_string(path)
+	# Godot liest .cfg mit `;` als Kommentar. Ein `#` macht das Preset still
+	# unbrauchbar: "ERROR: Invalid export preset name", Exit 1.
+	for line: String in text.split("\n"):
+		var trimmed: String = line.strip_edges()
+		assert_false(trimmed.begins_with("#"),
+			"'.cfg' kennt kein '#': %s" % trimmed.substr(0, 40))
+	# Die GeoJSON-Quelle wird vom Export-Filter uebersprungen (TextFile),
+	# weil `geojson` nicht in Godots Standardliste steht.
+	assert_true(text.contains("data/lod2_buildings.geojson"),
+		"LoD2-GeoJSON steht im include_filter")
+	assert_true(text.contains("[preset.0]"), "Preset-Abschnitt vorhanden")
+	assert_true(text.contains("platform=\"Linux\""), "Zielplattform gesetzt")
