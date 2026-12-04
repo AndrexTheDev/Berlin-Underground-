@@ -26,6 +26,9 @@ var police: PoliceDirector = null
 var missions: MissionSystem = null
 var workbench: Workbench = null
 var mission_scenes: MissionScene = null
+var world_env: Environment = null
+var light_zones: LightZones = null
+var _atmosphere_timer: float = 0.0
 var workbench_station: Node3D = null
 var hud: GameHUD = null
 var transit: TransitNetwork = null
@@ -63,6 +66,8 @@ func _ready() -> void:
 	_build_systems()
 	_build_workbench()
 	_build_mission_scenes()
+	_build_atmosphere()
+	_build_light_zones()
 	# Werkbank-Zustand an das Speichersystem haengen: das SaveSystem kennt die
 	# Werkbank nicht (keine Szenenabhaengigkeit), bekommt sie aber ueber diese
 	# beiden Callables beim Speichern gereicht.
@@ -75,10 +80,15 @@ func _ready() -> void:
 	# Street-Props haengen an ihrem Chunk: sie entstehen, sobald der Chunk da ist,
 	# und verschwinden mit ihm. Damit bleibt die Prop-Zahl pro Chunk konstant und
 	# der Speicher gedeckelt (auch wenn Chunks asynchron nachgeladen werden).
+	# Laternenbuchhaltung unabhaengig von `spawn_props`: das Nachtlicht braucht
+	# die Positionen auch dann, wenn keine Props gestreamt werden (Tests,
+	# Sparmodus).
+	if not ChunkStreamer.chunk_loaded.is_connected(_on_chunk_loaded):
+		ChunkStreamer.chunk_loaded.connect(_on_chunk_loaded)
+	if not ChunkStreamer.chunk_unloaded.is_connected(_on_chunk_unloaded):
+		ChunkStreamer.chunk_unloaded.connect(_on_chunk_unloaded)
 	if spawn_props:
 		_spawned_prop_chunks.clear()
-		if not ChunkStreamer.chunk_loaded.is_connected(_on_chunk_loaded):
-			ChunkStreamer.chunk_loaded.connect(_on_chunk_loaded)
 		# Chunks aus einer vorherigen Szene koennen in der Autoload-Buchhaltung
 		# stehen, obwohl ihre Nodes mit dem alten Szenenbaum gestorben sind.
 		ChunkStreamer.prune_invalid()
@@ -92,6 +102,49 @@ func _ready() -> void:
 	_pawns_spawned = true
 	if not headless_smoke:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Meldet die Laternen eines geladenen Chunks an `LightZones`. Ohne das
+## wuesste der Licht-Pool nicht, wo seine Lichtquellen hingehoeren, und das
+## Altbauviertel bliebe bei Nacht dunkel.
+##
+## Gelesen wird `ChunkGenerator.lamp_positions` — NICHT das `Lamps`-MultiMesh:
+## `MultiMesh.get_instance_transform()` liefert im Headless-/Dummy-Renderer nur
+## Nullwerte (am Minimalbeispiel gemessen: 3 Instanzen, alle `(0,0,0)`), die
+## Instanzpuffer liegen im RenderingServer. Der Chunk-Generator schreibt die
+## Weltpositionen deshalb beim Bauen selbst mit.
+func _collect_lamps(chunk_node: Node3D) -> void:
+	if light_zones == null:
+		light_zones = get_node_or_null(NodePath("LightZones")) as LightZones
+	if light_zones == null:
+		return
+	# `lamp_positions` ist ein Feld, keine Methode — `has_method()` greift hier
+	# nicht (gemessen: Kandidaten blieben 0).
+	if "lamp_positions" in chunk_node:
+		var liste: Array = chunk_node.get("lamp_positions")
+		light_zones.set_chunk_lamps(coord_from_chunk_name(chunk_node.name), liste)
+		return
+	var furniture: Node = chunk_node.find_child("StreetFurniture*", true, false)
+	if furniture == null:
+		return
+	# Der Chunk hat keine Lampenbuchhaltung (fremder/gebackener Pfad): dann
+	# bleiben seine Laternen dunkel, statt den Pool mit falschen Punkten zu
+	# fuellen. Die Ampel-Masten tragen ohnehin kein Laternenlicht.
+
+
+## Chunk entladen: seine Laternen aus dem Licht-Pool nehmen.
+func _on_chunk_unloaded(coord: Vector2i) -> void:
+	_spawned_prop_chunks.erase(coord)
+	if light_zones != null:
+		light_zones.clear_chunk_lamps(coord)
+
+
+## "Chunk_4_5" -> Vector2i(4, 5). Fuer die Chunk-Buchhaltung der Laternen.
+func coord_from_chunk_name(node_name: String) -> Vector2i:
+	var teile: PackedStringArray = node_name.split("_")
+	if teile.size() < 3:
+		return Vector2i.ZERO
+	return Vector2i(int(teile[1]), int(teile[2]))
 
 
 func _build_containers() -> void:
@@ -132,6 +185,41 @@ func _build_containers() -> void:
 ## Missionsszenen: baut beim Start die Figuren/Requisiten am Zielort und
 ## raeumt sie beim Abschluss ab. Ohne das war der Zielort einer Mission eine
 ## leere Koordinate — man lief hin, das Spiel zaehlte Ereignisse.
+## Atmosphaere: Himmel, Nebel und Glow aus `Atmosphere`. Wird bei jedem
+## Tageszeitwechsel neu angewendet (`_process`), weil Nebeldichte, Lichtfarbe
+## und Glow von der Uhrzeit und der Zone abhaengen.
+func _build_atmosphere() -> void:
+	# Das Environment kann an einem Sky3D-Node oder am WorldEnvironment haengen
+	# (build_into gibt je nach Pfad ein anderes zurueck).
+	world_env = _find_environment()
+	if world_env == null:
+		return
+	Atmosphere.apply(world_env, GameState.sun_elevation(),
+		player.global_position.x if player != null else 0.0,
+		player.global_position.z if player != null else 0.0)
+	_atmosphere_timer = 0.0
+
+
+func _find_environment() -> Environment:
+	if sky != null and sky is WorldEnvironment:
+		return (sky as WorldEnvironment).environment
+	if sky != null and sky.has_method("get_environment"):
+		var env: Variant = sky.call("get_environment")
+		return env as Environment
+	for child: Node in get_children():
+		if child is WorldEnvironment:
+			return (child as WorldEnvironment).environment
+	return null
+
+
+## Laternenlicht: ein Pool echter OmniLights, der den naechsten Laternen folgt.
+func _build_light_zones() -> void:
+	light_zones = LightZones.new()
+	light_zones.name = "LightZones"
+	add_child(light_zones)
+	light_zones.bind_player(player)
+
+
 func _build_mission_scenes() -> void:
 	mission_scenes = MissionScene.new()
 	mission_scenes.name = "MissionScenes"
@@ -323,6 +411,19 @@ func _process(delta: float) -> void:
 	# Missionslogik braucht echte Zeit, nicht Physik-Ticks.
 	if missions != null:
 		missions.tick(delta)
+	# Atmosphaere: Nebel, Lichtfarbe und Glow folgen der Tageszeit. 2x pro
+	# Sekunde reicht — ein langsamer Tageslauf braucht keine Framegenauigkeit,
+	# und jede Neuberechnung setzt Materialeigenschaften neu.
+	_atmosphere_timer -= delta
+	if _atmosphere_timer <= 0.0:
+		_atmosphere_timer = 0.5
+		var wo: Vector3 = player.global_position if player != null else Vector3.ZERO
+		if world_env != null:
+			Atmosphere.apply(world_env, GameState.sun_elevation(), wo.x, wo.z)
+		# Nasser Asphalt: EIN Aufruf fuer alle Chunks, weil das Bodenmaterial
+		# geteilt ist (`ChunkGenerator._shared_materials`). Ohne den Hook blieb
+		# die Fahrbahn auch nachts trocken.
+		ChunkGenerator.apply_wetness(GameState.night_factor())
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -403,13 +504,15 @@ const PROPS_PER_CHUNK_MAX: int = 16
 
 
 func _on_chunk_loaded(coord: Vector2i) -> void:
-	if not spawn_props or _spawned_prop_chunks.has(coord):
-		return
 	var chunk_node: Node3D = null
 	for child in chunk_root.get_children():
 		if child.name == "Chunk_%d_%d" % [coord.x, coord.y] and child is Node3D:
 			chunk_node = child as Node3D
 			break
+	if chunk_node != null:
+		_collect_lamps(chunk_node)
+	if not spawn_props or _spawned_prop_chunks.has(coord):
+		return
 	if chunk_node == null:
 		# Chunk-Node noch nicht im Baum -> nicht als "befuellt" markieren, damit
 		# ein spaeterer Aufruf (z. B. force_load_at nach dem Laden) nachholt.

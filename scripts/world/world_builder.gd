@@ -243,6 +243,24 @@ func is_street(x: float, z: float) -> bool:
 	return is_street_x(x) or is_street_z(z)
 
 
+## Ist das eine **Nebenstrasse**? Die Welt kennt nur ein Raster mit einer
+## Breite (14 m Hauptstrasse). Eine Nebenstrasse ist hier: eine Strasse, die
+## NICHT auf der Chunk-Kante liegt — also innerhalb eines Chunks. Das Projekt
+## baut bisher keine, deshalb liefert die Funktion bewusst `false`; die
+## Nebenstrassen kommen mit den Innenblock-Riegeln (ROADMAP) und nutzen dann
+## das Kopfsteinpflaster-Material.
+##
+## Der Wert steht hier und nicht im Chunk-Generator, damit MATERIAL und
+## GEOMETRIE aus derselben Quelle kommen — sonst liegt Pflaster auf Asphalt.
+func is_side_street(x: float, z: float) -> bool:
+	if not is_street(x, z):
+		return false
+	# Auf einer Chunk-Kante = Hauptstrasse.
+	var auf_x_kante: bool = street_distance_x(x) < STREET_WIDTH * 0.5 + 0.01
+	var auf_z_kante: bool = street_distance_z(z) < STREET_WIDTH * 0.5 + 0.01
+	return not (auf_x_kante or auf_z_kante)
+
+
 func is_sidewalk(x: float, z: float) -> bool:
 	if is_street(x, z):
 		return false

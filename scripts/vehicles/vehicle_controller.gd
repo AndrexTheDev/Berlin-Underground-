@@ -84,11 +84,79 @@ func _build_chassis() -> void:
 	cabin.position = Vector3(0, chassis_size.y * 0.72, -0.18)
 	cabin.material_override = _glass_material()
 	add_child(cabin)
+	_build_skin_decals()
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = chassis_size
 	cs.shape = shape
 	add_child(cs)
+
+
+## Schriftzuege auf die Karosserie: „POLIZEI“ als weisses Band auf Blau,
+## „TAXI“ am Dach und an der Seite. Beides sind prozedural gezeichnete
+## Texturen (`ProceduralTextures.text_banner`) — kein Font-Asset, keine
+## Bilddatei im Repo.
+##
+## Ohne Decal waere der Streifenwagen nur ein blaues Auto: die Farbe allein
+## sagt nicht, was er ist. Und ein Berliner Taxi erkennt man am Schild.
+func _build_skin_decals() -> void:
+	var tex: Texture2D = null
+	var band_hoehe: float = 0.0
+	match skin:
+		&"police":
+			tex = ProceduralTextures.police_banner()
+			band_hoehe = 0.34
+		&"taxi":
+			tex = ProceduralTextures.taxi_banner()
+			band_hoehe = 0.26
+		_:
+			return
+	if tex == null:
+		return
+	var band_breite: float = chassis_size.z * 0.78
+	# Beide Seiten: ein Quad je Seite, leicht vor der Karosserie (0,012 m),
+	# damit es nicht mit ihr z-fightet.
+	for seite: float in [-1.0, 1.0]:
+		var quad := QuadMesh.new()
+		quad.size = Vector2(band_breite, band_hoehe)
+		var decal := MeshInstance3D.new()
+		decal.name = "Decal_%s" % ("links" if seite < 0.0 else "rechts")
+		decal.mesh = quad
+		decal.material_override = _decal_material(tex)
+		# Normale zeigt nach +-X, Textur laeuft entlang Z (Fahrzeuglaengsachse).
+		decal.position = Vector3(seite * (chassis_size.x * 0.5 + 0.012), 0.10, 0)
+		decal.rotation = Vector3(0.0, seite * PI * 0.5, 0.0)
+		decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(decal)
+	if skin == &"taxi":
+		# Taxischild auf dem Dach.
+		var kuppel := MeshInstance3D.new()
+		kuppel.name = "TaxiSchild"
+		var box := BoxMesh.new()
+		box.size = Vector3(0.62, 0.16, 0.22)
+		kuppel.mesh = box
+		kuppel.position = Vector3(0, chassis_size.y * 0.72 + 0.48, -0.18)
+		kuppel.material_override = _decal_material(ProceduralTextures.taxi_banner())
+		kuppel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(kuppel)
+
+
+static func _decal_material(tex: Texture2D) -> StandardMaterial3D:
+	if _shared_decals.has(tex):
+		return _shared_decals[tex]
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = tex
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.roughness = 0.85
+	_shared_decals[tex] = mat
+	return mat
+
+
+## Decal-Materialien je Textur geteilt: 40 Fahrzeuge mit eigenem Material
+## waeren 40 Draw Calls, die nicht batchen.
+static var _shared_decals: Dictionary = {}
 
 
 func _build_wheels() -> void:

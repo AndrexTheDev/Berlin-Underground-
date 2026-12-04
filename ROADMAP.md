@@ -8,6 +8,28 @@ Stand: 2026-12-01. Erledigtes steht im `CHANGELOG_AUTONOMOUS.md`.
 
 ---
 
+## 0b. Berliner Strassenbild & Atmosphaere — FUNKTIONAL FERTIG
+
+Ampelmännchen, BSR-Muelleimer, Poller, Kopfsteinpflaster, Graffiti,
+POLIZEI-/TAXI-Beschriftung, bedeckter Himmel, Zonennebel, nasser Asphalt und
+warmes Laternenlicht — alles prozedural und in den vorhandenen Chunks.
+
+**Gemessen:** 368 Tests / 341 gruen / 6 334 Asserts (beide Renderer),
+Spielstart 0 Warnungen, 61 Ampeln + 195 Muelleimer + 249 Poller + 173 Buegel +
+505 Graffiti-Striche in 25 Chunks, 7 Texturen mit 0,68 MB, Atmosphaere 8,1 us
+pro Aufruf, Lichtpool 25,4 us fuer 203 Kandidaten, 12 aktive Lichter am Start.
+
+**Offen — mit Abnahmekriterium:**
+
+| Punkt | Fertig, wenn |
+|---|---|
+| Kopfsteinpflaster in Nebenstrassen sichtbar | `ChunkGenerator` waehlt fuer `is_side_street()` das Pflastermaterial, und ein Test misst zwei verschiedene Bodenmaterialien in derselben Szene |
+| Passanten auf dem Buergersteig statt auf der Strasse | NPC-Zielpunkte kommen aus `WorldBuilder.is_sidewalk()`, gemessener Anteil > 90 % |
+| Lichtpool ohne Neusortierung | Wiederverwendung der letzten Sortierung bei < 3 m Spielerbewegung, gemessene Einsparung > 50 % der 25,4 us |
+| Sichtpruefung am Bildschirm | Screenshot-Export mit echten Treibern (Sandbox hat nur `dummy`) zeigt Ampelmännchen und POLIZEI-Band lesbar |
+
+---
+
 ## 0a. Figurenanimation & Missionsszenen — GRUNDGERUEST STEHT
 
 Figuren laufen (prozedural), Missionen haben einen Schauplatz. Katalog mit

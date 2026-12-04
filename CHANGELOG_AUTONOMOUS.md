@@ -1,3 +1,79 @@
+## Berliner Strassenbild & Atmosphaere — prozedural, in der bestehenden Map
+
+Berlin sah aus wie eine Stadt aus Kisten: grauer Boden, flache Fassaden, Ampeln
+ohne Maennchen, Taxis und Streifenwagen ohne Aufschrift, und um Mitternacht war
+es genauso hell wie mittags. Diese Runde baut das Strassenbild **prozedural** —
+keine Texturdatei, kein Modell, keine Binaerdatei im Repo — und haengt es in
+die vorhandenen `WorldBuilder`/`ChunkGenerator`-Chunks, statt eine zweite Stadt
+daneben zu legen.
+
+### Was neu ist
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Texturen | `scripts/world/procedural_textures.gd` | Ampelmännchen als **18x15-Bitmaske** pixelweise gezeichnet, Bitmap-Font mit 40 Glyphen, `police_banner()` (POLIZEI), `taxi_banner()` (TAXI), `asphalt(nass)`, `cobblestone()`, `plaster()`; alle im statischen Cache |
+| Strassenmoebel | `scripts/world/street_furniture.gd` | Ampeln an Kreuzungen, **Ampelmännchen-Linsen** (eigenes MultiMesh je Farbe, unshaded + Emission), BSR-Muelleimer, Poller, Fahrradbuegel, **Graffiti** in den unteren 2,5 m |
+| Chunks | `scripts/world/chunk_generator.gd` | geteilte Materialien fuer Boden/Fassade, `_build_street_furniture()`, `lamp_positions`, `apply_wetness()` |
+| Atmosphaere | `scripts/world/atmosphere.gd` | bedeckter kuehler Himmel, Zonennebel (Tag/Nacht, Hoehennebel, Aerial Perspective), Nass-Asphalt, Laternenfarbe je Zone, Glow nur nachts an der Spree |
+| Lichtpool | `scripts/world/light_zones.gd` | **24** echte OmniLights ohne Schatten, recycelt auf die naechsten Laternen, Buchhaltung **pro Chunk** |
+| Tageszeit | `scripts/game/game_state.gd` | `night_factor()`, `sun_elevation()`, `DAY_LENGTH` (96 min Spieltag) |
+| Fahrzeuglack | `scripts/vehicles/vehicle_controller.gd` | POLIZEI-Band beidseitig, TAXI-Band + Dachschild, geteilte Materialien |
+| Verdrahtung | `scripts/main.gd` | `_build_atmosphere()`, `_build_light_zones()`, Laternen an-/abmelden bei Chunk-Laden/-Entladen, Nass-Hook 2x/s |
+
+### Gemessen (dieser Lauf)
+
+| Pruefung | Ergebnis |
+|---|---|
+| Tests gesamt | **368** in 43 Skripten, **341 gruen**, 27 pending, **6 334 Asserts**, 0 Fehler, beide Renderer |
+| Spielstart `--quit-after 500` | **0** Warnungen, **0** Fehler |
+| Strassenmoebel in 25 Chunks | **61 Ampeln**, 195 Muelleimer, 249 Poller, 173 Buegel, **505** Graffiti-Striche |
+| Texturen erzeugen | Maennchen + 2 Banner **1,59 ms**; Asphalt/Kopfstein/Putz **47,3 ms** (einmalig) |
+| Textur-Cache | **7** Texturen, **712 704 Byte** (0,68 MB) — eine einzelne 1K-PBR-Karte waere 4 MB |
+| Atmosphaere neu berechnen | **8,1 us** pro Aufruf (2x/s) |
+| Lichtpool-Sortierung | **25,4 us** fuer 203 Kandidaten (4x/s) |
+| Laternen im Spiel | **203 Kandidaten** aus 9 Chunks, **12 aktive** Lichter am Startpunkt |
+| Nass-Asphalt nachts | Rauheit **0,94 -> 0,42**, Metall **0 -> 0,22**, Albedo **0,62 -> 0,32** |
+
+### Vier Fehler, die die Messung gefunden hat
+
+1. **`MultiMesh.get_instance_transform()` liefert headless nur `(0,0,0)`.**
+   Der Licht-Pool las die Laternen aus dem MultiMesh und stand deshalb mit
+   **0 aktiven Lichtern** da, obwohl 203 Kandidaten gezaehlt wurden. Am
+   Minimalbeispiel nachgewiesen: 3 Instanzen, alle Null. Die Instanzpuffer
+   liegen im RenderingServer. Der `ChunkGenerator` schreibt die Weltpositionen
+   jetzt beim Bauen selbst mit.
+
+2. **`"lamp_positions" in node` statt `has_method()`.** Das Feld existierte,
+   aber `has_method()` ist fuer Felder immer `false` — die Kandidatenliste
+   blieb leer. Dieselbe Klasse von Fehler wie `missions.active_mission`.
+
+3. **Kreuzungen liegen exakt auf Chunkkanten.** Der Filter „Ampel muss im
+   Chunk liegen" prueft die Kreuzung selbst — und die liegt auf der Kante, also
+   wurde **jede** Ampel verworfen (gemessen: `ampeln: 0` in 25 Chunks). Jetzt
+   zaehlt die **Ecke** (~6 m neben der Kreuzung), und die liegt in genau einem
+   Chunk.
+
+4. **`Environment.glow_levels` ist in Godot 4 keine Eigenschaft.** Die
+   Zuweisung eines Array scheitert zur Laufzeit mit „Invalid assignment"
+   (zwei Tests rot). Die sieben Stufen werden jetzt ueber
+   `set_glow_level(i, wert)` gesetzt.
+
+Nebenbei: der Graffiti-Deckel hielt nicht (Chunk mit **20** statt 18 Strichen,
+weil 3-6 Striche je Tag ueber den Deckel hinauslaufen konnten), und der
+Nass-Asphalt war gar nicht angeschlossen — `Atmosphere.wet_asphalt_material()`
+hatte keinen Aufrufer. Beides behoben und durch Tests gedeckt.
+
+### Was die Zielhardware nicht hergibt (und was stattdessen wirkt)
+
+| Nicht moeglich | Grund | Ersatz |
+|---|---|---|
+| Volumetrischer Nebel | Forward+/Vulkan, Projekt laeuft Mobile | Tiefen-/Hoehennebel + Aerial Perspective (0,0026 -> 0,0075 Dichte) |
+| SSR-Spiegelungen | im Mobile-Renderer nicht verfuegbar | Rauheit/Metall auf nassem Asphalt + Himmelsreflex |
+| Dauerhaftes Glow | Fuellrate auf iGPU | Glow nur bei `night > 0,35` **und** Zone Spree |
+
+Alle drei Ersatzwege stehen als Test fest (`test_keine_teuren_effekte_auf_mobile`),
+damit sie nicht spaeter versehentlich eingeschaltet werden.
+
 ## Figuren, die wirklich laufen — und Schauplaetze fuer Missionen
 
 Die Figuren in Berlin waren **Gliederpuppen**: 18 Buerger schoben sich durch die

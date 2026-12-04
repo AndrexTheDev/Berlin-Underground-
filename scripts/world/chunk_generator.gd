@@ -24,6 +24,16 @@ const LOD_FAR: float = 420.0
 var coord: Vector2i = Vector2i.ZERO
 var building_count: int = 0
 var prop_count: int = 0
+## Anzahl der Strassenmoebel je Art (aus `StreetFurniture.counts`).
+var furniture_count: Dictionary = {}
+## Absolute Laternenpositionen (Weltkoordinaten) dieses Chunks.
+##
+## Sie werden hier mitgeschrieben, statt sie spaeter aus dem
+## `Lamps`-MultiMesh zu lesen: `MultiMesh.get_instance_transform()` liefert im
+## Headless-/Dummy-Renderer nur Nullwerte (gemessen: 3 Instanzen, alle
+## `(0,0,0)`), weil die Instanzpuffer im RenderingServer liegen. Die
+## Lichtsteuerung (`LightZones`) braucht die Positionen aber genau dort.
+var lamp_positions: Array[Vector3] = []
 var chunk_root: Node3D = null
 
 
@@ -38,6 +48,7 @@ func generate(chunk_coord: Vector2i) -> void:
 	_build_buildings()
 	_build_road_markings()
 	_build_decor()
+	_build_street_furniture()
 	_build_occluders()
 
 
@@ -69,12 +80,44 @@ func _build_ground() -> void:
 	chunk_root.add_child(body)
 
 
+## Materialien werden ueber alle Chunks geteilt: 100 Chunks x eigenes Material
+## = 100 Materialien und entsprechend viele Draw Calls, die Godot nicht batchen
+## kann. Vorher legte JEDER Chunk sein eigenes Boden- und Fassadenmaterial an.
+static var _shared_materials: Dictionary = {}
+
+
+## Nässe-Grad des geteilten Bodenmaterials setzen (`Atmosphere` ruft das aus
+## `main.gd` zweimal pro Sekunde). Weil das Material **geteilt** ist, genügt ein
+## einziger Aufruf für alle geladenen Chunks — es entstehen keine neuen
+## Materialien und damit keine zusätzlichen Draw Calls.
+##
+## Aufruf ohne gebauten Chunk (Tests) ist ein No-op.
+static func apply_wetness(night: float) -> void:
+	if not _shared_materials.has("ground"):
+		return
+	var mat: StandardMaterial3D = _shared_materials["ground"]
+	Atmosphere.wet_asphalt_material(mat, night)
+
+
+## Nur für Tests/Diagnose: das geteilte Bodenmaterial, falls schon gebaut.
+static func shared_ground_material() -> StandardMaterial3D:
+	return _shared_materials.get("ground", null)
+
+
 func _ground_material() -> StandardMaterial3D:
+	if _shared_materials.has("ground"):
+		return _shared_materials["ground"]
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.16, 0.16, 0.17)
+	# Prozedurierte Asphalt-Textur (256 px, ~0,3 ms): auf einer Onboard-GPU
+	# billiger als eine geladene 2K-Karte (16 MB) und passt farblich zu nassem
+	# Berliner Wetter statt zu hellem Wuestenasphalt.
+	mat.albedo_texture = ProceduralTextures.asphalt(256, false)
+	mat.albedo_color = Color(0.62, 0.63, 0.66)
 	mat.roughness = 0.94
 	mat.metallic = 0.0
+	mat.metallic_specular = 0.35
 	mat.uv1_scale = Vector3(24, 24, 1)
+	_shared_materials["ground"] = mat
 	return mat
 
 
@@ -158,7 +201,15 @@ func _facade_color(style: StringName, rng: RandomNumberGenerator) -> Color:
 
 
 func _facade_material(style: StringName) -> StandardMaterial3D:
+	var cache_key: String = "facade_%s" % String(style)
+	if _shared_materials.has(cache_key):
+		return _shared_materials[cache_key]
 	var mat := StandardMaterial3D.new()
+	# Putz-Textur als Albede-Multiplikator: die eigentliche Fassadenfarbe kommt
+	# weiter aus der Vertex-Farbe (jede Parzelle ihre), die Textur liefert nur
+	# Flecken und Schmutzfahnen. So bleibt die Farbvarianz erhalten, aber die
+	# Wand ist keine flache Flaeche mehr.
+	mat.albedo_texture = ProceduralTextures.plaster(128)
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.82
 	mat.metallic = 0.02
@@ -169,7 +220,19 @@ func _facade_material(style: StringName) -> StandardMaterial3D:
 			mat.uv1_scale = Vector3(0.35, 0.5, 0.35)
 		_:
 			mat.uv1_scale = Vector3(0.5, 0.5, 0.5)
+	_shared_materials[cache_key] = mat
 	return mat
+
+
+## Berliner Strassenmoebel (Ampeln mit Ampelmännchen, BSR-Mülleimer, Poller,
+## Fahrradbügel, Graffiti) als MultiMesh — 7 Draw Calls fuer den ganzen Chunk.
+## Die Positionen kommen aus derselben `WorldBuilder`-Geometrie wie Boden und
+## Gebaeude, deshalb steht keine Ampel im Fluss.
+func _build_street_furniture() -> void:
+	var furniture := StreetFurniture.new()
+	chunk_root.add_child(furniture)
+	furniture.build(coord, position, WorldBuilder)
+	furniture_count = furniture.counts.duplicate()
 
 
 # ------------------------------------------------------ Strassenmarkierung
@@ -235,6 +298,9 @@ func _build_decor() -> void:
 		elif WorldBuilder.can_build_at(wx, wz) and rng.randf() < 0.18:
 			trees.append(Transform3D(Basis.IDENTITY.rotated(Vector3.UP, rng.randf() * TAU), Vector3(lx, 2.4, lz)))
 	prop_count = lamps.size() + trees.size() + bollards.size()
+	lamp_positions.clear()
+	for xf: Transform3D in lamps:
+		lamp_positions.append(position + xf.origin)
 	_add_multimesh("Lamps", lamps, _lamp_mesh(), _simple_mat(Color(0.12, 0.12, 0.13), 0.6, 0.35), 0.0, LOD_FAR)
 	_add_multimesh("Trees", trees, _tree_mesh(), _simple_mat(Color(0.16, 0.28, 0.12), 0.9, 0.0), 0.0, LOD_FAR)
 	_add_multimesh("Bollards", bollards, _bollard_mesh(), _simple_mat(Color(0.20, 0.20, 0.22), 0.7, 0.5), 0.0, LOD_NEAR)

@@ -127,6 +127,37 @@ const WEAPON_STATS_BASE := {
 }
 
 
+## Tageszeit als 0..1: 0 = Mitternacht, 0.5 = Mittag. `game_time` laeuft in
+## Sekunden; ein Spieltag dauert `DAY_LENGTH`.
+const DAY_LENGTH := 96.0 * 60.0
+
+
+## Wie "Nacht" ist es gerade? 0 = heller Tag, 1 = volle Nacht.
+## Grundlage fuer Atmosphaere und Strassenbeleuchtung: der Wert steuert Nebel,
+## Lichtfarbe und Glow, deshalb muss er aus `game_time` kommen und nicht aus
+## der echten Uhr — sonst waere die Beleuchtung nicht mit dem Spielstand
+## reproduzierbar.
+func night_factor() -> float:
+	var tageszeit: float = fposmod(game_time, DAY_LENGTH) / DAY_LENGTH
+	# 0.00 Nacht, 0.25 Sonnenaufgang, 0.50 Mittag, 0.75 Sonnenuntergang.
+	# Nacht zwischen 20:00 und 05:00, Daemmerung als weicher Uebergang.
+	if tageszeit < 0.20 or tageszeit > 0.83:
+		return 1.0
+	if tageszeit < 0.27:
+		return 1.0 - (tageszeit - 0.20) / 0.07
+	if tageszeit > 0.76:
+		return (tageszeit - 0.76) / 0.07
+	return 0.0
+
+
+## Sonnenhoehe in Grad (grob: -18..+60), abgeleitet aus der Tageszeit. Wird
+## fuer `Atmosphere.apply()` gebraucht und ist bewusst eine Naeherung — eine
+## echte Ephemeridenrechnung waere fuer eine Stadt ohne Schattenwurf zu viel.
+func sun_elevation() -> float:
+	var tageszeit: float = fposmod(game_time, DAY_LENGTH) / DAY_LENGTH
+	return sin((tageszeit - 0.25) * TAU) * 40.0
+
+
 ## Laerm eines Schusses in Metern (Radius, in dem die Polizei ihn hoert).
 ## Code-Wert statt Datenfeld: `WeaponStats` muss den Basiswert kennen, ohne ihn
 ## aus der Live-Waffe lesen zu muessen — sonst wird ein einmal montierter
