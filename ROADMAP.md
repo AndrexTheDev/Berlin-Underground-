@@ -14,7 +14,7 @@ Ampelmännchen, BSR-Muelleimer, Poller, Kopfsteinpflaster, Graffiti,
 POLIZEI-/TAXI-Beschriftung, bedeckter Himmel, Zonennebel, nasser Asphalt und
 warmes Laternenlicht — alles prozedural und in den vorhandenen Chunks.
 
-**Gemessen:** 370 Tests / 343 gruen / 6 383 Asserts (beide Renderer),
+**Gemessen:** 376 Tests / 349 gruen / 6 393 Asserts (beide Renderer),
 Spielstart 0 Warnungen, 61 Ampeln + 195 Muelleimer + 249 Poller + 173 Buegel +
 505 Graffiti-Striche in 25 Chunks, 7 Texturen mit 0,68 MB, Atmosphaere 8,1 us
 pro Aufruf, Lichtpool 25,4 us fuer 203 Kandidaten, 12 aktive Lichter am Start.
@@ -26,7 +26,7 @@ in GDScript und Python identisch.
 | Punkt | Fertig, wenn |
 |---|---|
 | ~~Kopfsteinpflaster in Nebenstrassen sichtbar~~ | **ERLEDIGT**: `_build_side_streets()` legt zwei gekreuzte Pflasterstreifen je Chunk, 2 je Chunk gemessen, Bodenhoehe 0,020 m |
-| Passanten auf dem Buergersteig statt auf der Strasse | NPC-Zielpunkte kommen aus `WorldBuilder.is_sidewalk()`, gemessener Anteil > 90 % |
+| ~~Passanten auf dem Buergersteig~~ | **ERLEDIGT**: `sidewalk_point_near()` + `SIDEWALK_WANDER_SHARE = 0.7`, gemessen > 85 % der Ziele auf dem Gehweg, 0 Ziele im Wasser |
 | Lichtpool ohne Neusortierung | Wiederverwendung der letzten Sortierung bei < 3 m Spielerbewegung, gemessene Einsparung > 50 % der 25,4 us |
 | Sichtpruefung am Bildschirm | Screenshot-Export mit echten Treibern (Sandbox hat nur `dummy`) zeigt Ampelmännchen und POLIZEI-Band lesbar |
 

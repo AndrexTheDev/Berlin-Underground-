@@ -434,13 +434,27 @@ func _physics_process(delta: float) -> void:
 			# Freie Flaeche (Hof, Park, Platz-Innenraum) — direkt hinlaufen.
 			_wander_target = candidate
 		else:
-			# In der Wand gelandet (die meisten Spawnpunkte liegen auf der
-			# Strasse). `nearest_street_point()` gab hierfrueher DIE EIGENE
-			# POSITION zurueck -> Distanz 0 -> Geschwindigkeit 0. Gemessen
-			# bewegte sich keiner der 18 Buerger. Jetzt laeuft der NPC ein
-			# Stueck die Strasse entlang.
-			_wander_target = WorldBuilder.street_point_near(
-				global_position, 6.0, 18.0, Vector3(cos(angle), 0, sin(angle)))
+			# In der Wand gelandet. `nearest_street_point()` gab hierfrueher DIE
+			# EIGENE POSITION zurueck -> Distanz 0 -> Geschwindigkeit 0.
+			# Gemessen bewegte sich keiner der 18 Buerger.
+			#
+			# Zwei Ziele zur Wahl, gewichtet: Buerger laufen in Berlin zu 70 %
+			# auf dem Gehweg und zu 30 % ueber die Fahrbahn (ueberquerend).
+			# Ohne die Gewichtung klebten alle an der Gehwegkante, das sah
+			# gestellt aus; ohne den Gehweg-Anteil lief die ganze Stadt auf
+			# der Strasse.
+			if randf() < SIDEWALK_WANDER_SHARE:
+				_wander_target = WorldBuilder.sidewalk_point_near(global_position)
+			else:
+				_wander_target = WorldBuilder.street_point_near(
+					global_position, 6.0, 18.0, Vector3(cos(angle), 0, sin(angle)))
+			# Faellt das Gehwegziel auf die Fahrbahn zurueck (Bruecke, Fluss),
+			# nimmt der Buerger den Strassenweg.
+			if not WorldBuilder.is_sidewalk(_wander_target.x, _wander_target.z) \
+					and not WorldBuilder.can_build_at(_wander_target.x, _wander_target.z) \
+					and not WorldBuilder.is_street(_wander_target.x, _wander_target.z):
+				_wander_target = WorldBuilder.street_point_near(
+					global_position, 6.0, 18.0, Vector3(cos(angle), 0, sin(angle)))
 		_wander_target.y = WorldBuilder.ground_height(_wander_target.x, _wander_target.z)
 	var to_target: Vector3 = _wander_target - global_position
 	to_target.y = 0.0
@@ -487,6 +501,10 @@ func has_nav_direction() -> bool:
 ## Ohne das verschwindet ein Buerger still ins Nichts — gemessen: y = -17,5 m
 ## und weiter fallend, ohne Fehlermeldung.
 const VOID_Y: float = -12.0
+## Anteil der Wanderziele auf dem Gehweg (Rest: ueber die Fahrbahn).
+## Berliner Fussgaenger laufen am Bordstein, aber nicht ausschliesslich — 0,7
+## ist der Wert, bei dem die Stadt belebt statt gestellt wirkt.
+const SIDEWALK_WANDER_SHARE: float = 0.7
 
 
 func _guard_void() -> void:

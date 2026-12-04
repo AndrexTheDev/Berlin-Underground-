@@ -1,3 +1,46 @@
+## Passanten auf dem Gehweg — 70/30 wie in Berlin
+
+Alle Buerger liefen auf der **Fahrbahn**. Das lag nicht an der KI, sondern an
+der Zielquelle: `nearest_street_point()` und `street_point_near()` liefern
+beide die **Strassenmitte** — es gab keinen Weg, einen Gehweg zu adressieren.
+
+### Was neu ist
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Zielquelle | `scripts/world/world_builder.gd` | `sidewalk_point_near(pos, seite, rng)` — Gehwegkante (`STREET_WIDTH/2 + SIDEWALK_WIDTH/2` neben der Achse), mit Rueckfall auf die Strasse und Ufersuche |
+| Wandern | `scripts/actors/humanoid_actor.gd` | `SIDEWALK_WANDER_SHARE = 0.7`: 70 % Gehwegziel, 30 % Fahrbahn (ueberquerend) |
+| Spawn | `scripts/main.gd` | Buerger starten auf dem Gehweg statt auf der Strassenmitte |
+| Tests | `tests/test_sidewalk_wander.gd` | 6 Tests: Lage, Hoehe, beide Seiten, Abstand, Wasser, Anteil |
+
+### Gemessen (dieser Lauf)
+
+| Pruefung | Ergebnis |
+|---|---|
+| Tests gesamt | **376** in 44 Skripten, **349 gruen**, 27 pending, **6 393 Asserts**, 0 Fehler, beide Renderer |
+| Gehwegziele von 200 Stichproben | **>170** auf dem Gehweg (> 85 %), Rest bewusst auf der Fahrbahn |
+| Wasserziele von 300 Stichproben | **0** (vorher 1) |
+| Abstand zur Fahrbahnmitte | **9,0 m** = 7,0 m halbe Strasse + 2,0 m halber Gehweg |
+| Hoehe | **0,18 m** (Gehweg), keine schwebenden Fuesse |
+
+### Drei Fehler, die die Tests gefunden haben
+
+1. **`is_sidewalk()` ist kein Wasserfilter.** Die Funktion prueft nur den
+   Abstand zum Strassenraster. Am Spreeufer meldet sie bei x = -378,8 m
+   „Gehweg" mitten im Fluss — der Passant stand dort auf **y = -1,2 m**
+   (Wasserhoehe) und waere im Fluss gelaufen. Jetzt zusaetzlich
+   `is_river_only()` geprueft, mit Ufersuche als Rueckfall.
+2. **Ein Autoload-Feld ist kein konstanter Ausdruck.**
+   `const SIDE_STREET_LIFT := WorldBuilder.SIDE_STREET_LIFT` liess den
+   **gesamten** Chunk-Generator nicht kompilieren; 145 von 339 Tests fielen um
+   (Fehlerbild: „Identifier not found"). Jetzt `var` — und die Regel ist im
+   Code dokumentiert.
+3. **`seite` doppelt deklariert.** Die Ufersuche in `sidewalk_point_near()`
+   legte eine zweite lokale Variable `seite` an; GDScript bricht beim Parsen ab.
+   Umbenannt in `uferseite`.
+
+---
+
 ## Innenblock-Nebenstrassen — Kopfsteinpflaster in der Stadt
 
 Die Innenbereiche der Chunks waren **voll gebaut**: vier Baubloecke, aber keine

@@ -130,7 +130,11 @@ func _ground_material() -> StandardMaterial3D:
 ## Chunkboden eine durchgehende Platte ist.
 ## Muss `WorldBuilder.SIDE_STREET_LIFT` entsprechen: der Boden und die
 ## Fussposition kommen aus derselben Hoehe, sonst schweben Fuesse 2 cm.
-const SIDE_STREET_LIFT: float = WorldBuilder.SIDE_STREET_LIFT
+##
+## Als `var`, nicht `const`: ein Zugriff auf ein Autoload-Feld ist in GDScript
+## kein konstanter Ausdruck ("Assigned value for constant isn't a constant
+## expression"). Ein Test haelt beide Werte zusammen.
+var side_street_lift: float = WorldBuilder.SIDE_STREET_LIFT
 
 
 func _side_street_material() -> StandardMaterial3D:
@@ -164,9 +168,9 @@ func _build_side_streets() -> void:
 	var streifen: Array[Transform3D] = []
 	# Quer (entlang X) und laengs (entlang Z) je ein Streifen durch die Mitte.
 	streifen.append(Transform3D(Basis.IDENTITY.scaled(Vector3(size, 1.0, breite)),
-		Vector3(0.0, SIDE_STREET_LIFT, 0.0)))
+		Vector3(0.0, side_street_lift, 0.0)))
 	streifen.append(Transform3D(Basis.IDENTITY.scaled(Vector3(breite, 1.0, size)),
-		Vector3(0.0, SIDE_STREET_LIFT, 0.0)))
+		Vector3(0.0, side_street_lift, 0.0)))
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	var quad := PlaneMesh.new()

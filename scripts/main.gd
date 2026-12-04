@@ -778,7 +778,8 @@ func _spawn_npcs() -> void:
 		# fallend). Beobachtet in 1 von 3 Laeufen.
 		var dist: float = rng.randf_range(20.0, NPC_SPAWN_MAX)
 		var spawn: Vector3 = player.global_position + Vector3(cos(angle), 0, sin(angle)) * dist
-		spawn = WorldBuilder.nearest_street_point(spawn)
+		# Passanten starten auf dem Gehweg, nicht auf der Fahrbahn.
+		spawn = WorldBuilder.sidewalk_point_near(spawn, 0, rng)
 		spawn = Vector3(
 			clampf(spawn.x, -NPC_SPAWN_LIMIT, NPC_SPAWN_LIMIT),
 			0.0,

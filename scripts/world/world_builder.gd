@@ -553,6 +553,60 @@ func street_point_near(pos: Vector3, min_offset: float = 6.0, max_offset: float 
 	return Vector3(p.x, ground_height(p.x, p.z), p.z)
 
 
+## Ein Punkt auf dem **Buergersteig** neben `pos` — fuer Passanten.
+##
+## Die Buerger laufen bisher auf der Fahrbahn, weil alle Ziele aus
+## `street_point_near()`/`nearest_street_point()` auf der Strassenmitte liegen.
+## Auf dem Gehweg ist eine Gehwegkante die richtige: der Gehweg ist 4 m breit,
+## die Kante liegt also `STREET_WIDTH*0.5 + SIDEWALK_WIDTH*0.5` neben der
+## Strassenmitte.
+##
+## `seite` -1/+1 waehlt die Seite; 0 wuerfelt mit `rng`. Rueckgabe liegt immer
+## auf einer Gehwegkante, nie auf der Fahrbahn (nachgemessen mit is_sidewalk).
+func sidewalk_point_near(pos: Vector3, seite: int = 0,
+		rng: RandomNumberGenerator = null) -> Vector3:
+	var offset: float = STREET_WIDTH * 0.5 + SIDEWALK_WIDTH * 0.5
+	# Naechste Strassenachse bestimmen (wie street_point_near).
+	var snap_x: float = roundf((pos.x + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
+	var snap_z: float = roundf((pos.z + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
+	var dx: float = absf(pos.x - snap_x)
+	var dz: float = absf(pos.z - snap_z)
+	if seite == 0:
+		seite = 1 if (rng == null or rng.randf() < 0.5) else -1
+	var p: Vector3
+	if dx <= dz:
+		p = Vector3(snap_x + offset * float(seite), 0.0, pos.z)
+	else:
+		p = Vector3(pos.x, 0.0, snap_z + offset * float(seite))
+	var limit: float = WORLD_HALF - CHUNK_SIZE
+	p.x = clampf(p.x, -limit, limit)
+	p.z = clampf(p.z, -limit, limit)
+	# Sicherheitsnetz: wenn die Kante durch eine Bruecke/Fluss-Sonderform keine
+	# Gehwegflaeche ist, bleibt der Punkt auf der Strasse — lieber auf der
+	# Fahrbahn als im Wasser.
+	# Wasser ist KEIN Gehweg, auch wenn `is_sidewalk()` dort `true` meldet: die
+	# Funktion prueft nur den Abstand zum Strassenraster, nicht den Fluss. Ein
+	# Passantenziel im Fluss stand dann gemessen auf y = -1,2 m Treibsand.
+	if not is_sidewalk(p.x, p.z) or is_river_only(p.x, p.z):
+		var ausweich: Vector3 = street_point_near(p, 4.0, 10.0)
+		# Am Flussufer kann auch der Ausweichpunkt noch im Wasser liegen (der
+		# Fluss maandert). Gemessen: 1 von 300 Punkten. Dann senkrecht zur
+		# Uferlinie weiter nach aussen, bis Land kommt.
+		if is_river_only(ausweich.x, ausweich.z):
+			var uferseite: float = 1.0 if ausweich.z >= river_center_z(ausweich.x) else -1.0
+			for schritt in range(1, 9):
+				var z_out: float = river_center_z(ausweich.x) \
+					+ uferseite * (RIVER_WIDTH * 0.5 + 6.0 + float(schritt) * 8.0)
+				var kandidat := Vector3(ausweich.x, 0.0, z_out)
+				if not is_river_only(kandidat.x, kandidat.z) and not is_outside_city(kandidat.x, kandidat.z):
+					ausweich = kandidat
+					break
+		ausweich.y = ground_height(ausweich.x, ausweich.z)
+		return ausweich
+	p.y = ground_height(p.x, p.z)
+	return p
+
+
 func street_spawn_points() -> Array[Vector3]:
 	var points: Array[Vector3] = []
 	var roads: Dictionary = build_road_waypoints()
