@@ -62,6 +62,26 @@ var health: float = 100.0
 var dead: bool = false
 var ragdoll_active: bool = false
 
+## Geteilter Animationskatalog: EIN Satz Clip-Namen fuer alle Figuren. Ein
+## zweiter Katalog pro NPC waere auf 8 GB Verschwendung — die Figuren
+## unterscheiden sich nur in der Gangart (`variant`), nicht in den Daten.
+static var _catalog: AnimationLibrarySet = null
+## Gangart dieses NPC (idle/walk-Clip-Auswahl), z. B. "drunk" oder "hurried".
+var walk_variant: String = "citizen"
+## Zustandsmaschine: aus Geschwindigkeit/Boden wird der Animationszustand.
+var loco: LocomotionState = null
+## Laufende Phase der prozeduralen Bewegung (pro Figur versetzt, damit 18
+## Buerger nicht im Gleichschritt laufen).
+var _anim_phase: float = 0.0
+## Schwimmt/Hockt die Figur gerade? Setzt die Bewegung, gelesen von der
+## Zustandsmaschine.
+var _swimming: bool = false
+var _crouching: bool = false
+var _speed_ratio: float = 0.0
+## Ruhepose je Knochen, einmal gemerkt: die prozedurale Animation rechnet
+## additiv darauf, statt die Pose jeden Frame neu zu setzen.
+var _rest_pose: Dictionary = {}
+
 var skeleton: Skeleton3D = null
 var simulator: PhysicalBoneSimulator3D = null
 var visual_root: Node3D = null
@@ -86,6 +106,13 @@ var _nav_active: bool = false
 var _nav_speed_scale: float = 1.0
 
 
+static func catalog() -> AnimationLibrarySet:
+	if _catalog == null:
+		_catalog = AnimationLibrarySet.new()
+		_catalog.load_from()
+	return _catalog
+
+
 func _ready() -> void:
 	add_to_group(&"humanoids")
 	collision_layer = 1 << 2
@@ -96,6 +123,7 @@ func _ready() -> void:
 	_build_bone_meshes()
 	_build_hitboxes()
 	_build_physical_bones()
+	_setup_animation()
 
 
 # ------------------------------------------------------------------ Aufbau
@@ -296,6 +324,86 @@ func _configure_joint(pb: PhysicalBone3D, bone: StringName) -> void:
 	pb.angular_damp = 1.2
 
 
+# ------------------------------------------------------------------ Animation
+## Zustandsmaschine aufsetzen. Kein `AnimationTree`: siehe `locomotion_state.gd`.
+func _setup_animation() -> void:
+	loco = LocomotionState.new(catalog())
+	loco.variant = walk_variant
+	# Phase zufaellig versetzen: ohne das liefen alle Figuren im Gleichschritt,
+	# was auf einer belebten Strasse sofort auffaellt.
+	_anim_phase = randf() * TAU
+	for bone: StringName in BONE_LAYOUT.keys():
+		var idx: int = skeleton.find_bone(String(bone))
+		if idx >= 0:
+			_rest_pose[bone] = skeleton.get_bone_pose_rotation(idx)
+
+
+## Gangart setzen (nach dem Spawn, z. B. aus `npc_variants`).
+func set_walk_variant(variant_id: String) -> void:
+	walk_variant = variant_id
+	if loco != null:
+		loco.variant = variant_id
+
+
+## Bewegung auf das Skelett uebertragen. Wird jeden Physik-Frame nach
+## `move_and_slide()` gerufen.
+##
+## Solange keine echten Clips geladen sind (`assets/animations/` fehlt), laeuft
+## die prozedurale Variante — die Figur geht sichtbar, statt steif zu gleiten.
+## Mit Clips uebernimmt der `AnimationPlayer`; die Zustandslogik bleibt
+## dieselbe, deshalb aendert sich hier nur `_apply_skeletal()`.
+func _update_animation(delta: float) -> void:
+	# `simulator.active` NICHT abfragen: der PhysicsBoneSimulator ist in Godot
+	# 4.7 schon im Ruhezustand `active == true` (gemessen), nur seine Kinder
+	# sind `inactive`. Die Abfrage liess die Animation also grundsaetzlich
+	# aus — die Figuren standen still, obwohl die Zustandsmaschine lief.
+	# Zustand kennt das Projekt selbst: `ragdoll_active`.
+	if loco == null or dead or ragdoll_active:
+		return
+	var speed: float = Vector2(velocity.x, velocity.z).length()
+	var state_id: String = loco.update(delta, speed, is_on_floor(),
+		_swimming, _crouching)
+	_speed_ratio = loco.speed_ratio(speed)
+	var pose: Dictionary = AnimProcedural.pose(String(loco.current_role()),
+		_anim_phase, maxf(_speed_ratio, 0.25))
+	_anim_phase += AnimProcedural.phase_step(String(loco.current_role()), delta,
+		maxf(_speed_ratio, 0.25))
+	_apply_pose(pose)
+	# Zustand fuer HUD/Tests sichtbar.
+	anim_state = state_id
+
+
+## Additive Pose auf die gemerkte Ruhepose. `Space.SKELETON` nicht noetig: die
+## Drehung wird direkt gesetzt, die Position bleibt die Ruhepose (das Skelett
+## haengt nicht an einer Animation, die sie ueberschreiben koennte).
+func _apply_pose(pose: Dictionary) -> void:
+	for bone: Variant in pose.keys():
+		var bone_name: StringName = bone
+		var idx: int = skeleton.find_bone(String(bone_name))
+		if idx < 0:
+			continue
+		var rest: Variant = _rest_pose.get(bone_name, null)
+		if not (rest is Quaternion):
+			continue
+		var offset: Vector3 = pose[bone]
+		var dreh: Quaternion = Quaternion.from_euler(offset)
+		skeleton.set_bone_pose_rotation(idx, (rest as Quaternion) * dreh)
+
+
+## Ruhepose wiederherstellen (Tod, Ragdoll-Ende, Test).
+func reset_animation_pose() -> void:
+	if skeleton == null:
+		return
+	for bone: Variant in _rest_pose.keys():
+		var idx: int = skeleton.find_bone(String(bone))
+		if idx >= 0:
+			skeleton.set_bone_pose_rotation(idx, _rest_pose[bone])
+
+
+## Aktueller Animationszustand als Text — fuer Tests und Debug-HUD.
+var anim_state: String = "idle"
+
+
 # ------------------------------------------------------------- KI & Bewegung
 func _physics_process(delta: float) -> void:
 	# Nach dem Tod treibt der PhysicalBoneSimulator die Knochen; das MultiMesh
@@ -313,6 +421,7 @@ func _physics_process(delta: float) -> void:
 		if not is_on_floor():
 			velocity.y -= 24.0 * delta
 		move_and_slide()
+		_update_animation(delta)
 		_guard_void()
 		_tick_bleeding(delta)
 		return
@@ -346,6 +455,7 @@ func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= 24.0 * delta
 	move_and_slide()
+	_update_animation(delta)
 	_guard_void()
 	_tick_bleeding(delta)
 

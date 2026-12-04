@@ -22,6 +22,19 @@ if grep -qE "SCRIPT ERROR|Parse Error|Failed to load" build/test-results/import.
   echo "!! Import meldet Skriptfehler"; fail=1
 fi
 
+echo "=== [3/4] Python-Werkzeuge (Clip-Namen, Geo-Pipeline)"
+if command -v python3 >/dev/null 2>&1; then
+  if ! python3 tests/python/test_animations_import_check.py > build/test-results/python-tools.log 2>&1; then
+    tail -n 25 build/test-results/python-tools.log
+    echo "!! Python-Tests fehlgeschlagen"
+    fail=1
+  else
+    tail -n 3 build/test-results/python-tools.log
+  fi
+else
+  echo "python3 fehlt — Python-Tests uebersprungen"
+fi
+
 run_gut() {
   local method="$1"
   local out="build/test-results/gut-${method}.log"

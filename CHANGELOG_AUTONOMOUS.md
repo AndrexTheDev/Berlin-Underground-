@@ -1,3 +1,130 @@
+## Figuren, die wirklich laufen — und Schauplaetze fuer Missionen
+
+Die Figuren in Berlin waren **Gliederpuppen**: 18 Buerger schoben sich durch die
+Stadt, ohne dass sich ein Bein bewegte. Missionen hatten einen Zielpunkt und
+einen Zaehler, aber keinen Schauplatz. Beides ist jetzt gebaut.
+
+### Was neu ist
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Daten | `data/animations.json` | **52 Clips** (Quaternius UAL1/UAL2 + Lueckenquellen), **16 Zustaende**, Uebergangstabelle, 13-Knochen-Bone-Map, **6 Gangarten**, Tempo-/Budget-Block |
+| Katalog | `scripts/actors/animation_library_set.gd` | laedt die JSON, Rollen-Suche, Gangart-Gewichte, Quellen-Pruefung |
+| Zustandsmaschine | `scripts/actors/locomotion_state.gd` | Geschwindigkeit/Boden/Wasser/Hocke -> Zustand, Einmal-Aktionen, Tod, Aufstehen |
+| Ersatzbewegung | `scripts/actors/anim_procedural.gd` | prozedurale Schrittbewegung, Gegentakt, Atmen, Phasen-Versatz, Blend |
+| Szene | `scripts/game/mission_scene_builder.gd` | baut Figuren, Requisiten, Zielring aus den Missionsdaten |
+| Halter | `scripts/game/mission_scene.gd` | baut beim Start, raeumt beim Abschluss, faerbt den Zielring nach Fortschritt |
+
+**Missionen haben jetzt einen Schauplatz** (in `data/missions.json` je Mission
+ein `scene`-Block):
+
+| Mission | Figuren | Requisiten | Eigenheit |
+|---|---|---|---|
+| `alex_first_look` | 7 | 7 | Touristen (hektisch), ein Kontaktmann, Absperrungen |
+| `kotti_prophet` | 13 | 9 | Betrunkene (Zombie-Gangart), Punks, 2 Wachen mit 120 HP |
+| `taxi_wars` | 11 | 8 | 5 Fahrzeuge im Halbkreis, Fahrgaeste |
+| `fernsehturm_heist` | 11 | 12 | 6 Wachen mit **150 HP**, Nachtwaechter, Absperrungen |
+
+### Gemessen (dieser Lauf)
+
+| Pruefung | Ergebnis |
+|---|---|
+| Tests gesamt | **336** in 40 Skripten, **309 gruen**, 27 pending, **5 964 Asserts**, 0 Fehler |
+| Spielstart `--quit-after 400` | **0** Warnungen, **0** Fehler |
+| Animationskosten im Frame (18 NPCs) | **+0,049 ms** (6,928 gegen 6,879 ms) |
+| Katalog laden | **0,55 ms** (einmal, statisch geteilt) |
+| Zustandsmaschine je Figur/Frame | **0,0005 ms** |
+| Prozedurale Pose je Figur/Frame | **0,003 ms** |
+| Missionsszene `fernsehturm_heist` | 11 Figuren, 12 Requisiten, **63 Meshes**, **±0 ms** Frametime |
+
+Die letzte Zeile ist ehrlich zu lesen: die Szene ist im Messlauf **nicht**
+messbar teurer geworden. Das liegt daran, dass die Figuren ausserhalb des
+Sichtfelds liegen (Frustum-Culling) und das Spiel headless ohne GPU-Zeichnen
+laeuft — die Messung belegt die **Logik**-Kosten, nicht die Draw Calls. Was
+belegbar ist: 63 Meshes mit **9 geteilten Materialien** fuer die ganze Szene.
+
+### Zwei Fehler, die die Tests gefunden haben
+
+1. **Der `PhysicalBoneSimulator3D` ist im Ruhezustand `active == true`.**
+   Die Pruefung `simulator.active` in `_update_animation()` liess die
+   Animation also **grundsaetzlich** aus — gemessen bewegte sich bei 0 von 18
+   NPCs ein Bein. Nur die Kinder des Simulators sind `inactive`. Jetzt
+   entscheidet `ragdoll_active` (eigenes Feld) statt einer Engine-Eigenschaft.
+
+2. **Die Uebergangstabelle blockierte die Physik.** Aus `air` war laut Tabelle
+   nur `land` erlaubt — nach einem Sprung blieben **alle 18 NPCs** in `air`
+   haengen und liefen nie wieder, obwohl sie auf dem Boden standen. Jetzt gilt:
+   zwischen zwei **Bewegungs**zustaenden entscheidet die Physik, die Tabelle
+   gilt nur fuer **Aktionen** (Schlag, Schuss, Treffer, Aufstehen).
+
+Nebenbei: Missionen respektieren ihre `requires`-Kette — der Test wollte
+`kotti_prophet` ohne `alex_first_look` starten und bekam korrekt `false`.
+
+### Lizenzhygiene (geprueft, nicht behauptet)
+
+`data/animations.json` fuehrt je Quelle Lizenz, URL und Attributionspflicht.
+Zwei Quellen sind **gesperrt** und werden von `tests/test_animation_licences.gd`
+durchgesetzt:
+
+* **LAFAN1** — CC BY-NC-ND 4.0: keine kommerzielle Nutzung, **keine
+  Ableitungen** (Retargeting ist genau das).
+* **Mixamo** — Rohdateien duerfen nicht in oeffentlichen Repos weitergegeben
+  werden.
+
+Erlaubt und dokumentiert: Quaternius UAL1/UAL2 (**CC0**, 65-Bone-Mannequin),
+Mesh2Motion (**CC0**-Clips, MIT-App), CMU Mocap (frei, auch kommerziell),
+100STYLE (**CC BY**, Namensnennung). `tools/asset_fetch.py` hat jetzt einen
+eigenen Eintrag `animations` und sperrt die beiden Fallen in `BLOCKED_HOSTS`.
+
+**Was hier NICHT passiert ist:** die Clips wurden **nicht** heruntergeladen —
+die Build-Sandbox hat keinen Netzzugang zu den Quell-CDN, und Binaerdateien
+gehoeren ohnehin nicht ins Repo (THIN-REPO). `tools/asset_fetch.py --targets
+animations --out assets` holt sie lokal; bis dahin laeuft die prozedurale
+Bewegung. Beide Pfade erzeugen dieselben Zustaende, deshalb ist der Wechsel
+kein Umbau.
+
+### Nachrecherche: was am Katalog stimmt und was nicht
+
+Die Quellenzahlen im Umlauf sind **widerspruechlich** (120+, 86, 90, 89, 85
+Clips). Belegt sind zwei konkrete GLB-Dateien:
+
+| Angabe | Beleg | Bewertung |
+|---|---|---|
+| 65 Knochen, UE5-Mannequin-Namen (`root, pelvis, spine_01..03, neck_01, Head, clavicle_l, upperarm_l, lowerarm_l, hand_l, thigh_l, calf_l, foot_l, ball_l`) | GLB-Inspektion in zwei unabhaengigen Projekten | **bestaetigt** |
+| CC0 1.0 | Lizenzdatei im Pack + Pack-Seite (Godot Asset Store: „CC0 License") | **bestaetigt** |
+| `UAL1_Standard.glb` = **43** Clips, `Universal Animation Library 2 [Standard]` = **43** Clips | GLB-Inspektion; mehrere Projekte nennen „43 clips each" | **43 + 43**, nicht 86 |
+| 120+ Clips | Werbeseite; die kostenpflichtige Source-Stufe hat laut einem Projekt 134 | **nicht** in der freien Version |
+| UAL1-Rig heisst **Rigify** (`DEF-`-Praefix, 53 Knochen) | GLB-Inspektion | Achtung: **nicht** dasselbe Rig wie UAL2 |
+
+Daraus zwei Konsequenzen fuer dieses Projekt:
+
+1. **`data/animations.json` nennt clip-genaue Namen, die noch niemand gegen eine
+   echte GLB geprueft hat.** Die Namen stammen aus Clip-Listen verschiedener
+   Projekte und koennen je nach Version abweichen. Deshalb gibt es jetzt
+   `tools/animations_import_check.py`: es liest den JSON-Chunk der GLB (ohne
+   Parser-Abhaengigkeit, ohne Netz) und meldet jeden Katalog-Clip, der in der
+   Datei nicht vorkommt — Exit 2 statt „Figur steht still". Zehn Python-Tests
+   (`tests/python/`) pruefen den Pruefer selbst mit echten Mini-GLBs.
+   **Stand jetzt: Exit 3** — keine GLB vorhanden, es wird prozedural gelaufen.
+2. **`bone_map` bleibt bei den 13 Kernknochen**, weil beide Rigs
+   (`upperarm_l`/`lowerarm_l`/`calf_l` vs. Rigify) dieselben Kernnamen teilen;
+   die Finger- und Zehenknochen werden nicht gebraucht. Ob eine importierte GLB
+   wirklich auf dieses Skelett retargetet, ist **ungeprueft** — ohne Datei nicht
+   pruefbar, also nicht behauptet.
+
+### Was am Animations-Setup noch offen ist
+
+* **Echte Clips anbinden**: `HumanoidActor` spielt bisher nur die prozedurale
+  Pose. Der `AnimationPlayer`-Zweig mit `SkeletonProfileHumanoid`/BoneMap ist
+  vorbereitet (Bone-Map steht in der JSON), aber ohne Clips nicht pruefbar —
+  und ohne Pruefung wird er nicht behauptet.
+* **Aktives Ragdoll mit Aufstehen**: `LayToIdle` und der Zustand `get_up` sind
+  im Katalog, die Physik-Kette steht (`PhysicalBoneSimulator3D`), aber der
+  Uebergang Ragdoll -> Animation ist noch nicht verdrahtet.
+* **Foot-IK**: vier Ketten sind in `data/animations.json` beschrieben, ohne
+  Clips aber wirkungslos.
+
+---
 ## Die Werkbank: Aufsaetze und Kombiwaffen
 
 Drei Wuensche in einem Geraet: eine benutzbare Werkbank im Unterschlupf, ein

@@ -8,6 +8,27 @@ Stand: 2026-12-01. Erledigtes steht im `CHANGELOG_AUTONOMOUS.md`.
 
 ---
 
+## 0a. Figurenanimation & Missionsszenen — GRUNDGERUEST STEHT
+
+Figuren laufen (prozedural), Missionen haben einen Schauplatz. Katalog mit
+52 Clip-IDs, 16 Zustaenden, 6 Gangarten in `data/animations.json`; Zustands-
+maschine und Ersatzbewegung getestet; Szenenbau aus den Missionsdaten.
+
+**Gemessen:** 336 Tests / 309 gruen / 5 964 Asserts, Spielstart 0 Warnungen,
+Animation +0,049 ms/Frametime bei 18 NPCs, Missionsszene 63 Meshes mit
+9 geteilten Materialien.
+
+**Offen — mit Abnahmekriterium:**
+
+| Punkt | Fertig, wenn |
+|---|---|
+| Echte Clips anbinden | `tools/animations_import_check.py` meldet Exit 0 **und** `HumanoidActor` spielt ueber `AnimationPlayer` + BoneMap, ein Test misst eine nicht-verschobene Hand am Ende eines `Pistol_Shoot`-Clips |
+| Aktives Ragdoll mit Aufstehen | Treffer -> Ragdoll -> `get_up` -> weiterlaufen, ohne dass die Figur durch den Boden faellt (Test ueber 300 Physik-Frames) |
+| Foot-IK | Fuss bleibt auf einer Treppenstufe stehen, gemessene Abweichung < 2 cm |
+| Clips lokal holen | `tools/asset_fetch.py --targets animations --out assets` gelaufen, GLB in `assets/animations/`, `assets/` bleibt gitignored |
+
+---
+
 ## 0. Werkbank / Gunsmith / Kombiwaffen — ERLEDIGT
 
 Werkbank im Unterschlupf (E), fuenf Aufsatz-Slots (Optik, Muendung,

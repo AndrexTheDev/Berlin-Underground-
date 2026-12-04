@@ -75,6 +75,27 @@ Download-Skripte sind vorbereitet (`tools/asset_fetch.py`, siehe Abschnitt 5).
 | OpenStreetMap | Straßen, Bahntrassen, Spree, Parks (via Blosm) | ODbL 1.0 (Attribution!) | https://www.openstreetmap.org/copyright |
 | Blosm (Blender-Addon) | OSM-/GeoJSON-Import | GPL-3.0 (Addon), Daten ODbL | https://github.com/vvoovv/blosm |
 
+### Figurenanimation (Katalog: `data/animations.json`)
+
+Nichts davon liegt im Repo — die Clip-IDs stehen in der JSON, die Dateien holt
+`tools/asset_fetch.py --targets animations --out assets` nach `assets/`
+(gitignored). Geprueft am 2026-12-01:
+
+| Quelle | Lizenz | Namensnennung | Anmerkung |
+|---|---|---|---|
+| Quaternius UAL1 + UAL2 (Standard) | CC0-1.0 | nein | 65-Bone-UE5-Mannequin, je 43 Clips in der freien Fassung |
+| Mesh2Motion | CC0-1.0 (Clips), MIT (App) | nein | Rigging-Werkzeug, keine gebundene Datei |
+| CMU Mocap | frei, auch kommerziell | nein | kein Weiterverkauf des Datensatzes; BVH, Retargeting noetig |
+| 100STYLE | CC BY 4.0 | **ja** | 100 Laufstile, nur nach Attribution nutzbar |
+
+**Gesperrt** (in `tools/asset_fetch.py::BLOCKED_HOSTS` und per Test
+durchgesetzt, `tests/test_animation_licences.gd`):
+
+| Quelle | Grund |
+|---|---|
+| LAFAN1 | CC BY-NC-ND 4.0 — keine kommerzielle Nutzung, **keine Ableitungen** (Retargeting ist eine) |
+| Mixamo | Rohdateien duerfen nicht in oeffentlichen Repos weitergegeben werden |
+
 ### Attributionspflichten
 * **ODbL (OSM-Daten):** Bei Auslieferung mit OSM-Daten muss im Spiel ein
   Attributionstext sichtbar sein: „© OpenStreetMap contributors, ODbL 1.0".

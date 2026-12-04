@@ -26,7 +26,12 @@ import sys
 import urllib.error
 import urllib.request
 
-BLOCKED_HOSTS = ("mixamo.com", "sonniss.com", "gdcvault.com")
+# Harte Sperre: diese Quellen duerfen NICHT in ein oeffentliches Repo.
+#  * mixamo  — Lizenz verbietet Weitergabe der Rohdateien in oeffentlichen Repos
+#  * lafan1  — CC BY-NC-ND 4.0: keine kommerzielle Nutzung, keine Ableitungen
+#              (Retargeting waere genau das)
+BLOCKED_HOSTS = ("mixamo.com", "sonniss.com", "gdcvault.com",
+                 "lafan1", "ubisoft.com", "la-forge-anim")
 
 CATALOGUE = {
     "kenney": {
@@ -61,6 +66,18 @@ CATALOGUE = {
         "licence": "CC0-1.0",
         "attribution": "Poly Haven (polyhaven.com)",
         "urls": ["https://api.polyhaven.com/assets?t=hdris"],
+    },
+    "animations": {
+        "desc": "Quaternius Universal Animation Library 1+2 (86 Clips, 65-Bone-Mannequin) — CC0 1.0",
+        "licence": "CC0-1.0",
+        "attribution": "Quaternius (quaternius.com)",
+        # Dieselben Seiten wie "quaternius", aber als eigener Eintrag, weil die
+        # Animationen nach assets/animations/ gehoeren und der
+        # Animationskatalog (data/animations.json) genau diese Clips erwartet.
+        "urls": [
+            "https://quaternius.com/packs/universalanimationlibrary.html",
+            "https://quaternius.com/packs/universalanimationlibrary2.html",
+        ],
     },
     "lod2": {
         "desc": "Berlin LoD2 CityGML (3D-Gebaeude) — Datenlizenz Deutschland Zero 2.0",

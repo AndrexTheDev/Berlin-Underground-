@@ -25,6 +25,7 @@ var prop_batcher: PropBatcher = null
 var police: PoliceDirector = null
 var missions: MissionSystem = null
 var workbench: Workbench = null
+var mission_scenes: MissionScene = null
 var workbench_station: Node3D = null
 var hud: GameHUD = null
 var transit: TransitNetwork = null
@@ -61,6 +62,7 @@ func _ready() -> void:
 	_build_player()
 	_build_systems()
 	_build_workbench()
+	_build_mission_scenes()
 	# Werkbank-Zustand an das Speichersystem haengen: das SaveSystem kennt die
 	# Werkbank nicht (keine Szenenabhaengigkeit), bekommt sie aber ueber diese
 	# beiden Callables beim Speichern gereicht.
@@ -127,6 +129,52 @@ func _build_containers() -> void:
 ## `WeaponBuilder.build_workbench_station()` liefert ein `StaticBody3D` mit
 ## `Area3D`; `player_controller._try_interact()` findet sie ueber den
 ## Interaktions-Ray (Layer 1 = StaticBody) und ruft `on_interact()`.
+## Missionsszenen: baut beim Start die Figuren/Requisiten am Zielort und
+## raeumt sie beim Abschluss ab. Ohne das war der Zielort einer Mission eine
+## leere Koordinate — man lief hin, das Spiel zaehlte Ereignisse.
+func _build_mission_scenes() -> void:
+	mission_scenes = MissionScene.new()
+	mission_scenes.name = "MissionScenes"
+	add_child(mission_scenes)
+	mission_scenes.setup(actor_root)
+	mission_scenes.scene_built.connect(_on_mission_scene_built)
+	if missions != null:
+		missions.mission_started.connect(_on_mission_started_scene)
+		missions.mission_completed.connect(_on_mission_completed_scene)
+
+
+func _on_mission_started_scene(mission: Dictionary) -> void:
+	if mission_scenes == null:
+		return
+	mission_scenes.build_for(mission)
+
+
+func _on_mission_scene_built(mission_id: String, _root: Node3D) -> void:
+	_update_mission_scene_progress(mission_id)
+
+
+## Fortschritt der Markierung aus der Missionslogik nachziehen.
+func _update_mission_scene_progress(mission_id: String) -> void:
+	if mission_scenes == null or missions == null:
+		return
+	var mission: Dictionary = missions.active_mission
+	if String(mission.get("id", "")) != mission_id:
+		return
+	var ziel: int = int(mission.get("objective_value", 1))
+	var stand: int = missions.objective_progress()
+	mission_scenes.set_progress(mission_id, float(stand) / maxf(float(ziel), 1.0))
+
+
+func _on_mission_completed_scene(mission: Dictionary) -> void:
+	if mission_scenes == null:
+		return
+	# Szene stehen lassen, bis der Spieler weg ist? Nein: die Figuren sind
+	# Teil des Auftrags. Ein abgeschlossener Auftrag hinterlaesst keine
+	# Wachen — gemessen standen sonst 13 Kotti-Figuren dauerhaft am Alex,
+	# wenn man die Mission dort abgeschlossen hatte.
+	mission_scenes.clear(String(mission.get("id", "")))
+
+
 func _build_workbench() -> void:
 	workbench = Workbench.new()
 	workbench.name = "Workbench"
@@ -602,6 +650,15 @@ func _spawn_npcs() -> void:
 		npc.max_health = 100.0
 		npc.health = 100.0
 		npc.body_tint = Color(0.55, 0.50, 0.46).lerp(Color(0.30, 0.34, 0.40), rng.randf())
+		# Berliner Gangart: Rentner, Hektiker, Betrunkene, Jogger laufen
+		# unterschiedlich — ueber ANDERE Clip-IDs aus demselben Katalog, nicht
+		# ueber eigene Animationsdateien. Ohne das liefen alle 18 Buerger im
+		# selben Takt (prozedural: gleiche Frequenz, nur andere Phase).
+		var gangart: Dictionary = HumanoidActor.catalog().pick_variant(rng)
+		if not gangart.is_empty():
+			npc.walk_variant = String(gangart.get("id", "citizen"))
+			# Tempo der Gangart: ein Jogger ist schneller als ein Betrunkener.
+			npc.walk_speed = 2.2 * float(gangart.get("speed_scale", 1.0))
 		# Distanz-Culling: ein NPC-Koerper besteht aus 26 MeshInstance3D (13
 		# Koerperteile + 13 Stumpf-Kappen). 26 Draw Calls pro Figur x 18 NPCs
 		# = 468 Draw Calls — der groesste Einzelposten im Frame, groesser als

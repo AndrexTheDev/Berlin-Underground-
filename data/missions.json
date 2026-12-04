@@ -8,10 +8,45 @@
       "briefing": "Der Brunnen am Alexanderplatz. Geh hin und sieh dich um, bevor die Bullen dich sehen.",
       "objective": "reach",
       "objective_value": 1,
-      "target_pos": [0, 1, 0],
+      "target_pos": [
+        0,
+        1,
+        0
+      ],
       "target_radius": 12.0,
       "reward_eur": 320,
-      "requires": []
+      "requires": [],
+      "scene": {
+        "note": "Ankunft am Alex: Touristen, Marktstand, Absperrung. Die Figur am Rand der Zielzone ist der Kontaktmann.",
+        "actors": [
+          {
+            "id": "Tourist",
+            "role": "civilian",
+            "count": 6,
+            "radius": 9.0,
+            "walk_variant": "hurried"
+          },
+          {
+            "id": "Zeuge",
+            "role": "contact",
+            "count": 1,
+            "radius": 4.0,
+            "walk_variant": "citizen"
+          }
+        ],
+        "props": [
+          {
+            "kind": "barrier",
+            "count": 4,
+            "radius": 8.0
+          },
+          {
+            "kind": "crate",
+            "count": 3,
+            "radius": 6.0
+          }
+        ]
+      }
     },
     {
       "id": "kotti_prophet",
@@ -19,10 +54,55 @@
       "briefing": "Ein Kurier wartet an der Bruecke. Bring ihn zum Schweigen — Machete, nicht Pistole.",
       "objective": "dismember_count",
       "objective_value": 1,
-      "target_pos": [-150, 1, -300],
+      "target_pos": [
+        -150,
+        1,
+        -300
+      ],
       "target_radius": 30.0,
       "reward_eur": 780,
-      "requires": ["alex_first_look"]
+      "requires": [
+        "alex_first_look"
+      ],
+      "scene": {
+        "note": "Kottbusser Tor: Betrunkene, Dealer-Ecke, Container. Hier passt die Zombie-Gangart (torkeln).",
+        "actors": [
+          {
+            "id": "Betrunkener",
+            "role": "civilian",
+            "count": 7,
+            "radius": 14.0,
+            "walk_variant": "drunk"
+          },
+          {
+            "id": "Punk",
+            "role": "civilian",
+            "count": 4,
+            "radius": 11.0,
+            "walk_variant": "punk"
+          },
+          {
+            "id": "Wache",
+            "role": "guard",
+            "count": 2,
+            "radius": 7.0,
+            "walk_variant": "formal",
+            "health": 120.0
+          }
+        ],
+        "props": [
+          {
+            "kind": "dumpster",
+            "count": 4,
+            "radius": 12.0
+          },
+          {
+            "kind": "crate",
+            "count": 5,
+            "radius": 10.0
+          }
+        ]
+      }
     },
     {
       "id": "taxi_wars",
@@ -30,10 +110,47 @@
       "briefing": "Ein Taxi am Alex, Schluessel stecken. Nimm es, bevor der Fahrer zurueckkommt.",
       "objective": "steal_vehicle",
       "objective_value": 1,
-      "target_pos": [150, 1, 150],
+      "target_pos": [
+        150,
+        1,
+        150
+      ],
       "target_radius": 24.0,
       "reward_eur": 640,
-      "requires": ["alex_first_look"]
+      "requires": [
+        "alex_first_look"
+      ],
+      "scene": {
+        "note": "Taxi-Stand: Fahrzeuge im Halbkreis, hektische Fahrgast-Anwaerter.",
+        "actors": [
+          {
+            "id": "Fahrgast",
+            "role": "civilian",
+            "count": 8,
+            "radius": 12.0,
+            "walk_variant": "hurried"
+          },
+          {
+            "id": "Fahrer",
+            "role": "civilian",
+            "count": 3,
+            "radius": 9.0,
+            "walk_variant": "citizen"
+          }
+        ],
+        "props": [
+          {
+            "kind": "car",
+            "count": 5,
+            "radius": 14.0
+          },
+          {
+            "kind": "barrier",
+            "count": 3,
+            "radius": 10.0
+          }
+        ]
+      }
     },
     {
       "id": "fernsehturm_heist",
@@ -41,10 +158,62 @@
       "briefing": "Die Sicherheit am Fernsehturm wird nervoes. Raeume vier von ihnen aus dem Weg.",
       "objective": "kill_count",
       "objective_value": 4,
-      "target_pos": [4, 1, -6],
+      "target_pos": [
+        4,
+        1,
+        -6
+      ],
       "target_radius": 40.0,
       "reward_eur": 1450,
-      "requires": ["kotti_prophet"]
+      "requires": [
+        "kotti_prophet"
+      ],
+      "scene": {
+        "note": "Fernsehturm: Wachen am Eingang, wenig Zivilisten (spaet abends), viele Absperrungen. Figur mit 150 HP als harter Gegner.",
+        "actors": [
+          {
+            "id": "Wache",
+            "role": "guard",
+            "count": 6,
+            "radius": 16.0,
+            "walk_variant": "formal",
+            "health": 150.0
+          },
+          {
+            "id": "Nachtwaechter",
+            "role": "guard",
+            "count": 2,
+            "radius": 9.0,
+            "walk_variant": "citizen",
+            "health": 130.0
+          },
+          {
+            "id": "Tourist",
+            "role": "civilian",
+            "count": 3,
+            "radius": 18.0,
+            "walk_variant": "hurried"
+          }
+        ],
+        "props": [
+          {
+            "kind": "car",
+            "count": 3,
+            "radius": 18.0
+          },
+          {
+            "kind": "barrier",
+            "count": 6,
+            "radius": 14.0
+          },
+          {
+            "kind": "dumpster",
+            "count": 3,
+            "radius": 11.0
+          }
+        ]
+      }
     }
-  ]
+  ],
+  "note": "Missionen mit Zielpunkt und einer `scene`: Figuren (HumanoidActor mit Gangart aus data/animations.json), Requisiten und Zielmarkierung. MissionSceneBuilder baut sie procedural, MissionScene haelt sie am Leben."
 }

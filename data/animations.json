@@ -1,0 +1,206 @@
+{
+  "version": 1,
+  "note": "Animationskatalog fuer alle Figuren. KEINE Animationsdatei liegt im Repo (THIN-REPO): hier stehen die Clip-Namen, ihre Rolle im Spiel und die Quelle, aus der tools/fetch_animations.py sie zur Build-Zeit holt. Fehlt der Ordner assets/animations/, laeuft das Spiel mit prozeduralem Ersatz (anim_procedural.gd) — es faellt nichts aus.",
+  "sources": [
+    {
+      "id": "quaternius_ual1",
+      "name": "Quaternius Universal Animation Library 1",
+      "license": "CC0-1.0",
+      "attribution_required": false,
+      "url": "https://quaternius.com/packs/universalanimationlibrary.html",
+      "note": "65 Knochen in UE5-Mannequin-Benennung (pelvis, spine_01..03, upperarm_l ...). 43 Clips in einer GLB/FBX."
+    },
+    {
+      "id": "quaternius_ual2",
+      "name": "Quaternius Universal Animation Library 2",
+      "license": "CC0-1.0",
+      "attribution_required": false,
+      "url": "https://quaternius.com/packs/universalanimationlibrary2.html",
+      "note": "43 ergaenzende Clips: Kombos, Parkour, Zombie-Gang, Alltag/Emotes. Gleiches Rig wie UAL1."
+    },
+    {
+      "id": "mesh2motion",
+      "name": "Mesh2Motion (Rigging + CC0-Clips, MIT-App)",
+      "license": "CC0-1.0",
+      "app_license": "MIT",
+      "attribution_required": false,
+      "url": "https://github.com/Mesh2Motion/mesh2motion-app",
+      "note": "Alternative fuer Luecken: eigenes GLB hochladen, Gelenke setzen, CC0-Clip waehlen. Nicht im Repo gebunden, nur dokumentiert."
+    },
+    {
+      "id": "cmu_mocap",
+      "name": "CMU Graphics Lab Motion Capture Database",
+      "license": "CMU-free-use",
+      "attribution_required": false,
+      "url": "http://mocap.cs.cmu.edu/",
+      "note": "Frei auch kommerziell, solange der Datensatz nicht als Datensatz weiterverkauft wird. BVH, Retargeting noetig."
+    },
+    {
+      "id": "100style",
+      "name": "100STYLE (Laufstile)",
+      "license": "CC-BY-4.0",
+      "attribution_required": true,
+      "url": "https://github.com/orangeduck/100style-retarget",
+      "note": "100 Gangarten (Rentner, Hektiker, Betrunkene). Namensnennung Pflicht."
+    }
+  ],
+  "banned_sources": [
+    {
+      "id": "lafan1",
+      "reason": "CC BY-NC-ND 4.0 — keine kommerzielle Nutzung und keine abgeleiteten/retargeteten Dateien erlaubt."
+    },
+    {
+      "id": "mixamo",
+      "reason": "Rohdateien duerfen laut Lizenz nicht in oeffentlichen Repositories weiterverteilt werden."
+    }
+  ],
+  "skeletons": {
+    "quaternius_mannequin": {
+      "bone_count": 65,
+      "naming": "ue5_mannequin",
+      "root_bone": "pelvis",
+      "note": "Godot mappt das ueber SkeletonProfileHumanoid + BoneMap. Die Kernknochen, die dieses Projekt braucht, sind die 13 aus humanoid_actor.gd."
+    }
+  },
+  "bone_map": {
+    "pelvis": ["pelvis"],
+    "spine": ["spine_01"],
+    "chest": ["spine_03"],
+    "neck": ["neck_01"],
+    "head": ["head"],
+    "upperarm_l": ["upperarm_l"],
+    "upperarm_r": ["upperarm_r"],
+    "forearm_l": ["lowerarm_l", "forearm_l"],
+    "forearm_r": ["lowerarm_r", "forearm_r"],
+    "thigh_l": ["thigh_l"],
+    "thigh_r": ["thigh_r"],
+    "shin_l": ["calf_l", "shin_l"],
+    "shin_r": ["calf_r", "shin_r"]
+  },
+  "clips": [
+    {"id": "idle", "source": "quaternius_ual1", "clip": "Idle_Loop", "loop": true, "role": "idle"},
+    {"id": "walk", "source": "quaternius_ual1", "clip": "Walk_Loop", "loop": true, "role": "walk"},
+    {"id": "walk_formal", "source": "quaternius_ual1", "clip": "Walk_Formal_Loop", "loop": true, "role": "walk_variant"},
+    {"id": "jog", "source": "quaternius_ual1", "clip": "Jog_Fwd_Loop", "loop": true, "role": "run"},
+    {"id": "sprint", "source": "quaternius_ual1", "clip": "Sprint_Loop", "loop": true, "role": "sprint"},
+    {"id": "crouch_idle", "source": "quaternius_ual1", "clip": "Crouch_Idle_Loop", "loop": true, "role": "crouch_idle"},
+    {"id": "crouch_walk", "source": "quaternius_ual1", "clip": "Crouch_Fwd_Loop", "loop": true, "role": "crouch_walk"},
+    {"id": "jump_start", "source": "quaternius_ual1", "clip": "Jump_Start", "loop": false, "role": "jump"},
+    {"id": "jump_loop", "source": "quaternius_ual1", "clip": "Jump_Loop", "loop": true, "role": "air"},
+    {"id": "jump_land", "source": "quaternius_ual1", "clip": "Jump_Land", "loop": false, "role": "land"},
+    {"id": "roll", "source": "quaternius_ual1", "clip": "Roll", "loop": false, "role": "dodge"},
+    {"id": "punch_jab", "source": "quaternius_ual1", "clip": "Punch_Jab", "loop": false, "role": "melee"},
+    {"id": "punch_cross", "source": "quaternius_ual1", "clip": "Punch_Cross", "loop": false, "role": "melee"},
+    {"id": "sword_idle", "source": "quaternius_ual1", "clip": "Sword_Idle", "loop": true, "role": "melee_idle"},
+    {"id": "sword_attack", "source": "quaternius_ual1", "clip": "Sword_Attack", "loop": false, "role": "melee"},
+    {"id": "pistol_idle", "source": "quaternius_ual1", "clip": "Pistol_Idle_Loop", "loop": true, "role": "gun_idle"},
+    {"id": "pistol_aim", "source": "quaternius_ual1", "clip": "Pistol_Aim_Neutral", "loop": true, "role": "aim"},
+    {"id": "pistol_shoot", "source": "quaternius_ual1", "clip": "Pistol_Shoot", "loop": false, "role": "shoot"},
+    {"id": "pistol_reload", "source": "quaternius_ual1", "clip": "Pistol_Reload", "loop": false, "role": "reload"},
+    {"id": "hit_chest", "source": "quaternius_ual1", "clip": "Hit_Chest", "loop": false, "role": "hit"},
+    {"id": "hit_head", "source": "quaternius_ual1", "clip": "Hit_Head", "loop": false, "role": "hit"},
+    {"id": "death", "source": "quaternius_ual1", "clip": "Death01", "loop": false, "role": "death"},
+    {"id": "swim_idle", "source": "quaternius_ual1", "clip": "Swim_Idle_Loop", "loop": true, "role": "swim_idle"},
+    {"id": "swim_fwd", "source": "quaternius_ual1", "clip": "Swim_Fwd_Loop", "loop": true, "role": "swim"},
+    {"id": "interact", "source": "quaternius_ual1", "clip": "Interact", "loop": false, "role": "interact"},
+    {"id": "pickup", "source": "quaternius_ual1", "clip": "PickUp_Table", "loop": false, "role": "interact"},
+    {"id": "fixing", "source": "quaternius_ual1", "clip": "Fixing_Kneeling", "loop": true, "role": "work"},
+    {"id": "driving", "source": "quaternius_ual1", "clip": "Driving_Loop", "loop": true, "role": "drive"},
+    {"id": "talk_idle", "source": "quaternius_ual1", "clip": "Idle_Talking_Loop", "loop": true, "role": "idle_variant"},
+    {"id": "dance", "source": "quaternius_ual1", "clip": "Dance_Loop", "loop": true, "role": "emote"},
+    {"id": "tpose", "source": "quaternius_ual1", "clip": "A_TPose", "loop": false, "role": "reference"},
+    {"id": "melee_hook", "source": "quaternius_ual2", "clip": "Melee_Hook", "loop": false, "role": "melee"},
+    {"id": "overhand_throw", "source": "quaternius_ual2", "clip": "OverhandThrow", "loop": false, "role": "throw"},
+    {"id": "knockback", "source": "quaternius_ual2", "clip": "Hit_Knockback", "loop": false, "role": "hit"},
+    {"id": "sword_combo", "source": "quaternius_ual2", "clip": "Sword_Regular_Combo", "loop": false, "role": "melee_combo"},
+    {"id": "sword_heavy", "source": "quaternius_ual2", "clip": "Sword_Heavy_Combo", "loop": false, "role": "melee_combo"},
+    {"id": "sword_block", "source": "quaternius_ual2", "clip": "Sword_Block", "loop": true, "role": "block"},
+    {"id": "climb_1m", "source": "quaternius_ual2", "clip": "ClimbUp_1m", "loop": false, "role": "climb"},
+    {"id": "slide_start", "source": "quaternius_ual2", "clip": "Slide_Start", "loop": false, "role": "slide"},
+    {"id": "slide_loop", "source": "quaternius_ual2", "clip": "Slide_Loop", "loop": true, "role": "slide"},
+    {"id": "slide_exit", "source": "quaternius_ual2", "clip": "Slide_Exit", "loop": false, "role": "slide"},
+    {"id": "carry_walk", "source": "quaternius_ual2", "clip": "Walk_Carry_Loop", "loop": true, "role": "carry"},
+    {"id": "zombie_idle", "source": "quaternius_ual2", "clip": "Zombie_Idle_Loop", "loop": true, "role": "drunk_idle"},
+    {"id": "zombie_walk", "source": "quaternius_ual2", "clip": "Zombie_Walk_Fwd_Loop", "loop": true, "role": "drunk_walk"},
+    {"id": "zombie_scratch", "source": "quaternius_ual2", "clip": "Zombie_Scratch", "loop": false, "role": "drunk_melee"},
+    {"id": "phone_idle", "source": "quaternius_ual2", "clip": "Idle_TalkingPhone_Loop", "loop": true, "role": "idle_variant"},
+    {"id": "rail_idle", "source": "quaternius_ual2", "clip": "Idle_Rail_Loop", "loop": true, "role": "idle_variant"},
+    {"id": "fold_arms", "source": "quaternius_ual2", "clip": "Idle_FoldArms_Loop", "loop": true, "role": "idle_variant"},
+    {"id": "consume", "source": "quaternius_ual2", "clip": "Consume", "loop": false, "role": "emote"},
+    {"id": "yes", "source": "quaternius_ual2", "clip": "Yes", "loop": false, "role": "emote"},
+    {"id": "chest_open", "source": "quaternius_ual2", "clip": "Chest_Open", "loop": false, "role": "interact"},
+    {"id": "lay_to_idle", "source": "quaternius_ual2", "clip": "LayToIdle", "loop": false, "role": "get_up"}
+  ],
+  "states": {
+    "note": "Zustandsmaschine der Figuren: welche Rolle in welchem Zustand laeuft. `blend` mischt zwischen zwei Rollen ueber `speed_ratio` (0..1) — das ist der Ersatz fuer einen BlendSpace2D und kostet kein zweites Skelett.",
+    "states": [
+      {"id": "idle", "role": "idle", "loops": true},
+      {"id": "walk", "role": "walk", "loops": true},
+      {"id": "run", "role": "run", "loops": true},
+      {"id": "sprint", "role": "sprint", "loops": true},
+      {"id": "crouch", "role": "crouch_idle", "loops": true},
+      {"id": "crouch_walk", "role": "crouch_walk", "loops": true},
+      {"id": "air", "role": "air", "loops": true},
+      {"id": "land", "role": "land", "loops": false},
+      {"id": "melee", "role": "melee", "loops": false},
+      {"id": "shoot", "role": "shoot", "loops": false},
+      {"id": "hit", "role": "hit", "loops": false},
+      {"id": "death", "role": "death", "loops": false},
+      {"id": "get_up", "role": "get_up", "loops": false},
+      {"id": "drive", "role": "drive", "loops": true},
+      {"id": "swim", "role": "swim", "loops": true},
+      {"id": "work", "role": "work", "loops": true}
+    ],
+    "transitions": {
+      "idle": ["walk", "run", "crouch", "air", "melee", "shoot", "hit", "death", "drive", "swim", "work"],
+      "walk": ["idle", "run", "sprint", "crouch_walk", "air", "melee", "shoot", "hit", "death", "drive"],
+      "run": ["walk", "idle", "sprint", "air", "melee", "shoot", "hit", "death"],
+      "sprint": ["run", "walk", "air", "hit", "death"],
+      "crouch": ["crouch_walk", "idle", "shoot", "hit", "death"],
+      "crouch_walk": ["crouch", "idle", "shoot", "hit", "death"],
+      "air": ["land", "hit", "death", "swim"],
+      "land": ["idle", "walk", "run", "crouch"],
+      "melee": ["idle", "walk", "run", "hit", "death"],
+      "shoot": ["idle", "walk", "run", "crouch", "hit", "death"],
+      "hit": ["idle", "walk", "death", "get_up"],
+      "death": ["get_up"],
+      "get_up": ["idle", "walk"],
+      "drive": ["idle", "walk"],
+      "swim": ["idle", "air", "death"],
+      "work": ["idle", "walk"]
+    }
+  },
+  "locomotion": {
+    "note": "Geschwindigkeiten in m/s. Zwei Laeufe mit gleicher Beckenhoehe werden ohne Fuss-Gleiten gemischt (walk->run), Sprint ist ein eigener Clip.",
+    "walk_speed": 1.4,
+    "run_speed": 2.2,
+    "sprint_speed": 5.6,
+    "crouch_speed": 0.9,
+    "blend_band": 0.35,
+    "turn_rate_deg": 540.0,
+    "note_blend": "Unterhalb `walk_speed` wird zum Idle geblendet, zwischen walk_speed und run_speed linear zwischen Walk und Jog. Der Blend-Faktor steht im Test."
+  },
+  "npc_variants": {
+    "note": "Berliner Gangarten. Jede Variante waehlt nur ANDERE Clips aus demselben Katalog — kein zweites Skelett, keine zweite AnimationLibrary im RAM.",
+    "variants": [
+      {"id": "citizen", "walk": "walk", "idle": "idle", "speed_scale": 1.0, "weight": 5},
+      {"id": "hurried", "walk": "walk", "idle": "phone_idle", "speed_scale": 1.35, "weight": 3},
+      {"id": "formal", "walk": "walk_formal", "idle": "fold_arms", "speed_scale": 0.9, "weight": 2},
+      {"id": "drunk", "walk": "zombie_walk", "idle": "zombie_idle", "speed_scale": 0.7, "weight": 2},
+      {"id": "punk", "walk": "walk", "idle": "talk_idle", "speed_scale": 1.0, "weight": 2},
+      {"id": "jogger", "walk": "jog", "idle": "idle", "speed_scale": 1.6, "weight": 2}
+    ]
+  },
+  "ik": {
+    "note": "TwoBoneIK3D-Ketten wie im Vorbild-Setup (L_ArmIK3D, R_ArmIK3D, L_LegIK3D, R_LegIK3D). Kostet pro Figur 4 IK-Nodes, spart das Fuss-Gleiten auf Treppen und Bordsteinkanten.",
+    "chains": ["L_ArmIK3D", "R_ArmIK3D", "L_LegIK3D", "R_LegIK3D"],
+    "foot_ik_enabled": true,
+    "targets": "Marker3D je Kette; ohne Animation bleiben die Marker auf der Ruhepose"
+  },
+  "budget": {
+    "note": "Ziel 8 GB RAM / Onboard-GPU. Eine AnimationLibrary fuer alle Figuren, Retargeting zur Laufzeit statt pro Figur gespeicherte Clips.",
+    "one_library_for_all": true,
+    "max_animation_players": 60,
+    "fallback": "procedural"
+  }
+}
