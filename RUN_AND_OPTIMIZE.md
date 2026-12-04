@@ -284,7 +284,8 @@ cp export_presets.example.cfg export_presets.cfg
    json,yml,yaml,toml,xml`) landen von allein im PCK,
    `data/lod2_buildings.geojson` nicht. Gemessen: ohne `include_filter`
    **2 329 540 B**, mit `include_filter="data/lod2_buildings.geojson"`
-   **2 568 552 B** — die Differenz ist genau die Datei (239 012 B). Ohne den
+   **2 568 552 B** — Differenz 239 012 B = Datei (238 938 B) + 74 B
+   PCK-Eintrag (Pfadlänge 32 + Header/Flags). Ohne den
    Filter baut ein Release die prozeduralen Ersatzgebäude statt der 346
    LoD2-Körper.
 

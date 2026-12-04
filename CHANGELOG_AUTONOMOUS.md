@@ -21,9 +21,9 @@ den Unterschied gesehen — dieselbe Klasse wie der Audio-Bus, nur leiser.
 
 **Behoben und belegt:** `export_presets.example.cfg` im Repo (die echte Datei
 bleibt gitignored), `include_filter="data/lod2_buildings.geojson"`,
-`exclude_filter="tests/*"`. Gemessen: 2 329 540 B → 2 568 552 B, die Differenz
-239 012 B ist exakt `wc -c data/lod2_buildings.geojson`; 0 `res://tests/` im
-Log. Test `test_export_vorlage_nennt_alle_laufzeit_daten` hält das fest.
+`exclude_filter="tests/*"`. Gemessen: 2 329 540 B → 2 568 552 B, Differenz
+239 012 B = Datei (238 938 B laut `wc -c`) + 74 B PCK-Eintrag; 0 `res://tests/`
+im Log. Test `test_export_vorlage_nennt_alle_laufzeit_daten` hält das fest.
 
 **Zweite Falle, selbst hineingelaufen:** `.cfg` kennt `#` nicht. Die erste
 Fassung der Vorlage hatte `#`-Kopfzeilen, und Godot antwortete nur
