@@ -120,3 +120,44 @@ func test_fassadensuche_ohne_gebaeude() -> void:
 	var z: float = WorldBuilder.river_center_z(0.0)
 	var w: Dictionary = WorldBuilder.facade_point_near(0.0, z, 3.0)
 	assert_false(bool(w.get("found", false)), "im Fluss keine Wand (oder zu weit weg)")
+
+
+func test_moebel_stehen_auf_dem_gehweg() -> void:
+	# Muell, Poller und Buegel werden auf Gehwegpunkten gesetzt. Geprueft wird
+	# das Ergebnis in Weltkoordinaten — die Instanzen selbst liegen LOKAL im
+	# Chunk-Knoten, ein Vergleich ohne `origin` misst die falsche Stelle
+	# (gemessen: dann "liegen" 515 von 617 Moebeln nirgends).
+	var gesamt: int = 0
+	var falsch: int = 0
+	for coord: Vector2i in CHUNKS:
+		for p: Vector3 in _furniture(coord).sidewalk_prop_positions:
+			gesamt += 1
+			if not WorldBuilder.is_sidewalk(p.x, p.z):
+				falsch += 1
+	# 5 Chunks enthalten gemessen 120 Moebel (die 25-Chunk-Messung: 617).
+	assert_gt(gesamt, 80, "es gibt Gehweg-Moebel (%d)" % gesamt)
+	assert_eq(falsch, 0, "%d von %d Moebeln stehen nicht auf dem Gehweg" % [falsch, gesamt])
+
+
+func test_moebel_stehen_in_keiner_wand() -> void:
+	# Ein Muell mitten im Gebaeude waere unsichtbar und unerreichbar.
+	var in_wand: int = 0
+	var gesamt: int = 0
+	for coord: Vector2i in CHUNKS:
+		var parcels: Array = WorldBuilder.get_parcels(coord.x, coord.y)
+		for p: Vector3 in _furniture(coord).sidewalk_prop_positions:
+			gesamt += 1
+			for par: Dictionary in parcels:
+				var c: Vector3 = par["center"]
+				var sz: Vector2 = par["size"]
+				if absf(p.x - c.x) < sz.x * 0.5 and absf(p.z - c.z) < sz.y * 0.5:
+					in_wand += 1
+					break
+	assert_eq(in_wand, 0, "%d von %d Moebeln stehen in einer Wand" % [in_wand, gesamt])
+
+
+func test_moebel_stehen_auf_gehweghoehe() -> void:
+	for coord: Vector2i in CHUNKS:
+		for p: Vector3 in _furniture(coord).sidewalk_prop_positions:
+			assert_almost_eq(p.y, WorldBuilder.SIDEWALK_Y, 0.001,
+				"Moebel auf Gehweghoehe (%.3f)" % p.y)

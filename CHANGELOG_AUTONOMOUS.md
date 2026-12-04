@@ -1,3 +1,38 @@
+## Gehweg-Möbel: gemessen, nicht angenommen
+
+Nach dem Graffiti-Fund dieselbe Frage für Mülleimer, Poller und Bügel: sitzen
+sie dort, wo sie hingehören? Antwort: **ja** — aber der Beweis fehlte, und der
+Weg dorthin deckte einen Messfehler auf.
+
+### Was neu ist
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Diagnose | `scripts/world/street_furniture.gd` | `sidewalk_prop_positions` in **Weltkoordinaten** (Instanzen liegen lokal, die Liste muss den Chunk-Ursprung addieren) |
+| Tests | `tests/test_world_integrity.gd` | 3 weitere Tests: alle Möbel auf dem Gehweg, in keiner Wand, auf Gehweghöhe |
+
+### Gemessen (dieser Lauf)
+
+| Prüfung | Ergebnis |
+|---|---|
+| Gehweg-Möbel in 25 Chunks | **617, davon 617 auf dem Gehweg**, **0** in einer Wand, **0** auf der Fahrbahn |
+| Höhe | **0,18 m** (Gehweghöhe) für jedes Möbel |
+| Tests gesamt | **402** in 51 Skripten, **375 grün**, 27 pending, **6 700 Asserts**, 0 Fehler, beide Renderer |
+
+### Der Messfehler (und warum er wichtig war)
+
+Die erste Messung meldete „515 von 617 Möbeln stehen nirgends" — ein
+**Fehlalarm**. Die MultiMesh-Instanzen liegen chunk-**lokal**, die Liste führte
+aber keine Weltkoordinaten: 515 Möbel wurden gegen den Ursprung der Welt
+geprüft, nicht gegen ihre Chunkmitte. Genau dieser Bezugsfehler hatte vorher
+auch die Graffiti-Messung verfälscht (dort in die andere Richtung: die Liste
+enthielt schon Weltkoordinaten, ein zusätzliches `+origin` verschob sie um eine
+Chunkbreite). Die Lehre steht jetzt als Kommentar an beiden Stellen: **eine
+Positionsliste braucht ein dokumentiertes Bezugssystem**, sonst misst man
+zufällig richtig.
+
+---
+
 ## Graffiti hängen wirklich an Wänden — und ein Skript-Wächter
 
 Gemessen statt geglaubt: In 25 Chunks lagen **0 von 450 Graffiti-Strichen in

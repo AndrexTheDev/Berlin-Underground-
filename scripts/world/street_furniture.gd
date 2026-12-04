@@ -41,6 +41,9 @@ var chunk_coord: Vector2i = Vector2i.ZERO
 ## Positionen in WELTkoordinaten (der Graffiti-Anker wird aus Weltpunkten
 ## gerechnet, nicht aus Chunk-lokalen).
 var graffiti_positions: Array[Vector3] = []
+## Positionen der Gehweg-Moebel (Muell, Poller, Buegel) in Weltkoordinaten —
+## fuer die Integritaetspruefung: ein Muell ein einer Wand waere ein Fehler.
+var sidewalk_prop_positions: Array[Vector3] = []
 
 var ampel_lens_positions: Array[Vector3] = []
 var ampel_lens_green: Array[bool] = []
@@ -63,6 +66,12 @@ func build(coord: Vector2i, origin: Vector3, world: WorldBuilder) -> void:
 	var buegel: Array[Transform3D] = []
 	_collect_ampeln(origin, world, rng, ampeln)
 	_collect_sidewalk_props(origin, world, rng, muell, poller, buegel)
+	sidewalk_prop_positions.clear()
+	# Die Instanzen liegen LOKAL (der Node haengt am Chunk-Knoten), die Liste
+	# fuehrt Weltkoordinaten — sonst prueft man gegen die falsche Stelle
+	# (gemessen: 515 von 617 Moebeln "nirgends").
+	for xf: Transform3D in muell + poller + buegel:
+		sidewalk_prop_positions.append(xf.origin + origin)
 
 	counts = {
 		"ampeln": ampeln.size(),

@@ -14,7 +14,7 @@ Ampelmännchen, BSR-Muelleimer, Poller, Kopfsteinpflaster, Graffiti,
 POLIZEI-/TAXI-Beschriftung, bedeckter Himmel, Zonennebel, nasser Asphalt und
 warmes Laternenlicht — alles prozedural und in den vorhandenen Chunks.
 
-**Gemessen:** 399 Tests / 372 gruen / 6 577 Asserts (beide Renderer),
+**Gemessen:** 402 Tests / 375 gruen / 6 700 Asserts (beide Renderer),
 Spielstart 0 Warnungen, 61 Ampeln + 195 Muelleimer + 249 Poller + 173 Buegel +
 505 Graffiti-Striche in 25 Chunks, 7 Texturen mit 0,68 MB, Atmosphaere 8,1 us
 pro Aufruf, Lichtpool 25,4 us fuer 203 Kandidaten, 12 aktive Lichter am Start.
