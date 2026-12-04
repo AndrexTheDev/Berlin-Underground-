@@ -245,13 +245,20 @@ Props) dominiert die CPU, nicht das Rendering der Stadt. Deshalb:
 * `common/max_physics_steps_per_frame = 4` verhindert Spirale bei Framedrops.
 
 Wenn auf dem Zielgerät < 30 FPS: erst `grid_radius` prüfen (muss 1 sein), dann
-`scaling_3d/scale = 0.85`, dann `directional_shadow_max_distance = 120`. Ragdolls
+`rendering/scaling_3d/scale = 0.85`, dann `directional_shadow_max_distance = 120`. Ragdolls
 gleichzeitig begrenzen (z. B. `max_live_chunks` unverändert, aber NPC-Zahl im
 Grid reduzieren) — das ist der stärkste Hebel.
 
 Frame-Time-Ziel auf dem echten Gerät: Mobile-Renderer, 1280×720,
-`scaling_3d/scale = 1.0`. Falls < 30 FPS: `scale` auf 0.85, `grid_radius` bleibt 1,
-`directional_shadow_max_distance` auf 120 m.
+`rendering/scaling_3d/scale = 1.0`. Falls < 30 FPS: `scale` auf 0.85, `grid_radius`
+bleibt 1, `directional_shadow_max_distance` auf 120 m.
+
+**Wichtig für den Hebel:** `rendering/scaling_3d/mode` steht auf `0` (Bilinear),
+nicht auf `1` (FSR1). FSR1 gibt es nur in Forward+, im Mobile- und
+Compatibility-Renderer verwirft Godot den Modus beim Start — und `scale` bleibt
+dann wirkungslos stehen. `test_projektdatei_setzt_keinen_upscaler_den_der_renderer_verwirft`
+hält das fest. `fsr_sharpness` ist im Projekt weiterhin gesetzt, schadet aber
+nicht: ohne FSR liest sie niemand.
 
 ---
 

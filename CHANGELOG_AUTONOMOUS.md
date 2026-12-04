@@ -1,3 +1,36 @@
+## Die dokumentierte Performance-Schraube war wirkungslos
+
+`RUN_AND_OPTIMIZE.md` nennt als ersten Hebel bei < 30 FPS:
+`rendering/scaling_3d/scale = 0.85`. In `project.godot` stand dazu
+
+```ini
+scaling_3d/mode=1
+```
+
+Modus `1` ist **FSR1** — und FSR1 gibt es nur in Forward+. Im Boot-Log des
+echten Spiels stand deshalb bei jedem Start:
+
+```
+WARNING: FSR1 3D scaling is only available when using the Forward+ renderer.
+```
+
+Godot verwirft den Modus dann (der `scale`-Wert bleibt stehen, gewirkt hätte
+er trotzdem nie). Im Quelltext nachgesehen
+(`renderer_viewport.cpp::viewport_set_scaling_3d_mode`): `return` ohne
+Rückschreiben, also bleibt der Viewport auf Bilinear — *zufällig* das
+gewünschte Ergebnis, aber nicht das dokumentierte. Ein späterer Wechsel auf
+einen anderen Modus hätte die Doku still ungültig gemacht.
+
+**Behoben:** `scaling_3d/mode=0` (Bilinear) mit Kommentar, warum. Neuer Test
+`test_projektdatei_setzt_keinen_upscaler_den_der_renderer_verwirft` prüft die
+Kombination Renderer × Modus gegen die Projektdatei. Boot-Log danach in
+**beiden** Pfaden (mobile und gl_compatibility) warnungsfrei, Exit 0.
+
+Das ist dieselbe Fehlerklasse wie beim Audio-Bus: eine Konfiguration, die
+niemand liest, ein Log, das niemand liest, und eine Testsuite, die beides
+nicht abdeckt. Der Unterschied ist nur, dass es hier nicht stumm schaltet,
+sondern stumm nichts tut.
+
 ## Nachtrag zur Messung: 236 Tests, 27 davon „Pending"
 
 `tools/run_tests.sh` auf dem frischen Stand: **33 Testdateien, 236 Tests,

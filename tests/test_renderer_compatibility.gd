@@ -86,3 +86,19 @@ func test_environment_builds_in_all_renderers() -> void:
 		if method == "gl_compatibility":
 			assert_false(we.environment.sdfgi_enabled, "SDFGI im Compatibility-Renderer aus")
 	assert_not_null(holder.get_node_or_null("Sun"), "DirectionalLight3D gebaut")
+
+func test_projektdatei_setzt_keinen_upscaler_den_der_renderer_verwirft() -> void:
+	# Godot warnt beim Start nur EINMAL ("FSR1 3D scaling is only available
+	# when using the Forward+ renderer"), verwirft den Modus — und laesst
+	# `scaling_3d/scale` stehen. Die Doku nennt `scale = 0.85` als
+	# Performance-Hebel; mit einem verworfenen Modus wirkt er nicht.
+	# Deshalb hier gegen die Projektdatei pruefen, nicht gegen den Lauf.
+	var method: String = ProjectSettings.get_setting("rendering/renderer/rendering_method",
+		"mobile") as String
+	var mode: int = int(ProjectSettings.get_setting("rendering/scaling_3d/mode", 0))
+	if method == "forward_plus":
+		assert_true(mode >= 0 and mode <= 4,
+			"Forward+ kennt alle Upscaler (war: %d)" % mode)
+	else:
+		assert_true(mode == 0 or mode == 5,
+			"Renderer %s unterstuetzt nur Bilinear(0)/Nearest(5), nicht %d" % [method, mode])
