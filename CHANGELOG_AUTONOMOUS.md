@@ -1,3 +1,29 @@
+## Verkehr geprüft: Routen, Höhe, Skins, Beschriftung
+
+Die letzte offene Stelle der Integritätsrunde: fahren die Fahrzeuge wirklich
+auf der Fahrbahn, und kommen POLIZEI und TAXI im Verkehr tatsächlich vor?
+
+### Gemessen (dieser Lauf)
+
+| Prüfung | Ergebnis |
+|---|---|
+| Routenpunkte | **110 von 110** auf der Fahrbahn (`is_street`), Höhe konstant **0,40 m** |
+| Routen | 10 geschlossene Schleifen entlang der Chunkkanten |
+| Skins | alle **vier** (`civilian`, `taxi`, `police`, `bvg`) werden gezogen |
+| Dekore | `police` und `taxi` bauen ihre Beschriftung als eigenes Kind (`Decal_links` / `Decal_rechts`) |
+| Tests gesamt | **406** in 52 Skripten, **379 grün**, 27 pending, **6 816 Asserts**, 0 Fehler, beide Renderer |
+| Spielstart `--quit-after 500` | **0** Warnungen |
+
+### Kein Fehler im Code — einer im Test
+
+Der erste Messversuch rief `TrafficManager.bind_player()` — die Methode heißt
+`setup()`. Das ist derselbe Fehlertyp wie in der letzten Runde (`has_method()`
+für ein Feld), nur andersherum: **eine geratene API**. Der Messlauf lief leer
+und hätte als „0 Fahrzeuge, alles gut" durchgehen können — die Zahlen kamen
+erst, nachdem der Fehler im Testcode stand.
+
+---
+
 ## Gehweg-Möbel: gemessen, nicht angenommen
 
 Nach dem Graffiti-Fund dieselbe Frage für Mülleimer, Poller und Bügel: sitzen
