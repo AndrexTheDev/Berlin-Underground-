@@ -202,3 +202,39 @@ func test_missionskette_ist_durchspielbar() -> void:
 	assert_eq(unerreichbar.size(), 0,
 		"alle Missionen von '%s' aus erreichbar, sonst gesperrt: %s"
 			% [start, str(unerreichbar)])
+
+
+func _alle_missionen() -> Array:
+	var missions: Array = []
+	var f := FileAccess.open("res://data/missions.json", FileAccess.READ)
+	if f == null:
+		return missions
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if parsed is Dictionary:
+		missions = (parsed as Dictionary).get("missions", [])
+	return missions
+
+
+func test_erste_mission_ist_beim_spawn_nicht_schon_erfuellt() -> void:
+	# Gemessen: der Spieler spawnt bei (12, 1.2, 26), `alex_first_look` hatte
+	# `target_pos [0,1,0]` und `target_radius 26.0` — Distanz 28,6 m. Also
+	# 2,6 m vor der Ziellinie: ein Schritt nach vorn, und die erste Mission
+	# des Spiels schloss sich ab, ohne dass man den Brunnen gesehen hatte.
+	# Jetzt Radius 12 m (= 16,6 m Fussweg), Radius bleibt groesser als der
+	# Brunnen, damit das Ziel nicht auf den Punkt genau getroffen werden muss.
+	var missions: Array = _alle_missionen()
+	assert_gt(missions.size(), 0, "missions.json hat Eintraege")
+	var m: Dictionary = missions[0]
+	var tp: Array = m.get("target_pos", [0, 1, 0])
+	var ziel := Vector3(float(tp[0]), float(tp[1]), float(tp[2]))
+	var radius: float = float(m.get("target_radius", 6.0))
+	var spawn := WorldBuilder.player_spawn()
+	assert_gt(spawn.distance_to(ziel), radius,
+		"Startposition liegt ausserhalb des Ziels von '%s' (%.1f m Distanz, %.1f m Radius)"
+			% [String(m.get("id", "?")), spawn.distance_to(ziel), radius])
+	assert_lt(spawn.distance_to(ziel), 60.0,
+		"die erste Mission bleibt in Sichtweite des Spawns (war: %.1f m)"
+			% spawn.distance_to(ziel))
+	assert_gte(radius, 8.0,
+		"Radius ist kein Punktziel — man muss den Brunnen nicht millimetergenau treffen")

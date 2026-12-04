@@ -9,7 +9,7 @@
       "objective": "reach",
       "objective_value": 1,
       "target_pos": [0, 1, 0],
-      "target_radius": 26.0,
+      "target_radius": 12.0,
       "reward_eur": 320,
       "requires": []
     },

@@ -1,3 +1,27 @@
+## Die erste Mission des Spiels war beim Start schon erfüllt
+
+Nach dem Einbau der Auftragsauswahl die Kette einmal von Hand durchgerechnet:
+Spawn `(12, 1.2, 26)`, Mission `alex_first_look` mit `target_pos [0,1,0]` und
+`target_radius 26.0`. Distanz: **28,64 m**. Der Spieler stand also 2,64 m vor
+der Ziellinie des ersten Auftrags — ein Schritt nach vorn, und „Willkommen am
+Alex" schloss sich ab, ohne dass man den Brunnen gesehen hatte. Belohnung 320 €
+fürs Loslaufen.
+
+**Behoben:** `target_radius` 26 → 12 m. Der Radius bleibt bewusst großzügig
+(der Brunnen am Alex ist ~11 m im Durchmesser, `PLAZA_RADIUS` ist 92 m): das
+Ziel soll nicht auf den Pixel genau getroffen werden, aber man muss hingehen.
+Fussweg jetzt ~16,6 m ab Spawn, die Mission bleibt in Sichtweite.
+
+**Test:** `test_erste_mission_ist_beim_spawn_nicht_schon_erfuellt` rechnet
+gegen `WorldBuilder.player_spawn()` und die echte `missions.json` — nicht
+gegen eine Kopie der Zahlen im Test. Zwei Schwellen: außerhalb des Radius, aber
+unter 60 m (sonst wäre die erste Mission irgendwo in der Pampa und der Spieler
+wüsste nicht, wohin).
+
+Das ist zum dritten Mal dieselbe Fehlerklasse: Daten, die im Repo stehen, aber
+nie gegen den Laufzeitpfad geprüft wurden. Die Mission war „implementiert",
+„getestet" (die Tests setzten die Position selbst) und trotzdem kaputt.
+
 ## Vier Missionen, die niemand starten konnte
 
 `data/missions.json` enthält eine Kette aus vier Aufträgen, `MissionSystem`
