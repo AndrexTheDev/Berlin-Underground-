@@ -1,3 +1,44 @@
+## Innenblock-Nebenstrassen — Kopfsteinpflaster in der Stadt
+
+Die Innenbereiche der Chunks waren **voll gebaut**: vier Baubloecke, aber keine
+Gasse dazwischen. Kopfsteinpflaster gab es als Textur, aber keine Strasse, auf
+der es liegen konnte — `WorldBuilder.is_side_street()` lieferte (korrekt
+dokumentiert) immer `false`. Diese Runde baut die Gassen ein, in der
+vorhandenen Map.
+
+### Was neu ist
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Layout | `scripts/world/world_builder.gd` | `SIDE_STREET_WIDTH = 7 m`, `LOTS_PER_AXIS`, `is_inner_street()`, `inner_street_distance_x/_z()`, `chunk_center_of()`, `SIDE_STREET_LIFT`, `ground_height()` kennt die Gasse |
+| Bebauung | `scripts/world/world_builder.gd` | vier Baubloecke **um den Steg herum**: `lot_size = (inner - 7 * (lots - 1)) / lots`, Raster `lot + steg` |
+| Boden | `scripts/world/chunk_generator.gd` | `_build_side_streets()` — zwei gekreuzte Pflasterstreifen als **ein** MultiMesh, geteiltes Material, 2 cm ueber dem Asphalt (sonst Z-Fighting) |
+| Bake | `tools/build_chunks.py` | identische Rechnung (`SIDE_STREET_WIDTH`, `LOTS_PER_AXIS`, `step`) |
+
+### Gemessen (dieser Lauf)
+
+| Pruefung | Ergebnis |
+|---|---|
+| Tests gesamt | **370** in 43 Skripten, **343 gruen**, 27 pending, **6 383 Asserts**, 0 Fehler, beide Renderer |
+| Spielstart `--quit-after 500` | **0** Warnungen, **0** Fehler |
+| 9 geladene Chunks | **74 Gebaeude**, **18 Pflasterstreifen** (2 je Chunk), Sammelzeit **26 us** |
+| Grundstueckszahl gegen Bake | **755** in GDScript **und** Python (vorher 753) |
+| Bodenhoehen | Gassenmitte **0,020 m**, Hauptstrasse **0,000 m**, Buergersteig **0,000 m** — keine schwebenden Fuesse |
+| Gassenanteil entlang einer Chunkreihe | **22 von 400** Stichproben (7 m Steg alle 73 m) |
+
+### Zwei Fehler aus den Tests
+
+1. **Die Baubloecke lagen noch im alten 2x2-Raster.** Mit dem neuen 7-m-Steg
+   dazwischen ragte die Fassade **3,5 m** in die Gasse — man waere durch eine
+   Wand gelaufen. Der neue Test `test_side_street_stays_free_of_buildings`
+   haette das sofort gezeigt; die Lot-Geometrie rechnet jetzt um den Steg herum.
+
+2. **Der Test „Chunkkante bleibt Hauptstrasse" war falsch, nicht der Code.**
+   Er prueft `is_side_street(kante, origin.z)` — und `origin.z` liegt selbst
+   auf der Laengsgasse. In beiden Achsen abseits der Mitte geprueft: gruen.
+
+---
+
 ## Berliner Strassenbild & Atmosphaere — prozedural, in der bestehenden Map
 
 Berlin sah aus wie eine Stadt aus Kisten: grauer Boden, flache Fassaden, Ampeln

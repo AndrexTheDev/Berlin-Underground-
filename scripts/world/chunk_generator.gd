@@ -24,6 +24,8 @@ const LOD_FAR: float = 420.0
 var coord: Vector2i = Vector2i.ZERO
 var building_count: int = 0
 var prop_count: int = 0
+## Anzahl der Pflasterstreifen (Nebenstrassen) in diesem Chunk.
+var side_street_instances: int = 0
 ## Anzahl der Strassenmoebel je Art (aus `StreetFurniture.counts`).
 var furniture_count: Dictionary = {}
 ## Absolute Laternenpositionen (Weltkoordinaten) dieses Chunks.
@@ -45,6 +47,7 @@ func generate(chunk_coord: Vector2i) -> void:
 	chunk_root.name = "Geometry"
 	add_child(chunk_root)
 	_build_ground()
+	_build_side_streets()
 	_build_buildings()
 	_build_road_markings()
 	_build_decor()
@@ -119,6 +122,70 @@ func _ground_material() -> StandardMaterial3D:
 	mat.uv1_scale = Vector3(24, 24, 1)
 	_shared_materials["ground"] = mat
 	return mat
+
+
+## Kopfsteinpflaster der Innenblock-Nebenstrassen als eigene, geteilte
+## Materialinstanz. Sie liegt 2 cm ueber dem Asphalt: ohne diese Winzigkeit
+## flackern die beiden deckungsgleichen Flaechen (Z-Fighting), weil der
+## Chunkboden eine durchgehende Platte ist.
+## Muss `WorldBuilder.SIDE_STREET_LIFT` entsprechen: der Boden und die
+## Fussposition kommen aus derselben Hoehe, sonst schweben Fuesse 2 cm.
+const SIDE_STREET_LIFT: float = WorldBuilder.SIDE_STREET_LIFT
+
+
+func _side_street_material() -> StandardMaterial3D:
+	if _shared_materials.has("side_street"):
+		return _shared_materials["side_street"]
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = ProceduralTextures.cobblestone(256)
+	# Berliner Pflaster ist grau-braun, nicht sandgelb; die Textur bringt nur
+	# Korn und Fugen, die Farbe kommt hier.
+	mat.albedo_color = Color(0.52, 0.50, 0.47)
+	mat.roughness = 0.88
+	mat.metallic = 0.0
+	mat.metallic_specular = 0.30
+	mat.uv1_scale = Vector3(6, 6, 1)
+	_shared_materials["side_street"] = mat
+	return mat
+
+
+## Die beiden Nebenstrassen eines Chunks: zwei gekreuzte Streifen, die genau
+## auf den Achsen aus `WorldBuilder.is_inner_street()` liegen. EIN MultiMesh
+## (2 Instanzen) statt zwei MeshInstance3D — und weil das Material geteilt ist,
+## kostet der ganze Chunk einen zusaetzlichen Draw Call.
+##
+## Die Streifen laufen ueber die volle Chunkbreite: an der Chunkkante treffen
+## sie auf die Hauptstrasse, und dort endet die Nebenstrasse im Asphalt. Optik
+## wie in Berlin: die Pflastergasse muendet in die Hauptstrasse.
+func _build_side_streets() -> void:
+	var size: float = WorldBuilder.CHUNK_SIZE
+	var half: float = size * 0.5
+	var breite: float = WorldBuilder.SIDE_STREET_WIDTH
+	var streifen: Array[Transform3D] = []
+	# Quer (entlang X) und laengs (entlang Z) je ein Streifen durch die Mitte.
+	streifen.append(Transform3D(Basis.IDENTITY.scaled(Vector3(size, 1.0, breite)),
+		Vector3(0.0, SIDE_STREET_LIFT, 0.0)))
+	streifen.append(Transform3D(Basis.IDENTITY.scaled(Vector3(breite, 1.0, size)),
+		Vector3(0.0, SIDE_STREET_LIFT, 0.0)))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var quad := PlaneMesh.new()
+	quad.size = Vector2.ONE
+	quad.orientation = PlaneMesh.FACE_Y
+	mm.mesh = quad
+	mm.instance_count = streifen.size()
+	for i in streifen.size():
+		mm.set_instance_transform(i, streifen[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "SideStreets"
+	mmi.multimesh = mm
+	mmi.material_override = _side_street_material()
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	chunk_root.add_child(mmi)
+	# Die Flaeche ist nur Optik: die Kollision liefert die Bodenplatte aus
+	# `_build_ground()`, die ohnehin den ganzen Chunk abdeckt. Zusaetzliche
+	# Bodies waeren 100 Chunks x 2 StaticBody3D ohne Nutzen.
+	side_street_instances = streifen.size()
 
 
 # --------------------------------------------------------------- Gebaeude

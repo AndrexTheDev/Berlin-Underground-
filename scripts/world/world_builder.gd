@@ -31,6 +31,23 @@ const PLAZA_CENTER := Vector3(0.0, 0.0, 0.0)
 const PLAZA_RADIUS: float = 92.0
 const TOWER_POS := Vector3(4.0, 0.0, -6.0)
 const SKYLINE_SEED: int = 0xBEEF12
+## Innenblock-Nebenstrassen: Der Chunk-Innenbereich wurde bisher als EIN
+## 2x2-Raster bebaut. Jetzt sind es 2x2 **Baubloecke**, getrennt durch zwei
+## schmale gepflasterte Nebenstrassen, die sich in der Chunkmitte kreuzen.
+##
+## Breite 7 m (eine Spur, Anliegerverkehr) — Kopfsteinpflaster statt Asphalt,
+## kein Buergersteigfreiraum, damit die Bebauung dicht bleibt. Der Wert ist
+## bewusst KEIN Vielfaches der Hauptstrassenbreite: die Nebenstrasse ist am
+## Pflaster erkennbar.
+const SIDE_STREET_WIDTH: float = 7.0
+## Baubloecke je Chunkachse. 2 heisst: vier Bloecke, getrennt durch die beiden
+## Innenblock-Nebenstrassen. Die RNG-Reihenfolge bleibt gegenueber dem alten
+## 2x2-Parzellenraster unveraendert (4 Lots, gleiche Aufrufe) — nur die Lage
+## der Lots rueckt nach aussen, damit die Nebenstrasse dazwischen Platz hat.
+const LOTS_PER_AXIS: int = 2
+## Hoehe des Pflasterbelags ueber dem Asphalt. Winzig, aber noetig: der
+## Chunkboden ist eine durchgehende Platte, deckungsgleiche Flaechen flackern.
+const SIDE_STREET_LIFT: float = 0.02
 
 var _rng := RandomNumberGenerator.new()
 
@@ -243,22 +260,53 @@ func is_street(x: float, z: float) -> bool:
 	return is_street_x(x) or is_street_z(z)
 
 
-## Ist das eine **Nebenstrasse**? Die Welt kennt nur ein Raster mit einer
-## Breite (14 m Hauptstrasse). Eine Nebenstrasse ist hier: eine Strasse, die
-## NICHT auf der Chunk-Kante liegt — also innerhalb eines Chunks. Das Projekt
-## baut bisher keine, deshalb liefert die Funktion bewusst `false`; die
-## Nebenstrassen kommen mit den Innenblock-Riegeln (ROADMAP) und nutzen dann
-## das Kopfsteinpflaster-Material.
+## Ist das eine **Nebenstrasse**? Es gibt jetzt zwei Sorten:
+##
+##  1. die Hauptstrassen auf den Chunkkanten (Asphalt, 14 m), und
+##  2. die **Innenblock-Nebenstrassen** in der Chunkmitte (Kopfsteinpflaster,
+##     7 m) — siehe `is_inner_street()`.
 ##
 ## Der Wert steht hier und nicht im Chunk-Generator, damit MATERIAL und
 ## GEOMETRIE aus derselben Quelle kommen — sonst liegt Pflaster auf Asphalt.
 func is_side_street(x: float, z: float) -> bool:
-	if not is_street(x, z):
-		return false
-	# Auf einer Chunk-Kante = Hauptstrasse.
-	var auf_x_kante: bool = street_distance_x(x) < STREET_WIDTH * 0.5 + 0.01
-	var auf_z_kante: bool = street_distance_z(z) < STREET_WIDTH * 0.5 + 0.01
-	return not (auf_x_kante or auf_z_kante)
+	return is_inner_street(x, z)
+
+
+## Liegt (x, z) auf einer der beiden Innenblock-Nebenstrassen?
+##
+## Die Achsen liegen bei `±SIDE_STREET_OFFSET` relativ zur Chunkmitte, also
+## zwischen den vier Baubloecken. Auf Hauptstrassen (Chunkkante) ist das
+## Ergebnis immer `false` — dort gilt Asphalt.
+func is_inner_street(x: float, z: float) -> bool:
+	var hw: float = SIDE_STREET_WIDTH * 0.5
+	return absf(inner_street_distance_x(x)) <= hw or absf(inner_street_distance_z(z)) <= hw
+
+
+## Abstand zur naechsten Innenblock-Achse in x (0 = auf der Achse).
+func inner_street_distance_x(x: float) -> float:
+	var origin: float = chunk_center_of(x)
+	return absf(x - origin)
+
+
+func inner_street_distance_z(z: float) -> float:
+	var origin: float = chunk_center_of(z)
+	return absf(z - origin)
+
+
+## Chunkmitte (in einer Achse) zu einer Weltkoordinate. `chunk_to_world()` legt
+## die Chunkmitten bei `(cx - GRID_DIM*0.5 + 0.5) * CHUNK_SIZE`, also bei
+## Vielfachen von 150 abzueglich 75 — genau das rechnet diese Funktion nach.
+func chunk_center_of(v: float) -> float:
+	var idx: float = floor((v + WORLD_HALF) / CHUNK_SIZE)
+	return (idx + 0.5) * CHUNK_SIZE - WORLD_HALF
+
+
+## Bodenhoehe einer Innenblock-Nebenstrasse: Asphalt/Buergersteig liegen auf 0,
+## das Pflaster sass im ersten Entwurf 10 cm darueber — Fuesse schwebten. Die
+## Nebenstrasse liegt auf derselben Hoehe wie die Hauptfahrbahn; der optische
+## Unterschied ist das Material, nicht die Hoehe.
+func inner_street_y() -> float:
+	return 0.0
 
 
 func is_sidewalk(x: float, z: float) -> bool:
@@ -290,7 +338,7 @@ func is_park_at(x: float, z: float) -> bool:
 
 ## Darf an dieser Position ein Gebaeude stehen?
 func can_build_at(x: float, z: float) -> bool:
-	if is_street(x, z) or is_sidewalk(x, z):
+	if is_street(x, z) or is_sidewalk(x, z) or is_inner_street(x, z):
 		return false
 	if is_river_only(x, z):
 		return false
@@ -320,12 +368,20 @@ func get_parcels(cx: int, cy: int) -> Array[Dictionary]:
 	var origin: Vector3 = chunk_to_world(cx, cy)
 	# Innenbereich des Chunks (Strassen + Buergersteig freihalten).
 	var inner: float = CHUNK_SIZE - (STREET_WIDTH + SIDEWALK_WIDTH * 2.0)
-	var half_lots: int = 2
-	var lot_size: float = inner / float(half_lots)
+	var half_lots: int = LOTS_PER_AXIS
+	# `lot_size` ist die KANTENLAENGE des Baublocks, nicht des Rasters: der Steg
+	# (die Nebenstrasse) wird vorher herausgerechnet. Sonst ragt die Fassade
+	# 3,5 m in die Fahrbahn — und die Grundflaechenpruefung in
+	# `tests/test_parcel_layout.gd` faellt zu Recht um.
+	var lot_size: float = (inner - SIDE_STREET_WIDTH * float(half_lots - 1)) / float(half_lots)
+	# Rasterabstand = Block + Steg. Die Bloecke liegen damit symmetrisch um die
+	# Chunkmitte, und der Steg liegt genau auf der Achse aus
+	# `is_inner_street()`.
+	var step: float = lot_size + SIDE_STREET_WIDTH
 	for ix in half_lots:
 		for iz in half_lots:
-			var lx: float = origin.x - inner * 0.5 + lot_size * (float(ix) + 0.5)
-			var lz: float = origin.z - inner * 0.5 + lot_size * (float(iz) + 0.5)
+			var lx: float = origin.x + (float(ix) + 0.5 - float(half_lots) * 0.5) * step
+			var lz: float = origin.z + (float(iz) + 0.5 - float(half_lots) * 0.5) * step
 			if not can_build_at(lx, lz):
 				continue
 			# Jede Parzelle bekommt 1-3 Gebaeude, bei Plattenbau 1 grosses.
@@ -521,4 +577,9 @@ func ground_height(x: float, z: float) -> float:
 		return WATER_Y
 	if is_sidewalk(x, z):
 		return SIDEWALK_Y
+	# Innenblock-Nebenstrasse: Pflaster liegt 2 cm ueber dem Asphalt (Z-Fighting),
+	# Fuesse und Reifen stehen auf dieser Hoehe. `SIDE_STREET_LIFT` muss dem Wert
+	# im Chunk-Generator entsprechen.
+	if is_inner_street(x, z):
+		return SIDE_STREET_LIFT
 	return 0.0

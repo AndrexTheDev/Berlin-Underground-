@@ -35,6 +35,11 @@ GRID_DIM = 10
 STREET_WIDTH = 14.0
 PARCEL_GAP = 1.6      # Mindestabstand zweier Gebaeude in einer Parzelle (m)
 SIDEWALK_WIDTH = 4.0
+# Innenblock-Nebenstrasse (Kopfsteinpflaster) zwischen den Baubloecken.
+# Muss mit WorldBuilder.SIDE_STREET_WIDTH uebereinstimmen, sonst driften
+# Laufzeit und GLB-Bake auseinander.
+SIDE_STREET_WIDTH = 7.0
+LOTS_PER_AXIS = 2
 RIVER_Z_CENTER = -390.0
 RIVER_WIDTH = 62.0
 RIVER_MEANDER = 34.0
@@ -332,12 +337,15 @@ def get_parcels(cx: int, cy: int):
     rng = Rng(chunk_seed(cx, cy))
     ox, oz = chunk_to_world(cx, cy)
     inner = CHUNK_SIZE - (STREET_WIDTH + SIDEWALK_WIDTH * 2.0)
-    lot = inner / 2.0
+    # Kantenlaenge des Baublocks (der Steg zaehlt nicht zum Bauland),
+    # Rasterabstand = Block + Steg. Identisch zu WorldBuilder.get_parcels().
+    lot = (inner - SIDE_STREET_WIDTH * (LOTS_PER_AXIS - 1)) / float(LOTS_PER_AXIS)
+    step = lot + SIDE_STREET_WIDTH
     out = []
-    for ix in range(2):
-        for iz in range(2):
-            lx = ox - inner * 0.5 + lot * (ix + 0.5)
-            lz = oz - inner * 0.5 + lot * (iz + 0.5)
+    for ix in range(LOTS_PER_AXIS):
+        for iz in range(LOTS_PER_AXIS):
+            lx = ox + (ix + 0.5 - LOTS_PER_AXIS * 0.5) * step
+            lz = oz + (iz + 0.5 - LOTS_PER_AXIS * 0.5) * step
             if not can_build_at(lx, lz):
                 continue
             style = pick_style(rng, lx, lz)

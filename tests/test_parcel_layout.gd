@@ -87,7 +87,11 @@ func test_parcel_layout_is_deterministic() -> void:
 ## Neu abgeleitet nach der Chunk-Ursprungs-Korrektur (2026-12-02): die
 ## Parzellenplätze liegen jetzt auf den Baublöcken ZWISCHEN den Straßen statt
 ## auf den Straßenachsen. Dadurch sind zwei vorher leere Blockmitten bebaubar
-## geworden — 753 statt 763 Gebäude. GDScript und Python liefern identisch 753.
+## geworden — 753 statt 763 Gebäude.
+##
+## Zweite Ableitung (Innenblock-Nebenstraßen): die vier Blöcke je Chunk sind um
+## den 7-m-Steg kleiner, liegen dafür näher an der Mitte. Ergebnis **755**,
+## GDScript und Python identisch (nachgemessen mit `tools/build_chunks.py`).
 const PY_CHECKSUMS := {
 	Vector2i(0, 0): 7,
 	Vector2i(4, 4): 7,
@@ -112,7 +116,7 @@ func test_total_building_count_matches_bake() -> void:
 	for cx in WorldBuilder.get_grid_dim():
 		for cy in WorldBuilder.get_grid_dim():
 			total += WorldBuilder.get_parcels(cx, cy).size()
-	assert_eq(total, 753, "Gesamtzahl Gebaeude muss dem Bake entsprechen (tools/build_chunks.py)")
+	assert_eq(total, 755, "Gesamtzahl Gebaeude muss dem Bake entsprechen (tools/build_chunks.py)")
 
 
 ## Regression: Bebauung und Strassennetz muessen dasselbe Raster benutzen.
@@ -143,6 +147,53 @@ func test_no_building_intrudes_into_the_carriageway() -> void:
 						worst = maxf(worst, half_street - gap)
 	assert_eq(offenders, 0,
 		"Gebaeude ragen in die Fahrbahn (schlimmster Ueberstand %.2f m)" % worst)
+
+
+## Regression: die Innenblock-Nebenstrasse muss FREI bleiben.
+##
+## Fund in dieser Runde: Der Steg zwischen den Baubloecken ist 7 m breit, die
+## Bloecke lagen aber noch im alten 2x2-Raster — die Fassade ragte 3,5 m in die
+## Gasse. Sichtbar waere das erst im Spiel (man laeuft durch eine Wand).
+func test_side_street_stays_free_of_buildings() -> void:
+	var hw: float = WorldBuilder.SIDE_STREET_WIDTH * 0.5
+	var offenders: int = 0
+	var worst: float = 0.0
+	for cx in WorldBuilder.get_grid_dim():
+		for cy in WorldBuilder.get_grid_dim():
+			for p in WorldBuilder.get_parcels(cx, cy):
+				var c: Vector3 = p["center"]
+				var s: Vector2 = p["size"]
+				# Der Steg liegt auf der Achse durch die Chunkmitte — in beiden
+				# Achsen geprueft, weil es zwei Gassen gibt (Kreuz).
+				for achse in ["x", "z"]:
+					var mitte: float = c.x if achse == "x" else c.z
+					var ausdehnung: float = s.x if achse == "x" else s.y
+					var achse_pos: float = WorldBuilder.chunk_center_of(mitte)
+					var abstand: float = absf(mitte - achse_pos) - ausdehnung * 0.5
+					if abstand < hw - 0.001:
+						offenders += 1
+						worst = maxf(worst, hw - abstand)
+	assert_eq(offenders, 0,
+		"Gebaeude stehen in der Nebenstrasse (schlimmster Ueberstand %.2f m)" % worst)
+
+
+func test_side_street_liegt_zwischen_den_bloecken() -> void:
+	# Die Gassenachsen muessen in der Chunkmitte liegen; sonst zeigt das
+	# Pflaster-MultiMesh woanders hin als die Bauluecke.
+	for cx in [0, 3, 7, 9]:
+		for cy in [0, 2, 5, 9]:
+			var origin: Vector3 = WorldBuilder.chunk_to_world(cx, cy)
+			assert_true(WorldBuilder.is_inner_street(origin.x, origin.z),
+				"Chunkmitte (%d,%d) liegt auf der Nebenstrasse" % [cx, cy])
+			# Ein Punkt 10 m neben der Mitte ist Bauland (Block), kein Steg.
+			assert_false(WorldBuilder.is_inner_street(origin.x + 10.0, origin.z + 10.0),
+				"Neben der Achse ist kein Steg")
+			# Und die Hauptstrasse an der Chunkkante ist KEINE Nebenstrasse.
+			# Der Punkt muss in BEIDEN Achsen abseits der Gassenmitte liegen —
+			# `origin.z` allein liegt auf der Laengsgasse.
+			assert_false(WorldBuilder.is_side_street(
+				origin.x + WorldBuilder.CHUNK_SIZE * 0.5, origin.z + 20.0),
+				"Chunkkante bleibt Hauptstrasse (Asphalt)")
 
 
 func test_chunk_origin_sits_between_streets() -> void:

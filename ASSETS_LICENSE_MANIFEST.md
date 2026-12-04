@@ -26,6 +26,7 @@ Herkunft gelten unverändert, nur der Ablageort ist ein anderer.
 | Stadtgeometrie (Runtime) | `scripts/world/chunk_generator.gd` | eigene Generierung | CC0 | ja |
 | Prozedurale Props/Charaktere/Fahrzeuge | `scripts/**` | eigene Generierung (BoxMesh/Primitive) | CC0 | ja |
 | Strassenbild-Texturen (Ampelmännchen, POLIZEI/TAXI, Asphalt, Kopfsteinpflaster, Putz) | `scripts/world/procedural_textures.gd` | **zur Laufzeit gezeichnet** (Bitmasken + Bitmap-Font, `Image`/`ImageTexture`); keine Bilddatei im Repo | CC0 | ja |
+| Innenblock-Nebenstrasse (Pflaster, Geo- und Bodenlogik) | `scripts/world/world_builder.gd`, `scripts/world/chunk_generator.gd` | eigene Autorenschaft (7-m-Steg, `is_inner_street()`); Layout identisch in `tools/build_chunks.py` | CC0 | ja |
 | Strassenmoebel (Ampeln, Muelleimer, Poller, Buegel, Graffiti) | `scripts/world/street_furniture.gd` | eigene prozedurale Erzeugung, MultiMesh | CC0 | ja |
 | Atmosphaere (Himmel, Nebel, Zonenlicht) | `scripts/world/atmosphere.gd` | eigene Autorenschaft, Werte im Code | CC0 | ja |
 | Blut-Shader | `shaders/blood_splat.gdshader` | eigene Autorenschaft | CC0 | ja |
