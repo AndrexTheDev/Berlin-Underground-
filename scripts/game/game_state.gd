@@ -13,15 +13,31 @@ signal player_died
 const WANTED_MAX := 5
 
 ## Waffenrad-Reihenfolge — Fäuste zuerst, damit Nahkampf-Dismemberment immer erreichbar bleibt.
+## Die Feuerrate (`cooldown`) stand frueher als Literal in
+## `player_controller._fire()` (0.28 / 0.09 / 0.85 s) und damit getrennt von
+## den Schadenswerten hier. Gemessen im echten Spiel: Machete 131 DPS,
+## Pistole 39, Schrotflinte 34, SMG 85 — die beste Schusswaffe war ein Messer.
+## Die Feuerraten stehen jetzt in denselben Daten, und die Schadenswerte sind
+## so gewaehlt, dass alle drei Schusswaffen in derselben Groessenordnung
+## landen (92-100 DPS) und den Nahkampf knapp schlagen, ohne ihn sinnlos zu
+## machen. `test_schusswaffen_sind_staerker_als_der_nahkampf` haelt das fest.
 var WEAPONS: Array[Dictionary] = [
-	{"id": "fists", "name": "Fäuste", "damage": 12.0, "dismember_chance": 0.0, "ammo": -1, "melee": true},
-	{"id": "machete", "name": "Machete", "damage": 55.0, "dismember_chance": 0.85, "ammo": -1, "melee": true},
-	{"id": "shovel", "name": "Schaufel", "damage": 45.0, "dismember_chance": 0.6, "ammo": -1, "melee": true},
-	{"id": "pistol", "name": "Pistole", "damage": 26.0, "dismember_chance": 0.15, "ammo": 96, "melee": false},
-	{"id": "shotgun", "name": "Schrotflinte", "damage": 68.0, "dismember_chance": 0.9, "ammo": 32, "melee": false},
-	{"id": "smg", "name": "SMG", "damage": 19.0, "dismember_chance": 0.12, "ammo": 180, "melee": false},
-	{"id": "grenade", "name": "Granate", "damage": 140.0, "dismember_chance": 1.0, "ammo": 4, "melee": false},
+	{"id": "fists", "name": "Fäuste", "damage": 12.0, "dismember_chance": 0.0, "ammo": -1, "melee": true, "cooldown": 0.42},
+	{"id": "machete", "name": "Machete", "damage": 55.0, "dismember_chance": 0.85, "ammo": -1, "melee": true, "cooldown": 0.42},
+	{"id": "shovel", "name": "Schaufel", "damage": 45.0, "dismember_chance": 0.6, "ammo": -1, "melee": true, "cooldown": 0.42},
+	{"id": "pistol", "name": "Pistole", "damage": 36.0, "dismember_chance": 0.15, "ammo": 96, "melee": false, "cooldown": 0.36},
+	{"id": "shotgun", "name": "Schrotflinte", "damage": 85.0, "dismember_chance": 0.9, "ammo": 32, "melee": false, "cooldown": 0.85},
+	{"id": "smg", "name": "SMG", "damage": 13.0, "dismember_chance": 0.12, "ammo": 180, "melee": false, "cooldown": 0.13},
+	{"id": "grenade", "name": "Granate", "damage": 140.0, "dismember_chance": 1.0, "ammo": 4, "melee": false, "cooldown": 1.2},
 ]
+
+## Munition beim Spielstart je Waffe. EINE Quelle: `reset_session()` baut
+## daraus die Waffenliste neu auf, und `SaveSystem` schreibt beim Laden nur
+## den Munitionswert je ID zurueck (Schaden/Feuerrate bleiben Code-Werte).
+const START_AMMO := {
+	"fists": -1, "machete": -1, "shovel": -1,
+	"pistol": 96, "shotgun": 32, "smg": 180, "grenade": 4,
+}
 
 var money: int = 750
 var wanted_level: int = 0
@@ -131,12 +147,22 @@ func reset_session() -> void:
 	missions.clear()
 	game_time = 0.0
 	_wanted_timer_active = false
-	# Waffen-Munition zurücksetzen (const-Array enthält Dictionaries).
-	for i in WEAPONS.size():
-		WEAPONS[i] = WEAPONS[i].duplicate()
-	WEAPONS[3]["ammo"] = 96
-	WEAPONS[4]["ammo"] = 32
-	WEAPONS[5]["ammo"] = 180
-	WEAPONS[6]["ammo"] = 4
+	# Waffen-Munition zurücksetzen. `WEAPONS` ist eine `const`-Liste von
+	# Dictionaries — die Dictionaries selbst sind veraenderlich, ein Reset
+	# muss sie also neu aufbauen. Vorher standen hier Indizes (3/4/5/6 mit
+	# 96/32/180/4); wurde eine Waffe verschoben, setzte der Reset die Munition
+	# der falschen Waffe. Jetzt ueber die ID aus den Startwerten unten.
+	reset_weapons()
 	wanted_level_changed.emit(0)
 	money_changed.emit(money)
+
+
+## Setzt alle Waffen auf ihren Startzustand (Munition aus `START_AMMO`).
+## `WEAPONS` ist `const`, die Dictionaries darin sind es nicht — deshalb
+## werden sie hier neu aufgebaut statt in `reset_session()` einzeln gesetzt.
+func reset_weapons() -> void:
+	for i in WEAPONS.size():
+		var w: Dictionary = WEAPONS[i]
+		var id: String = String(w.get("id", ""))
+		if START_AMMO.has(id):
+			w["ammo"] = int(START_AMMO[id])

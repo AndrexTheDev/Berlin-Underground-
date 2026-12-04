@@ -206,7 +206,6 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if current_vehicle != null:
 		return
-	_weapon_cooldown = maxf(_weapon_cooldown - delta, 0.0)
 	if not is_on_floor():
 		velocity.y -= _gravity * delta
 	else:
@@ -263,7 +262,14 @@ func _physics_process(delta: float) -> void:
 		global_position = WorldBuilder.player_spawn()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	# Der Abkling-Timer MUSS hier laufen, nicht in `_physics_process`: die
+	# Waffe feuert in `_process`, und Godot ruft `_physics_process` nur mit
+	# fester Rate (60 Hz) auf, waehrend `_process` so oft laeuft, wie das Bild
+	# fertig wird. Stand der Timer in der Physik, feuerte eine Waffe mit
+	# 0,13 s Sollrate gemessen 3,33/s statt 7,69/s (Faktor 0,43) — und die
+	# Rate hing am Frame-Timing statt an den Waffendaten.
+	_weapon_cooldown = maxf(_weapon_cooldown - delta, 0.0)
 	if current_vehicle != null:
 		return
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and Input.is_action_just_pressed("fire"):
@@ -447,23 +453,24 @@ func _fire() -> void:
 	if not GameState.consume_ammo(String(weapon["id"]), 1):
 		AudioDirector.play_at(&"melee_swing", global_position, 0.3, 0.7)
 		return
+	# Feuerrate kommt aus den Waffendaten (`cooldown`), nicht aus Literalen
+	# hier. Vorher standen 0.28/0.09/0.85 s in dieser Funktion und der Schaden
+	# in `GameState.WEAPONS` — gemessen ergab das 39 DPS fuer die Pistole und
+	# 131 fuer die Machete.
+	var cooldown: float = float(weapon.get("cooldown", 0.28))
 	if bool(weapon["melee"]):
-		_weapon_cooldown = 0.42
+		_weapon_cooldown = cooldown
 		AudioDirector.play_at(&"melee_swing", global_position, 0.6, 1.0)
 		_melee_hit(weapon)
 		return
 	var sound_key: StringName = &"gunshot_pistol"
-	var cooldown: float = 0.28
 	match weapon_id:
 		"shotgun":
 			sound_key = &"gunshot_shotgun"
-			cooldown = 0.85
 		"smg":
 			sound_key = &"gunshot_smg"
-			cooldown = 0.09
 		"grenade":
 			sound_key = &"explosion"
-			cooldown = 1.2
 	_weapon_cooldown = cooldown
 	AudioDirector.play_at(sound_key, camera.global_position, 0.9, randf_range(0.94, 1.06))
 	_shoot_ray.force_raycast_update()

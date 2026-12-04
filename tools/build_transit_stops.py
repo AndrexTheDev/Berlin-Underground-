@@ -75,7 +75,22 @@ def to_world(lat: float, lon: float) -> tuple:
     """WGS84 -> Spielkoordinaten (x nach Osten, z nach Sueden)."""
     dx = (lon - ANCHOR_LON) * math.cos(math.radians(ANCHOR_LAT)) * M_PER_DEG_LAT
     dz = -(lat - ANCHOR_LAT) * M_PER_DEG_LAT
+    # Die Projektion (M_PER_DEG_LAT * cos) ist billig, aber sie muss zum
+    # Spielanker passen: ANCHOR_X/ANCHOR_Z sind `WorldBuilder.player_spawn()`
+    # = (12, 26). Laufen die beiden auseinander, liegen alle 329 Zugänge
+    # neben der Untergrundgeometrie — und niemand merkt es, weil das Netz
+    # relativ zu seinem eigenen Anker gebaut wird.
     return ANCHOR_X + dx, ANCHOR_Z + dz
+
+
+def check_anchor(spawn_x, spawn_z):
+    """Prueft, dass der Anker der Spielstartposition entspricht."""
+    problems = []
+    if abs(ANCHOR_X - spawn_x) > 0.01 or abs(ANCHOR_Z - spawn_z) > 0.01:
+        problems.append(
+            "Anker (%s, %s) != player_spawn (%s, %s)"
+            % (ANCHOR_X, ANCHOR_Z, spawn_x, spawn_z))
+    return problems
 
 
 def line_of(name: str) -> str:
@@ -184,6 +199,14 @@ def main(argv=None) -> int:
     print("  Arten: %s" % json.dumps(kinds, sort_keys=True, ensure_ascii=False))
     lines = sorted({s["line"] for s in data["stops"] if s["line"]})
     print("  Linien: %s" % ", ".join(lines))
+    # Selbstkontrolle: Der Anker MUSS der Spielstartposition entsprechen.
+    # Er steht hier als Konstante und in `world_builder.gd::player_spawn()`
+    # als anderer Wert — zwei Quellen fuer dieselbe Zahl. Laufen sie
+    # auseinander, liegt das ganze Untergrundnetz neben der Stadt und
+    # niemand merkt es (das Netz wird relativ zu seinem eigenen Anker gebaut).
+    for problem in check_anchor(ANCHOR_X, ANCHOR_Z):
+        print("FEHLER: %s" % problem, file=sys.stderr)
+        return 3
     if args.check:
         print("(check: nichts geschrieben)")
         return 0

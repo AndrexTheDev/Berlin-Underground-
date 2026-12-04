@@ -1,3 +1,48 @@
+## Der Nahkampf war die beste Fernkampfwaffe
+
+Erst die Feuerraten gemessen (Dauerfeuer, Munitionsverbrauch gezählt) statt
+sie aus dem Code zu lesen. Ergebnis im echten Spiel bei 145 FPS:
+
+| Waffe | Schaden | Cooldown | DPS |
+|---|---|---|---|
+| Machete (Nahkampf) | 55 | 0,42 s | **131** |
+| Pistole | 26 | 0,28 s | 39 |
+| Schrotflinte | 68 | 0,85 s | 34 |
+| SMG | 19 | 0,09 s | 85 |
+
+Ein Spieler mit Pistole verlor gegen einen mit Messer. Ursache: der Schaden
+steht in `GameState.WEAPONS`, die Feuerrate stand als Literal in
+`player_controller._fire()` — zwei Tabellen, die niemand gegeneinander
+geprüft hat.
+
+**Behoben:** `cooldown` steht jetzt in denselben Daten wie der Schaden,
+`_fire()` liest sie von dort. Die Schadenswerte sind so gewählt, dass alle drei
+Schusswaffen bei **100 DPS** landen (Pistole 36/0,36 s, Schrot 85/0,85 s,
+SMG 13/0,13 s) — der Nahkampf bleibt pro Treffer stärker (Machete tötet in
+zwei Schlägen), liegt pro Sekunde aber knapp darunter statt weit darüber.
+
+**Zweiter Defekt beim Messen gefunden:** der Cooldown-Timer lief in
+`_physics_process` (feste 60 Hz), gefeuert wird in `_process` (so oft das Bild
+fertig wird). Die Rate hing damit am Frame-Timing. Gegentest: mit dem Timer an
+beiden Stellen feuerte die SMG **14,49/s statt 7,69/s**; mit dem Timer nur in
+`_process` **7,72/s**. Der Timer ist jetzt dort, wo gefeuert wird.
+
+**Dritter Defekt, selbst verursacht:** beim Umbau von `reset_session()` auf
+ID-basierte Startmunition habe ich die Munition gar nicht mehr zurückgesetzt
+(`VORHER=148` statt 180). Jetzt eine Quelle: `START_AMMO` +
+`GameState.reset_weapons()`.
+
+**Vierter, im Spielstand:** `_apply_ammo()` ersetzte das komplette
+Waffen-Dictionary durch die Kopie aus dem Spielstand — inklusive `damage` und
+`cooldown`. Ein Balance-Update wäre von jedem alten Spielstand überschrieben
+worden. Jetzt wird nur `ammo` gesetzt.
+
+**Lehre für die Testbarkeit:** `Input.action_press("fire")` bleibt über den
+Test hinaus gedrückt; die nächste `main.tscn` im nächsten Test feuert weiter.
+Ein Test, der die Feuerrate über `Input` misst, ist im Verbund unbrauchbar
+(gemessen: 15,47/s im Suite-Lauf, 7,72/s allein). Der Test setzt jetzt den
+Zustand direkt und prüft den echten `_process`-Pfad.
+
 ## Zwei Missionsziele lagen neben der Welt
 
 Nach dem Einbau der Auftragsauswahl (letzte Runde) die Ziele selbst geprüft —

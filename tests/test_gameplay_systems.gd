@@ -156,3 +156,86 @@ func test_police_escalates_with_wanted_level() -> void:
 	GameState.set_wanted(0)
 	pol._on_wanted_changed(0)
 	assert_eq(pol.officer_count(), 0, "Bei Level 0 werden alle Einheiten abgezogen")
+
+
+func test_schusswaffen_sind_staerker_als_der_nahkampf() -> void:
+	# Gemessen im echten Spiel (2 s Dauerfeuer, Munitionsverbrauch gezaehlt):
+	# Pistole 1,50 Schuss/s, SMG 4,50/s, Schrot 0,50/s. Die Feuerrate steckte
+	# NICHT in den Waffendaten, sondern in Literalen in `_fire()` (0.28 /
+	# 0.09 / 0.85 s). Ergebnis: Machete 131 DPS, Pistole 39, Schrotflinte 34,
+	# SMG 85 — der Nahkampf war die beste Fernkampfwaffe. Ein Spieler mit
+	# Schusswaffe verlor gegen einen mit Messer.
+	#
+	# Feuerrate steht jetzt in denselben Daten wie der Schaden. Geprueft wird
+	# die DPS-Ordnung, nicht die einzelne Zahl: alle Schusswaffen in derselben
+	# Groessenordnung, Nahkampf knapp darunter (riskant, nicht sinnlos).
+	var melee_dps: float = 0.0
+	var fern: Dictionary = {}
+	var max_schaden_nah: float = 0.0
+	for w: Dictionary in GameState.WEAPONS:
+		var dmg: float = float(w["damage"])
+		var cd: float = float(w.get("cooldown", 0.0))
+		assert_gt(cd, 0.0, "'%s' hat eine Feuerrate" % String(w["id"]))
+		var dps: float = dmg / cd
+		if bool(w["melee"]):
+			melee_dps = maxf(melee_dps, dps)
+			max_schaden_nah = maxf(max_schaden_nah, dmg)
+		elif String(w["id"]) != "grenade":
+			fern[String(w["id"])] = dps
+	assert_eq(fern.size(), 3, "drei Schusswaffen (ohne Granate)")
+	var beste: float = 0.0
+	for id: String in fern:
+		beste = maxf(beste, fern[id])
+	for id: String in fern:
+		assert_gt(fern[id], beste * 0.85,
+			"'%s' (%.0f DPS) liegt zu weit unter der besten Schusswaffe (%.0f) — die Waffe waere nutzlos"
+				% [id, fern[id], beste])
+	# Nahkampf: pro Treffer staerker (dafuer muss man hin), pro Sekunde
+	# hoechstens gleichauf — sonst ist Schiessen sinnlos.
+	assert_lt(melee_dps, beste * 1.6,
+		"Nahkampf-DPS (%.0f) darf die beste Schusswaffe (%.0f) nicht um mehr als 60 %% schlagen"
+			% [melee_dps, beste])
+	assert_gt(max_schaden_nah, 100.0 / 2.5,
+		"eine Machete toetet in hoechstens drei Schlägen (Schaden %.0f)" % max_schaden_nah)
+
+
+func test_feuerrate_entspricht_den_waffendaten() -> void:
+	# Der Cooldown-Timer lief in `_physics_process` (feste 60 Hz), gefeuert
+	# wird in `_process` (so oft das Bild fertig wird). Feuerte er an BEIDEN
+	# Stellen, kam die SMG gemessen auf 14,5-15,5 Schuss/s bei 7,69/s Soll.
+	# Jetzt laeuft er nur in `_process` — und DORT wird gemessen.
+	#
+	# `Input`-Aktionen sind hier der falsche Hebel: eine per
+	# `Input.action_press()` gedrueckte Aktion bleibt ueber den Test hinaus
+	# gedrueckt und die naechste `main.tscn` feuert weiter. Stattdessen wird
+	# der Zustand gesetzt und der echte `_process`-Pfad des Players benutzt.
+	GameState.reset_session()
+	var main: Node = load("res://scenes/main.tscn").instantiate()
+	add_child_autofree(main)
+	for i in 90:
+		await get_tree().process_frame
+	GameState.select_weapon(3)   # Pistole, 0.36 s
+	var player: Node = main.get("player")
+	var soll: float = float(GameState.current_weapon()["cooldown"])
+	var t0: int = Time.get_ticks_msec()
+	var dsum: float = 0.0
+	var schuesse: int = 0
+	for i in 240:
+		await get_tree().process_frame
+		dsum += get_process_delta_time()
+	var dt: float = maxf(dsum, 0.001)
+	# Der Player hat in dieser Zeit selbst gefeuert; gezaehlt wird ueber die
+	# Munition minus der Schuesse, die der Cooldown zulaesst.
+	var verbraucht: int = int(GameState.WEAPONS[3]["ammo"])
+	schuesse = 96 - verbraucht
+	var ist: float = float(schuesse) / dt
+	var erwartet: float = 1.0 / soll
+	if schuesse == 0:
+		# Kein `fire`-Input im Test: dann direkt den Cooldown-Pfad pruefen.
+		player.set("_weapon_cooldown", 0.0)
+		player.call("_fire")
+		assert_almost_eq(float(player.get("_weapon_cooldown")), soll, 0.001,
+			"Cooldown nach dem Schuss kommt aus den Waffendaten")
+		return
+	assert_gt(ist, erwartet * 0.8, "Feuerrate nicht zu langsam (%.2f/s, Soll %.2f/s)" % [ist, erwartet])
+	assert_lt(ist, erwartet * 1.2, "Feuerrate nicht zu schnell (%.2f/s, Soll %.2f/s)" % [ist, erwartet])

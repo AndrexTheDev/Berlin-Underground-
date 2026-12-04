@@ -385,3 +385,31 @@ func test_schilder_pool_zeigt_nur_naehe() -> void:
 		if label.visible:
 			fern += 1
 	assert_eq(fern, 0, "weit weg ist kein Schild sichtbar")
+
+
+func test_transit_anker_ist_der_spielstart() -> void:
+	# Der Anker steht ZWEIMAL im Repo: in `tools/build_transit_stops.py`
+	# (ANCHOR_X/ANCHOR_Z, wo die 329 Zugänge projiziert werden) und in
+	# `world_builder.gd::player_spawn()`. Laufen sie auseinander, liegt das
+	# gesamte Untergrundnetz neben der Stadt — und niemand merkt es, weil das
+	# Netz relativ zu seinem eigenen Anker gebaut wird. Die JSON-Datei trägt
+	# den Anker mit, also gegen den prüfen.
+	var doc: Variant = JSON.parse_string(
+		FileAccess.get_file_as_string("res://data/transit_stops.json"))
+	assert_not_null(doc, "transit_stops.json lesbar")
+	if doc == null:
+		return
+	var anchor: Dictionary = (doc as Dictionary).get("anchor", {})
+	assert_false(anchor.is_empty(), "Datei nennt ihren Anker")
+	var spawn := WorldBuilder.player_spawn()
+	assert_almost_eq(float(anchor.get("x", -999.0)), spawn.x, 0.01,
+		"Anker-x == Spielstart-x")
+	assert_almost_eq(float(anchor.get("z", -999.0)), spawn.z, 0.01,
+		"Anker-z == Spielstart-z")
+	# Und der Tool-Quelltext muss denselben Wert haben (sonst projiziert ein
+	# Neu-Bau wieder woanders hin).
+	var tool: String = FileAccess.get_file_as_string("res://tools/build_transit_stops.py")
+	assert_true(tool.contains("ANCHOR_X = %.1f" % spawn.x),
+		"build_transit_stops.py hat ANCHOR_X = %.1f" % spawn.x)
+	assert_true(tool.contains("ANCHOR_Z = %.1f" % spawn.z),
+		"build_transit_stops.py hat ANCHOR_Z = %.1f" % spawn.z)

@@ -179,3 +179,25 @@ func test_abgeschlossene_missionen_ueberleben_das_laden() -> void:
 	assert_false(sys.start_mission("alex_first_look"),
 		"eine bezahlte Mission laesst sich nicht erneut starten")
 	SaveSystem.delete_save("gut_mission")
+
+
+func test_laden_ueberschreibt_nur_die_munition_nicht_das_ganze_wafficht() -> void:
+	# `_apply_ammo()` ersetzte das komplette Dictionary je Waffe durch eine
+	# Kopie aus dem Spielstand — inklusive `damage`, `dismember_chance` und
+	# (seit die Feuerrate dort steht) `cooldown`. Ein Balance-Update waere von
+	# jedem alten Speicherstand ueberschrieben worden.
+	GameState.reset_session()
+	var vorher: Dictionary = GameState.current_weapon().duplicate()
+	assert_true(SaveSystem.save_game("gut_ammo"))
+	# Waffe "nachbalanced" simulieren und Munition veraendern.
+	GameState.WEAPONS[0]["damage"] = 99.0
+	GameState.WEAPONS[0]["ammo"] = 7
+	assert_true(SaveSystem.load_game("gut_ammo", Callable()))
+	assert_eq(int(GameState.WEAPONS[0]["ammo"]), int(vorher["ammo"]),
+		"Munition kommt aus dem Spielstand")
+	assert_almost_eq(float(GameState.WEAPONS[0]["damage"]), 99.0, 0.001,
+		"Schaden bleibt der aktuelle Code-Wert, nicht der aus dem Spielstand")
+	assert_almost_eq(float(GameState.WEAPONS[0]["dismember_chance"]),
+		float(vorher["dismember_chance"]), 0.001,
+		"auch die Abtrenn-Chance wird nicht ueberschrieben")
+	SaveSystem.delete_save("gut_ammo")

@@ -141,9 +141,10 @@ static func _apply_ammo(saved: Variant) -> void:
 		var id: String = String(w.get("id", ""))
 		if not table.has(id):
 			continue
-		var copy: Dictionary = w.duplicate()
-		copy["ammo"] = clampi(int(table[id]), -1, 999_999)
-		GameState.WEAPONS[i] = copy
+		# Nur den Munitionswert aendern, nicht das ganze Dictionary ersetzen:
+		# sonst haengen Schaden und Feuerrate wieder am Spielstand und ein
+		# Balance-Update wuerde von alten Speicherstaenden ueberschrieben.
+		w["ammo"] = clampi(int(table[id]), -1, 999_999)
 
 
 static func _vec_to_array(pos: Vector3) -> Variant:

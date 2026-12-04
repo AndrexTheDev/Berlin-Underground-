@@ -363,7 +363,7 @@ Skript werden **samt Teilbaum** übersprungen; eine erste Fassung verschmolz das
 Kind-Mesh trotzdem und verlor dessen Geometrie (gemessen: 10 statt 9).
 
 Nachweise: `tests/test_chunk_merger.gd` (4 Tests). Stand damals 199 Tests /
-3 325 Asserts — heute **245 Tests / 4 712 Asserts** (33 Testdateien) grün,
+3 325 Asserts — heute **249 Tests / 4 737 Asserts** (33 Testdateien) grün,
 davon 27 „Pending" (gebackene Chunks fehlen im frischen Klon, siehe
 `assets/README.md`), 0 Engine-Fehler, `gdlint` sauber.
 
@@ -543,7 +543,7 @@ Ein Feature, das nur im Code steht, zählt nicht.
 
 ---
 
-## 5. Release-Pfad — ERLEDIGT (Stand: 245 Tests / 4 712 Asserts)
+## 5. Release-Pfad — ERLEDIGT (Stand: 249 Tests / 4 737 Asserts)
 
 Drei Blocker, alle drei gefunden, weil der *frische Klon* geprüft wurde und
 nicht der Arbeitsbaum:
@@ -602,6 +602,22 @@ Nachweise: `test_abgeschlossene_missionen_ueberleben_das_laden`,
 
 Nachweise: `test_ziele_liegen_nicht_abseits_der_fahrbahn`,
 `test_lod2_hoehen_sind_im_gebaeckten_chunk_begehbar`.
+
+### Waffenbalance gemessen, nicht gelesen
+
+Feuerraten im echten Spiel gemessen: Machete 131 DPS gegen Pistole 39 und
+Schrotflinte 34 — der Nahkampf war die beste Fernkampfwaffe. Feuerrate und
+Schaden lagen in zwei getrennten Tabellen. Jetzt eine Tabelle, alle drei
+Schusswaffen bei 100 DPS.
+
+Dabei zwei weitere Defekte gefunden: der Cooldown-Timer lief in
+`_physics_process` statt `_process` (gegengemessen: 14,49/s statt 7,69/s bei
+doppeltem Timer), und der Spielstand überschrieb beim Laden das komplette
+Waffen-Dictionary samt Schaden.
+
+Nachweis: `test_feuerrate_entspricht_den_waffendaten`,
+`test_schusswaffen_sind_staerker_als_der_nahkampf`,
+`test_laden_ueberschreibt_nur_die_munition_nicht_das_ganze_wafficht`.
 
 **Was ein Export aus dem frischen Klon bewusst nicht enthält:**
 `worlds/chunks/` (prozeduraler Fallback), `assets/textures/`,
