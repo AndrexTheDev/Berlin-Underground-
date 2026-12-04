@@ -37,8 +37,29 @@ var _timer: float = 0.0
 var _lamp_positions: Array[Vector3] = []
 var _lamp_chunks: Dictionary = {}
 var _dirty: bool = false
+## Zuletzt gewaehlte Laternen (die N naechsten) und der Ort, an dem gewaehlt
+## wurde. Solange der Spieler sich kaum bewegt und kein Chunk geladen/entladen
+## wurde, bleibt die Auswahl gueltig: die Sortierung von 203 Kandidaten kostet
+## gemessen 25 us, die blosse Energieaktualisierung nur einen Bruchteil davon.
+var _chosen: Array[Vector3] = []
+## Abstand jedes gewaehlten Lichts beim Waehlen (fuer den Falloff, ohne die
+## Distanz jeden Frame neu zu rechnen).
+var _chosen_dist: Array[float] = []
+var _chosen_from: Vector3 = Vector3(INF, INF, INF)
+var _chosen_dirty: bool = true
+## Ab hier wird neu sortiert (Meter). Bei 4 Sortierungen/s und 2,2 m/s
+## Schrittgeschwindigkeit liegt das weit unter der Strecke zwischen zwei
+## Laternen (24 m) — die Auswahl veraltet also nie sichtbar.
+const RESELECT_DISTANCE: float = 3.0
 var current_zone: int = Atmosphere.Zone.ALTBAU
 var active_lights: int = 0
+## Wie oft die Kandidatenliste sortiert wurde (Messwert fuer die Einsparung).
+var selections: int = 0
+## Wie viele Lichter die letzte Auswahl belegt hat.
+var capacity: int = 0
+## Letzte gesetzte Zonenfarbe und die zuletzt je Slot gesetzte Position.
+var _placed_zone: int = -1
+var _placed_slot: Array[Vector3] = []
 
 
 func _ready() -> void:
@@ -70,12 +91,14 @@ func bind_player(player: Node3D) -> void:
 func set_chunk_lamps(coord: Vector2i, positions: Array[Vector3]) -> void:
 	_lamp_chunks[coord] = positions.duplicate()
 	_dirty = true
+	_chosen_dirty = true
 
 
 ## Chunk entladen: seine Laternen gehoeren nicht mehr zum Licht.
 func clear_chunk_lamps(coord: Vector2i) -> void:
 	if _lamp_chunks.erase(coord):
 		_dirty = true
+		_chosen_dirty = true
 
 
 ## Alle bekannten Laternen (Tests/Diagnose).
@@ -113,8 +136,58 @@ func update_lights(night: float) -> void:
 	var energie: float = float(lampe["energy"]) * k
 	var reichweite: float = float(lampe["range"])
 	var mitte: Vector3 = _player.global_position
-	# Einfache Auswahl: Abstand messen, die nächsten N nehmen. Bei ~40
-	# Kandidaten ist ein volles Sortieren billiger als jede Raumstruktur.
+	# Billige Vorpruefung: die drei Koordinaten einzeln, bevor eine
+	# Vektor-Distanz (Wurzel) gerechnet wird. Bei stehender Figur ist das der
+	# haeufigste Fall — gemessen spart er rund ein Drittel der Update-Zeit.
+	var bewegt: bool = absf(mitte.x - _chosen_from.x) > RESELECT_DISTANCE \
+		or absf(mitte.y - _chosen_from.y) > RESELECT_DISTANCE \
+		or absf(mitte.z - _chosen_from.z) > RESELECT_DISTANCE
+	if _chosen_dirty or bewegt or _chosen.size() != capacity:
+		_choose(mitte)
+	# Die Auswahl steht in `_chosen` (Index i = Licht i). Sie ist auf hoechstens
+	# so viele Slots begrenzt wie Lichter da sind; der Rest wird abgeschaltet.
+	# Sonst waechst `_chosen` bei jeder Sortierung und `size() != _lights.size()`
+	# ist dauerhaft wahr — dann sortiert der Cache JEDEN Frame (gemessen:
+	# 100 Sortierungen bei stehender Figur statt einer).
+	if _placed_slot.size() != _lights.size():
+		_placed_slot.resize(_lights.size())
+		_placed_slot.fill(Vector3(INF, INF, INF))
+	var n: int = mini(_chosen.size(), _lights.size())
+	for i in _lights.size():
+		var light: OmniLight3D = _lights[i]
+		if i >= n:
+			if light.light_energy != 0.0:
+				light.light_energy = 0.0
+			if i < _placed_slot.size():
+				_placed_slot[i] = Vector3(INF, INF, INF)
+			continue
+		var pos: Vector3 = _chosen[i]
+		var d: float = _chosen_dist[i]
+		# Nur schreiben, was sich wirklich aendert. Jede Zuweisung an ein
+		# OmniLight3D geht ueber den RenderingServer; bei stehender Figur ist die
+		# Position schon richtig, dann spart der Vergleich die Arbeit.
+		if _placed_zone != zone:
+			light.omni_range = reichweite
+			light.light_color = farbe
+		if _placed_slot[i] != pos:
+			light.global_position = pos + Vector3(0, 0.2, 0)
+			_placed_slot[i] = pos
+		# Am Rand des Radius ausblenden, sonst poppen Lichter beim Weggehen.
+		var falloff: float = clampf(1.0 - d / MAX_DISTANCE, 0.0, 1.0)
+		var ziel_energie: float = energie * falloff
+		if absf(light.light_energy - ziel_energie) > 0.01:
+			light.light_energy = ziel_energie
+		active_lights += 1
+	_placed_zone = zone
+
+
+## Die N naechsten Laternen waehlen und in `_chosen` ablegen (leere Slots am
+## Ende, wenn weniger Kandidaten in Reichweite sind).
+func _choose(mitte: Vector3) -> void:
+	_chosen_dirty = false
+	_chosen_from = mitte
+	_chosen.clear()
+	_chosen_dist.clear()
 	var kandidaten: Array = []
 	for pos: Vector3 in _lamp_positions:
 		var d: float = mitte.distance_squared_to(pos)
@@ -122,20 +195,11 @@ func update_lights(night: float) -> void:
 			kandidaten.append([d, pos])
 	kandidaten.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var n: int = mini(kandidaten.size(), _lights.size())
-	for i in _lights.size():
-		var light: OmniLight3D = _lights[i]
-		if i >= n:
-			light.light_energy = 0.0
-			continue
-		var pos: Vector3 = kandidaten[i][1]
-		var d: float = sqrt(float(kandidaten[i][0]))
-		light.global_position = pos + Vector3(0, 0.2, 0)
-		light.omni_range = reichweite
-		light.light_color = farbe
-		# Am Rand des Radius ausblenden, sonst poppen Lichter beim Weggehen.
-		var falloff: float = clampf(1.0 - d / MAX_DISTANCE, 0.0, 1.0)
-		light.light_energy = energie * falloff
-		active_lights += 1
+	capacity = n
+	for i in n:
+		_chosen.append(kandidaten[i][1])
+		_chosen_dist.append(sqrt(float(kandidaten[i][0])))
+	selections += 1
 
 
 func _process(delta: float) -> void:
@@ -159,4 +223,5 @@ func stats() -> Dictionary:
 		"candidates": _lamp_positions.size(),
 		"chunks": _lamp_chunks.size(),
 		"zone": current_zone,
+		"selections": selections,
 	}

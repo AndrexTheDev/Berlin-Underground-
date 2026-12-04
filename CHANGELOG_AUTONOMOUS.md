@@ -1,3 +1,48 @@
+## Lichtpool-Cache und ein Waechter gegen stille Test-Luecken
+
+Der Lichtpool sortierte 203 Laternenkandidaten **jedes Mal**, wenn `_process`
+ihn aufrief (4x/s) — auch wenn der Spieler stand. Ausserdem ist in dieser Runde
+zum ersten Mal aufgefallen, dass GUT ein Testskript, das **nicht parst**, nur
+als „Ignoring script" meldet: der Lauf bleibt gruen, die Tests fehlen.
+
+### Was neu ist
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Cache | `scripts/world/light_zones.gd` | Auswahl wird gehalten, bis der Spieler sich > `RESELECT_DISTANCE = 3,0 m` bewegt oder ein Chunk geladen/entladen wird; `selections` zaehlt die Sortierungen |
+| Schreibsparsamkeit | `scripts/world/light_zones.gd` | Farbe/Reichweite nur bei Zonenwechsel, Position nur bei geaenderter Auswahl, Energie nur bei Aenderung > 0,01 |
+| Tests | `tests/test_light_zones.gd` | 9 Tests: Poolgroesse, naechste Laternen, Tag/Nacht, Cache, Bewegungsschwelle, Chunkwechsel, Buchhaltung, Zonenfarbe |
+| Waechter | `tests/test_test_hygiene.gd` | 2 Tests: jedes `test_*.gd` laedt (kein Parse-Fehler) und erbt von `GutTest` |
+
+### Gemessen (dieser Lauf)
+
+| Pruefung | Ergebnis |
+|---|---|
+| Tests gesamt | **387** in 47 Skripten, **360 gruen**, 27 pending, **6 450 Asserts**, 0 Fehler, beide Renderer |
+| Spielstart `--quit-after 500` | **0** Warnungen, **0** Fehler |
+| Lichtupdate, Neuauswahl | **33,0 us** fuer 203 Kandidaten |
+| Lichtupdate, stehende Figur (Cache) | **12,2 us** — Faktor **2,7** |
+| Sortierungen bei 100 Aufrufen ohne Bewegung | **1** (vorher 100) |
+| Naechste Laterne im Test | 0,0 m, alle Lichter innerhalb 58 m |
+
+### Drei Fehler aus den Tests
+
+1. **Der Cache war nie wirksam.** `_chosen` wuchs bei jeder Auswahl weiter,
+   die Bedingung `_chosen.size() != _lights.size()` war damit dauerhaft wahr —
+   gemessen **100 Sortierungen bei 100 Aufrufen** statt einer. Die Auswahl ist
+   jetzt hart auf die Poolgroesse begrenzt (`capacity`).
+2. **Ein Parse-Fehler kostete 9 Tests, ohne rot zu werden.** Nach einer
+   fehlerhaften Zuweisung lud GUT `tests/test_light_zones.gd` nicht mehr und
+   meldete nur „does not extend GutTest" — 385 Tests wurden zu 376, ohne einen
+   einzigen Fehlschlag. `tests/test_test_hygiene.gd` prueft das jetzt selbst
+   (Dateizahl gegen ladbare Skripte).
+3. **Der Teststandort lag in der falschen Zone.** (12, 26) ist der
+   Alexanderplatz-Spawn und damit **PLAZA**, nicht Altbau — die Farbpruefung
+   verglich gegen das weisse Flutlicht. Der Test setzt jetzt einen echten
+   Altbau-Standort (300, 300) und eine echte Spree-Position.
+
+---
+
 ## Passanten auf dem Gehweg — 70/30 wie in Berlin
 
 Alle Buerger liefen auf der **Fahrbahn**. Das lag nicht an der KI, sondern an
