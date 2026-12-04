@@ -11,6 +11,21 @@ weil schwere Assets nicht ins Repo gehören (siehe `.gitignore` und
 | `assets/textures/` | `tools/blender_bake_textures.py` | ~5 Materialien, 512 px |
 | `assets/textures/manifest.json` | dito | Arm, Normal, Rauheit, Kachelmaß |
 | `assets/audio/` | **nicht mehr benutzt** — der `SFX`-Bus wird prozedural in `audio_director.gd` angelegt | — |
+| `assets/animations/` | `python3 tools/asset_fetch.py --targets animations --out assets` | 3,5 MB gepackt, 46 Clips |
+
+## Echte Figurenanimationen
+
+`assets/animations/` bekommt die Quaternius Universal Animation Library
+(CC0 1.0, 46 Clips, Rigify-Rig mit `DEF-*-Knochen`):
+
+```bash
+python3 tools/asset_fetch.py --targets animations --out assets
+python3 tools/animations_import_check.py      # muss Exit 0 melden
+```
+
+Danach laufen die Figuren ueber `AnimRetarget` mit echten Clips. Fehlt der
+Ordner, bleibt alles bei `AnimProcedural` — gleiche Zustaende, andere
+Pose-Quelle, kein Fehler.
 
 ## Werkzeuge
 

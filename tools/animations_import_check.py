@@ -38,17 +38,44 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOG = os.path.join(ROOT, "data", "animations.json")
 DEFAULT_DIR = os.path.join(ROOT, "assets", "animations")
 
-# Dateinamen, die das Projekt erwartet (so heissen sie im Quaternius-Zip).
+# Dateinamen, die das Projekt erwartet. Quaternius liefert die Bibliothek als
+# `.gltf` + externe `.bin` (nicht als selbsttragende `.glb`); Godot importiert
+# beide Formen. Die Reihenfolge ist die Vorzugswahl.
 EXPECTED = {
-    "quaternius_ual1": ["UAL1_Standard.glb", "UniversalAnimationLibrary.glb",
+    "quaternius_ual1": ["AnimationLibrary_Godot_Standard.gltf",
+                        "UAL1_Standard.glb", "UniversalAnimationLibrary.glb",
                         "universal_animation_library.glb", "UAL1.glb"],
     "quaternius_ual2": ["UAL2_Standard.glb", "UniversalAnimationLibrary2.glb",
                         "universal_animation_library_2.glb", "UAL2.glb"],
 }
 
 
+def godot_clip_name(raw: str) -> str:
+    """Wie Godot einen Clip-Namen beim glTF-Import umschreibt.
+
+    Gemessen (Godot 4.7.2, `--import` + Probe): aus `Walk_Loop` wird `Walk`.
+    Der Importer entfernt die Endung `_Loop` / `_loop`, weil er sie als
+    Schleifen-Marker liest. Der Katalog in `data/animations.json` fuehrt aber
+    die **Originalnamen** — ohne diese Umschreibung meldet der Pruefer 21 von
+    31 Clips als "fehlt", obwohl alle 31 in der Datei stehen.
+    """
+    for suffix in ("_Loop", "_loop"):
+        if raw.endswith(suffix) and len(raw) > len(suffix):
+            return raw[: -len(suffix)]
+    return raw
+
+
 def read_glb_json(path: str) -> dict:
-    """Liest den JSON-Chunk einer GLB. Reines Struct-Lesen, kein Parser-Dep."""
+    """Liest den JSON-Teil einer `.glb` **oder** einer `.gltf`.
+
+    Quaternius liefert `.gltf` (reiner JSON-Text) mit externer `.bin`. Frueher
+    konnte dieses Werkzeug nur `.glb` — die Datei lag im Ordner und der Pruefer
+    meldete trotzdem "keine Animations-GLB" (Exit 3), also "nichts vorhanden",
+    obwohl 46 Clips da waren.
+    """
+    if path.lower().endswith((".gltf", ".json")):
+        with open(path, "rb") as f:
+            return json.loads(f.read().decode("utf-8"))
     with open(path, "rb") as f:
         header = f.read(12)
         if len(header) < 12:
@@ -74,6 +101,20 @@ def read_glb_json(path: str) -> dict:
 def animations_of(path: str) -> list[str]:
     doc = read_glb_json(path)
     return [str(a.get("name", "")) for a in doc.get("animations", [])]
+
+
+def joints_of(path: str) -> list[str]:
+    """Knochennamen des ersten Skins (Reihenfolge wie im Skin)."""
+    doc = read_glb_json(path)
+    nodes = doc.get("nodes", [])
+    for skin in doc.get("skins", []):
+        names = []
+        for idx in skin.get("joints", []):
+            if 0 <= int(idx) < len(nodes):
+                names.append(str(nodes[int(idx)].get("name", "")))
+        if names:
+            return names
+    return []
 
 
 def find_files(directory: str) -> dict[str, str]:
@@ -128,13 +169,31 @@ def check(catalog_path: str = CATALOG, directory: str = DEFAULT_DIR) -> dict:
         except (ValueError, struct.error) as exc:
             result.setdefault("fehler", []).append("%s: %s" % (pfad, exc))
 
+    # Clips einer Quelle, deren Datei GAR NICHT da ist, sind kein Namensfehler:
+    # das ist ein fehlendes optionales Paket. Frueher zaehlten sie mit, und ein
+    # vollstaendig richtiger Katalog meldete "clip_namen_falsch", sobald nur das
+    # zweite Paket (UAL2) fehlte — der Pruefer konnte "falscher Name" und
+    # "Paket nicht geholt" nicht unterscheiden.
+    fehlende_quellen = set(result["fehlende_dateien"])
     for c in clips:
         name = str(c.get("clip", ""))
-        if name and name not in vorhanden:
-            result["clips_im_katalog_nicht_in_glb"].append(
-                {"id": c.get("id"), "clip": name, "source": c.get("source")})
-    bekannt = {str(c.get("clip", "")) for c in clips}
-    result["clips_in_glb_nicht_im_katalog"] = sorted(vorhanden - bekannt)
+        if not name:
+            continue
+        eintrag = {"id": c.get("id"), "clip": name, "source": c.get("source")}
+        if name in vorhanden:
+            continue
+        if str(c.get("source")) in fehlende_quellen:
+            result.setdefault("clips_aus_fehlendem_paket", []).append(eintrag)
+        else:
+            result["clips_im_katalog_nicht_in_glb"].append(eintrag)
+    # Godot strippt beim Import die Endung `_Loop` (`Walk_Loop` -> `Walk`).
+    bekannt = set()
+    for c in clips:
+        roh = str(c.get("clip", ""))
+        bekannt.add(roh)
+        bekannt.add(godot_clip_name(roh))
+    result["clips_in_glb_nicht_im_katalog"] = sorted(
+        n for n in vorhanden if n not in bekannt)
 
     if result["clips_im_katalog_nicht_in_glb"]:
         result["status"] = "clip_namen_falsch"
@@ -178,7 +237,17 @@ def main(argv: list[str] | None = None) -> int:
                 print("  ... und %d weitere" % (len(fehlend) - 20))
             return 2
         ungenutzt = r["clips_in_glb_nicht_im_katalog"]
-        print("Alle Katalog-Clips gefunden. %d Clip(s) in den GLB ungenutzt." % len(ungenutzt))
+        aus_paket = r.get("clips_aus_fehlendem_paket", [])
+        if aus_paket:
+            quellen = sorted({e["source"] for e in aus_paket})
+            print("Alle Clips der vorhandenen Pakete gefunden.")
+            print("  Optionales Paket fehlt: %s (%d Clips im Katalog) — kein Fehler."
+                  % (", ".join(quellen), len(aus_paket)))
+            print("  Holen mit: python3 tools/animations_import_check.py --paket %s"
+                  % quellen[0])
+        else:
+            print("Alle Katalog-Clips gefunden.")
+        print("  %d Clip(s) in den GLB ungenutzt." % len(ungenutzt))
     if status == "ok":
         return 0
     if status == "glb_fehlt":

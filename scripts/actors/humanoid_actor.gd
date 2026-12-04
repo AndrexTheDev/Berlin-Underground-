@@ -134,6 +134,7 @@ func _ready() -> void:
 	_build_hitboxes()
 	_build_physical_bones()
 	_setup_animation()
+	_setup_clips()
 
 
 # ------------------------------------------------------------------ Aufbau
@@ -348,6 +349,64 @@ func _setup_animation() -> void:
 			_rest_pose[bone] = skeleton.get_bone_pose_rotation(idx)
 
 
+## Echte Clips anbinden. Bewusst optimistisch und ohne Fehler: fehlt die Datei
+## (THIN-REPO: `assets/` ist nicht eingecheckt) oder passt das Rig nicht, bleibt
+## `retarget` null und `_update_animation()` nimmt wie bisher die prozedurale
+## Pose. Kein Sonderfall im Spiel, kein Absturz auf einem Rechner ohne Assets.
+func _setup_clips() -> void:
+	var cat := catalog()
+	var katalog: Dictionary = AnimRetarget.catalog()
+	if not (katalog.get("loaded", false) as bool):
+		return
+	var quelle: AnimRetarget = AnimRetarget.new()
+	if not quelle.load_source():
+		return
+	retarget = quelle
+	# Zustand -> Clip. Der Katalog kennt Rollen (`walk`, `run`, ...); welche
+	# Rolle welcher Zustand hat, steht in `states`. Der erste Clip einer Rolle
+	# ist der Standard (siehe `clip_for_role`).
+	for state_id: Variant in cat.states.keys():
+		var zustand: String = String(state_id)
+		var eintrag: Dictionary = cat.states[state_id]
+		var rolle: String = String(eintrag.get("role", ""))
+		var id: String = cat.clip_for_role(rolle)
+		if not id.is_empty():
+			_clip_for_state[zustand] = id
+	# Gangart-Sonderfaelle: `walk` und `idle` kann eine Variante ueberschreiben
+	# (Betrunkener, Punk, Tourist — siehe `npc_variants`).
+	if not walk_variant.is_empty():
+		var v: Dictionary = cat.variant_of(walk_variant)
+		var w: String = String(v.get("walk", ""))
+		var i: String = String(v.get("idle", ""))
+		if not w.is_empty():
+			_clip_for_state["walk"] = w
+			_clip_for_state["run"] = w
+		if not i.is_empty():
+			_clip_for_state["idle"] = i
+	# Einmal pruefen, ob der wichtigste Clip ueberhaupt in der Datei steht.
+	# Sonst lieber ganz prozedural als bei jedem Zustandswechsel ins Leere zu
+	# greifen (die Figur wuerde dann in der Ruhepose stehen bleiben).
+	if not retarget.play(String(_clip_for_state.get("walk", "walk"))):
+		retarget = null
+		return
+	retarget.play("idle")
+
+
+## Clip fuer einen Zustand, oder "" wenn es keinen gibt.
+func clip_for_state(state_id: String) -> String:
+	var id: String = String(_clip_for_state.get(state_id, ""))
+	if id.is_empty():
+		return ""
+	if retarget == null:
+		return ""
+	return id
+
+
+## Laufen echte Clips? (fuer HUD und Tests)
+func uses_clips() -> bool:
+	return retarget != null
+
+
 ## Gangart setzen (nach dem Spawn, z. B. aus `npc_variants`).
 func set_walk_variant(variant_id: String) -> void:
 	walk_variant = variant_id
@@ -374,6 +433,10 @@ func _update_animation(delta: float) -> void:
 	var state_id: String = loco.update(delta, speed, is_on_floor(),
 		_swimming, _crouching)
 	_speed_ratio = loco.speed_ratio(speed)
+	# Echte Clips haben Vorrang. Sie liefern dieselbe Schnittstelle
+	# ({knochen: Vector3}), deshalb aendert sich am Rest nichts.
+	if _update_clip_animation(state_id, delta):
+		return
 	var pose: Dictionary = AnimProcedural.pose(String(loco.current_role()),
 		_anim_phase, maxf(_speed_ratio, 0.25))
 	_anim_phase += AnimProcedural.phase_step(String(loco.current_role()), delta,
@@ -381,6 +444,36 @@ func _update_animation(delta: float) -> void:
 	_apply_pose(pose)
 	# Zustand fuer HUD/Tests sichtbar.
 	anim_state = state_id
+
+
+## Clip-Pose fuer einen Zustand setzen. `false`, wenn kein Clip laeuft — dann
+## uebernimmt der Aufrufer mit der prozeduralen Pose.
+func _update_clip_animation(state_id: String, delta: float) -> bool:
+	if retarget == null:
+		return false
+	var id: String = String(_clip_for_state.get(state_id, ""))
+	if id.is_empty():
+		return false
+	# `hit`/`get_up` sind Aktionen: sie laufen einmal und gehen dann in die
+	# Bewegung ueber. Alles andere folgt dem Zustand direkt.
+	if id != _clip_id or state_id in ["hit", "get_up", "land", "melee", "shoot"]:
+		if _clip_id == id and state_id in ["hit", "get_up", "land", "melee", "shoot"]:
+			# Gleicher Einmal-Clip, noch nicht durch: weiterlaufen lassen.
+			pass
+		elif not retarget.play(id):
+			return false
+		_clip_id = id
+	var laeuft: bool = retarget.advance(delta)
+	if not laeuft:
+		# Einmal-Clip zu Ende: Zustand zuruecksetzen, damit der naechste Frame
+		# wieder die Bewegung zeigt.
+		_clip_id = ""
+	var pose: Dictionary = retarget.pose()
+	if pose.is_empty():
+		return false
+	_apply_pose(pose)
+	anim_state = state_id
+	return true
 
 
 ## Additive Pose auf die gemerkte Ruhepose. `Space.SKELETON` nicht noetig: die
@@ -434,6 +527,15 @@ const POST_RADIUS: float = 3.0
 var role: Role = Role.CIVILIAN
 var _post: Vector3 = Vector3.ZERO
 var _post_set: bool = false
+
+## Echte Clips: `retarget` haengt am Quaternius-Rig, `_clip_id` ist der Clip,
+## der gerade laeuft. Fehlt `assets/animations/`, bleiben beide leer und die
+## Figur laeuft prozedural — derselbe Zustandsapparat, nur eine andere
+## Pose-Quelle.
+var retarget: AnimRetarget = null
+var _clip_id: String = ""
+## Welche Clip-ID gehoert zu welchem Zustand (aus `data/animations.json`).
+var _clip_for_state: Dictionary = {}
 
 
 ## Rolle aus dem Meta lesen und Verhalten anpassen. Wird vom Szenenbauer direkt

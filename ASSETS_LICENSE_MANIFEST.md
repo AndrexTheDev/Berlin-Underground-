@@ -87,7 +87,8 @@ Nichts davon liegt im Repo — die Clip-IDs stehen in der JSON, die Dateien holt
 
 | Quelle | Lizenz | Namensnennung | Anmerkung |
 |---|---|---|---|
-| Quaternius UAL1 + UAL2 (Standard) | CC0-1.0 | nein | 65-Bone-UE5-Mannequin, je 43 Clips in der freien Fassung |
+| **Quaternius UAL1 (im Einsatz)** | CC0-1.0 | nein | Archiv `github.com/J-Ponzo/gltf-universal-animation-library` (CC0-Wiederveroeffentlichung der itch.io-Fassung vom 2025-06-10). Dateien: `AnimationLibrary_Godot_Standard.gltf` (2 459 987 B, sha256 `6e65377d81558333c409…`) + `.bin` (1 587 224 B, `0ff075c7ad6855c5c2c3…`) + `LICENSE` (7 048 B). **46 Clips**, 53-Bone-Rigify-Rig (`DEF-*`). Direkt erreichbar ueber `codeload.github.com`; `raw.githubusercontent.com` ist in der Sandbox gesperrt, `quaternius.com` und `quaternius.itch.io` antworten nicht (TLS-Abbruch). |
+| Quaternius UAL2 (Standard) | CC0-1.0 | nein | zweites Paket, **nicht** beschafft (Quelle nicht erreichbar). 21 Katalog-Clips haengen daran; `tools/animations_import_check.py` meldet sie als „optionales Paket fehlt" (Exit 0), nicht als Namensfehler. |
 | Mesh2Motion | CC0-1.0 (Clips), MIT (App) | nein | Rigging-Werkzeug, keine gebundene Datei |
 | CMU Mocap | frei, auch kommerziell | nein | kein Weiterverkauf des Datensatzes; BVH, Retargeting noetig |
 | 100STYLE | CC BY 4.0 | **ja** | 100 Laufstile, nur nach Attribution nutzbar |

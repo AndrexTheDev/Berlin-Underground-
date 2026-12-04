@@ -1,3 +1,81 @@
+## Echte Clips angebunden — Quaternius UAL1 laeuft auf dem Projektskelett
+
+Der Abnahmepunkt aus ROADMAP 0a lautete: „`tools/animations_import_check.py`
+meldet Exit 0 **und** die Figur spielt ueber den Retarget, ein Test misst eine
+nicht verschobene Hand am Ende eines `Pistol_Shoot`-Clips." Beides ist erreicht.
+
+### Vorher war es nicht „fehlende Assets", sondern eine Sackgasse
+
+| Befund | Messung |
+|---|---|
+| `quaternius.com` | TLS-Abbruch (`SSL_ERROR_SYSCALL`), 0 Bytes |
+| `quaternius.itch.io` | keine Verbindung |
+| `raw.githubusercontent.com` | gesperrt (`SSL_ERROR_SYSCALL`) |
+| Katalog-URLs | zwei **HTML-Seiten** — selbst mit Netz haetten sie keine Clips geliefert |
+| `animations_import_check.py` | kannte nur `.glb`; die `.gltf`-Datei lag im Ordner, der Pruefer meldete trotzdem „keine Animations-GLB" |
+
+Erreichbar war `codeload.github.com`: `J-Ponzo/gltf-universal-animation-library`
+(CC0-Archiv der itch.io-Fassung vom 2025-06-10, 3,3 MB).
+
+### Gemessen (dieser Lauf)
+
+| Pruefung | Ergebnis |
+|---|---|
+| Archiv-Download | **3 492 089 B**, 3 Dateien extrahiert (`.gltf`, `.bin`, `LICENSE`) |
+| Clips in der Datei | **46**, davon **31** im Katalog → „31 von 52 spielbar" |
+| Knochen-Mapping | **13 von 13** Kernknochen (`pelvis` → `DEF-hips`, `shin_l` → `DEF-shin.L`) |
+| Kopf-Becken-Abstand | **1,039 m** (vor der Ruhe-Normierung 1,903 m — Kette verdreht) |
+| `animations_import_check.py` | **Exit 0** („Alle Clips der vorhandenen Pakete gefunden") |
+| Knie im Skelett ueber 1,5 s | **0,459 rad** Spanne (vorher 0,000 — Figur stand still) |
+| Clip-Bewegung je Katalog-ID | idle 1,05 / walk 2,27 / sprint 3,06 / pistol_shoot 1,49 rad Spanne |
+| Ladezeit | **22,0 ms** erstes Mal, **0,1 ms** jede weitere Figur (geteilter Cache) |
+| Tests | **430** / **403 gruen** / 27 pending / 7 154 Asserts, beide Renderer |
+| Spielstart `--quit-after 500` | 0 Warnungen |
+
+### Drei Fehler, alle durch Messen gefunden
+
+1. **Der Pruefer log.** `read_glb_json()` las nur GLB-Container. Die
+   Quaternius-Datei ist `.gltf` — 46 Clips lagen im Ordner, das Werkzeug sagte
+   „nichts da" (Exit 3). Jetzt liest es beide Formate.
+2. **Godot strippt `_Loop`.** Aus `Walk_Loop` wird beim Import `Walk`. Der
+   Katalog fuehrt die Originalnamen; ohne Uebersetzung meldete der Pruefer 21
+   von 31 Clips als fehlend. Jetzt `godot_clip_name()`.
+3. **Lokale Rotationen 1:1 zu kopieren verdreht die Kette.** Ein *bestehender*
+   Test (`test_limb_batching.gd`) meldete „Kopf sitzt rund 1 m ueber dem
+   Becken": gemessen **1,903 m** statt 3,17 m Weltabstand — das Becken lag ueber
+   dem Kopf, weil Rigify-Ruhe (haengende Arme, `DEF-spine.001` um 90° verdreht)
+   und Projekt-T-Pose nicht dieselbe Basis haben. Loesung: die **Ruhe-Abweichung**
+   der Quelle (`rest⁻¹ · q(t)`) statt des Rohwinkels; `_apply_pose()` rechnet
+   `rest · delta` und ergaenzt die Ziel-Ruhe von selbst.
+
+Dazu ein vierter, der nur auffiel, weil ein Lauf alle 31 Clips abklopfte: der
+geteilte Cache gab `resolved` weiter, aber **nicht** die Ruhepose der Quelle.
+Jede Figur nach der ersten bekam ein leeres `pose()` — 31 Clips mit Spanne 0.
+Beim Test mit einer einzelnen Figur war das unsichtbar.
+
+### Was neu ist
+
+| Datei | Inhalt |
+|---|---|
+| `scripts/actors/anim_retarget.gd` | **neu**: `load_source()`, `play()`, `advance()`, `pose()`; Rigify→Projekt-Mapping aus `bone_map`, Ruhe-Normierung, geteilter Cache |
+| `scripts/actors/humanoid_actor.gd` | `_setup_clips()`, `_update_clip_animation()`, `clip_for_state()`, `uses_clips()`; Clips haben Vorrang, prozedural bleibt Rueckfall |
+| `data/animations.json` | `bone_map` zeigt jetzt auf die echten Rigify-Namen (vorher UE5-Namen, die im Paket nicht vorkommen) |
+| `tools/animations_import_check.py` | `.gltf`-Unterstuetzung, `godot_clip_name()`, „optionales Paket fehlt" ≠ Namensfehler, Exit 0 |
+| `tools/asset_fetch.py` | `fetch_archive()` + `extract`/`subdir` im Katalog; `animations` zeigt auf das GitHub-Archiv |
+| `tests/test_anim_clips.gd` | **8 Tests**: Mapping, Namensuebersetzung, 31 spielbare Clips, Bewegung je Clip, Figur animiert, Kette plausibel, `Pistol_Shoot`-Ende, geteilte Daten |
+
+`assets/animations/` bleibt gitignored (THIN-REPO). Die Tests ueberspringen sich
+ohne die Dateien selbst (`pending`), statt rot zu werden.
+
+### Offen
+
+UAL2 (21 Clips: Zombie-Gang, Rollen, Klettern, Tragen) ist **nicht** beschafft —
+`quaternius.itch.io` und `quaternius.com` antworten aus der Sandbox nicht. Der
+Katalog fuehrt die Clips weiter; fehlen sie, nimmt die Figur fuer den Zustand
+den prozeduralen Ersatz.
+
+---
+
 ## Aktives Ragdoll: Treffer wirft um, die Figur steht wieder auf
 
 Der Abnahmepunkt aus ROADMAP 0a war „Treffer → Ragdoll → `get_up` → weiterlaufen,
