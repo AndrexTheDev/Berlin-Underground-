@@ -4,7 +4,24 @@ Geplante Features und offene technische Hebel. Reihenfolge = vorgesehene
 Reihenfolge, nicht Zusage. Jeder Punkt nennt das **Abnahmekriterium**: woran
 messbar ist, dass er fertig ist. Alles andere ist Wunschdenken.
 
-Stand: 2026-12-02. Erledigtes steht im `CHANGELOG_AUTONOMOUS.md`.
+Stand: 2026-12-01. Erledigtes steht im `CHANGELOG_AUTONOMOUS.md`.
+
+---
+
+## 0. Werkbank / Gunsmith / Kombiwaffen — ERLEDIGT
+
+Werkbank im Unterschlupf (E), fuenf Aufsatz-Slots (Optik, Muendung,
+Underbarrel, Magazin, Schaft), Dead-Rising-Kombis aus Griff + Kopf — freies
+Tape-Together **und** fuenf benannte Blueprints. Alles prozedural.
+
+**Gemessen:** 291 Tests / 264 gruen / 5 066 Asserts, beide Renderer gruen,
+Spielstart 0 Warnungen, Werkbank 12 sichtbare Meshes und 0,13 ms Bauzeit,
+9 geteilte Materialien fuer 30 Meshes. Details und die vier gefundenen Fehler
+stehen im `CHANGELOG_AUTONOMOUS.md`.
+
+**Offen (bewusst nicht in dieser Runde):** Aufsaetze aus dem Sichtmodell in
+die Welt tragen (Teile finden statt kaufen), Werkbank in einem eigenen
+Innenraum statt am Spawn, Kombi-Vorschau als 3D-Drehmodell.
 
 ---
 

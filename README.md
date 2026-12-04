@@ -29,7 +29,7 @@ Ausführlich: **[RUN_AND_OPTIMIZE.md](RUN_AND_OPTIMIZE.md)**
 | Taste | Wirkung |
 |---|---|
 | W A S D / Maus | Laufen, umsehen |
-| E | Interagieren (Props aufheben, Fahrzeug, Kanister) |
+| E | Interagieren (Props aufheben, Fahrzeug, Kanister, **Werkbank**) |
 | F | Fahrzeug ein-/aussteigen |
 | Q | Pinkeln (optional, Postal-2-Mechanik) |
 | **F5** | **Spiel speichern** (`user://saves/slot1.json`) |

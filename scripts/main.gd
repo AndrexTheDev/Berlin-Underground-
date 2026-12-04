@@ -24,6 +24,8 @@ var prop_culler: PropCuller = null
 var prop_batcher: PropBatcher = null
 var police: PoliceDirector = null
 var missions: MissionSystem = null
+var workbench: Workbench = null
+var workbench_station: Node3D = null
 var hud: GameHUD = null
 var transit: TransitNetwork = null
 ## Tag/Nacht-Zyklus (Sky3D) oder null, wenn das Addon fehlt/abgeschaltet ist.
@@ -58,6 +60,13 @@ func _ready() -> void:
 	_build_containers()
 	_build_player()
 	_build_systems()
+	_build_workbench()
+	# Werkbank-Zustand an das Speichersystem haengen: das SaveSystem kennt die
+	# Werkbank nicht (keine Szenenabhaengigkeit), bekommt sie aber ueber diese
+	# beiden Callables beim Speichern gereicht.
+	SaveSystem.bind_workbench_source(
+		Callable(self, "_workbench_attachments_for_save"),
+		Callable(self, "_workbench_parts_for_save"))
 	ChunkStreamer.bind_player(player)
 	ChunkStreamer.set_target_root(chunk_root)
 	GorePool.bind_world(chunk_root)
@@ -109,6 +118,76 @@ func _build_containers() -> void:
 	add_child(prop_batcher)
 	prop_culler.attach_batcher(prop_batcher)
 	prop_batcher.attach_culler(prop_culler)
+
+
+## Die Werkbank im Unterschlupf. Sie steht am Startpunkt, weil es im Spiel
+## bisher keinen eigenen Innenraum gibt: "Unterschlupf" = die Ecke am Alex,
+## in der der Spieler spawnt. Ein Gebaeude-Interior waere ein eigenes Thema.
+##
+## `WeaponBuilder.build_workbench_station()` liefert ein `StaticBody3D` mit
+## `Area3D`; `player_controller._try_interact()` findet sie ueber den
+## Interaktions-Ray (Layer 1 = StaticBody) und ruft `on_interact()`.
+func _build_workbench() -> void:
+	workbench = Workbench.new()
+	workbench.name = "Workbench"
+	add_child(workbench)
+	var station: Node3D = WeaponBuilder.build_workbench_station()
+	station.name = "SafehouseWorkbench"
+	# Direkt neben dem Spawn (1,7 m schraeg links), nicht im Weg, aber im
+	# Blick. Erste Fassung stand bei (-3.4, -2.6) = 4,28 m Abstand — weiter
+	# als der Interaktions-Ray reicht (3,4 m), die Werkbank war damit im Spiel
+	# unerreichbar. Das hat `test_werkbank_steht_im_unterschlupf_und_ist_erreichbar`
+	# gemessen, bevor der Spieler es merken konnte.
+	station.position = WorldBuilder.player_spawn() + Vector3(-1.30, -1.2, 1.60)
+	station.rotation.y = 0.6
+	# `on_interact()` liegt auf dem Wurzelknoten; der Ray trifft aber den
+	# StaticBody darunter. Ein Meta-Verweis auf den Handler ist der Weg, den
+	# `_try_interact()` fuer Props schon kennt.
+	station.set_meta(&"on_interact", Callable(self, "_on_workbench_used"))
+	# Das Meta muss auch am StaticBody haengen: der Interaktions-Ray trifft
+	# den Koerper, nicht die Wurzel (siehe `_call_meta_interact`).
+	for kind: String in ["Body", "UseArea"]:
+		var teil: Node = station.get_node_or_null(NodePath(kind))
+		if teil != null:
+			teil.set_meta(&"on_interact", Callable(self, "_on_workbench_used"))
+	add_child(station)
+	workbench_station = station
+	if player != null:
+		player.workbench = workbench
+
+
+## E auf die Werkbank: Menue oeffnen (bzw. schliessen) und die Waffe neu bauen.
+func _workbench_attachments_for_save() -> Dictionary:
+	if workbench == null:
+		return {}
+	return workbench.mounted.duplicate(true)
+
+
+func _workbench_parts_for_save() -> Dictionary:
+	if workbench == null:
+		return {}
+	return workbench.parts_in_stock.duplicate(true)
+
+
+func _refresh_player_view_model() -> void:
+	if player != null and player.has_method("refresh_view_model"):
+		player.call("refresh_view_model")
+
+
+func _on_workbench_used(_by: Node3D) -> void:
+	if workbench == null:
+		return
+	if workbench.is_open:
+		workbench.close()
+		if hud != null and hud.has_method("toggle_workbench_menu"):
+			hud.call("toggle_workbench_menu", workbench)
+		return
+	workbench.open_for(player)
+	if hud != null and hud.has_method("toggle_workbench_menu"):
+		hud.call("toggle_workbench_menu", workbench)
+	else:
+		# Ohne HUD (Headless-Test) bleibt die Werkbank bedienbar ueber Signale.
+		pass
 
 
 func _build_player() -> void:
@@ -185,6 +264,11 @@ func _build_systems() -> void:
 	hud.setup(player, missions, police)
 	if hud.has_signal("pause_save_requested"):
 		hud.connect("pause_save_requested", Callable(self, "_save_game"))
+	# Die Werkbank aendert Aufsaetze am Sichtmodell; das HUD kennt den Player
+	# nicht, also laeuft der Neuaufbau ueber dieses Signal.
+	if hud.has_signal("view_model_refresh_requested"):
+		hud.connect("view_model_refresh_requested",
+			Callable(self, "_refresh_player_view_model"))
 
 
 func _process(delta: float) -> void:
@@ -242,6 +326,13 @@ func _load_game() -> void:
 			hud.call("show_toast", "Kein Spielstand")
 		return
 	var ok: bool = SaveSystem.load_game("slot1", _apply_saved_position)
+	if ok and workbench != null:
+		var wb_state: Dictionary = SaveSystem.read_workbench_state("slot1")
+		workbench.restore_mounted(wb_state.get("attachments", {}))
+		var parts: Variant = wb_state.get("parts", {})
+		if parts is Dictionary and not (parts as Dictionary).is_empty():
+			workbench.parts_in_stock = (parts as Dictionary).duplicate()
+		_refresh_player_view_model()
 	if ok and missions != null:
 		# Ohne das blieben abgeschlossene Auftraege nach dem Laden wieder
 		# offen (und die Belohnung erneut kassierbar).

@@ -108,6 +108,101 @@ func cycle_weapon(direction: int) -> void:
 	select_weapon(weapon_index + direction)
 
 
+## Waffe nach ID suchen. Die Werkbank und `WeaponStats` arbeiten ueber IDs,
+## nicht ueber Radindizes — der Index verschiebt sich, sobald eine gebaute
+## Kombiwaffe dazukommt.
+## Basiswerte der Startwaffen — unveraenderlich, aus dem Code. `WEAPONS` hinein-
+## geschriebene Aufsatzwerte duerfen diese Quelle nie ersetzen: `reset_session()`
+## stellt daraus wieder her, sonst schleppt eine Sitzung den Daempfer der
+## vorigen mit (im Test gemessen: Pistole startete mit 0 m Laerm und 34 statt
+## 36 Schaden, weil ein frueherer Test einen Aufsatz montiert hatte).
+const WEAPON_STATS_BASE := {
+	"fists": {"damage": 12.0, "cooldown": 0.42},
+	"machete": {"damage": 55.0, "cooldown": 0.42},
+	"shovel": {"damage": 45.0, "cooldown": 0.42},
+	"pistol": {"damage": 36.0, "cooldown": 0.36},
+	"shotgun": {"damage": 85.0, "cooldown": 0.85},
+	"smg": {"damage": 13.0, "cooldown": 0.13},
+	"grenade": {"damage": 140.0, "cooldown": 1.20},
+}
+
+
+## Laerm eines Schusses in Metern (Radius, in dem die Polizei ihn hoert).
+## Code-Wert statt Datenfeld: `WeaponStats` muss den Basiswert kennen, ohne ihn
+## aus der Live-Waffe lesen zu muessen — sonst wird ein einmal montierter
+## Schalldaempfer zum Dauerzustand, auch nach Abnehmen oder Neustart.
+const DEFAULT_NOISE_RADIUS := 60.0
+
+
+func weapon_by_id(weapon_id: String) -> Dictionary:
+	for w: Dictionary in WEAPONS:
+		if String(w.get("id", "")) == weapon_id:
+			return w
+	return {}
+
+
+func weapon_index_of(weapon_id: String) -> int:
+	for i in WEAPONS.size():
+		if String(WEAPONS[i].get("id", "")) == weapon_id:
+			return i
+	return -1
+
+
+## Ueberschreibt einzelne Felder einer Waffe (Aufsatzkosten, Werkbank).
+## `id`, `name` und `melee` bleiben unangetastet: sonst koennte ein Aufsatz
+## die Waffe aus dem Waffenrad werfen.
+func update_weapon(weapon_id: String, fields: Dictionary) -> bool:
+	var i: int = weapon_index_of(weapon_id)
+	if i == -1:
+		return false
+	if not WEAPONS[i].has("base_snapshot"):
+		# Basiswerte einfrieren, bevor der erste Aufsatz sie veraendert. Ohne
+		# diesen Schnappschuss rechnet ein zweiter Aufsatz gegen die bereits
+		# modifizierte Waffe, und Abnehmen stellt nicht die Originalwerte her.
+		var snap: Dictionary = {}
+		for field: String in ["damage", "cooldown", "recoil", "spread_deg",
+				"handling", "ads_fov_scale", "noise_radius", "ammo_capacity"]:
+			if WEAPONS[i].has(field):
+				snap[field] = WEAPONS[i][field]
+		if not snap.is_empty():
+			WEAPONS[i]["base_snapshot"] = snap
+	for key: Variant in fields.keys():
+		var field: String = String(key)
+		if field in ["id", "name", "melee", "base_snapshot"]:
+			continue
+		WEAPONS[i][field] = fields[key]
+	if i == weapon_index:
+		weapon_changed.emit(weapon_index, current_weapon())
+	return true
+
+
+## Haengt eine neue Waffe ans Rad (Werkbank-Kombi). Vorhandene Waffen bleiben
+## an ihrem Platz, damit sich die Radpositionen nicht verschieben.
+func add_weapon(weapon: Dictionary) -> bool:
+	if weapon.is_empty() or not weapon.has("id"):
+		return false
+	if not weapon_by_id(String(weapon["id"])).is_empty():
+		return false
+	WEAPONS.append(weapon.duplicate(true))
+	weapon_changed.emit(weapon_index, current_weapon())
+	return true
+
+
+func remove_weapon(weapon_id: String) -> bool:
+	var i: int = weapon_index_of(weapon_id)
+	if i == -1:
+		return false
+	# Die Startwaffen und die Faeuste bleiben: ohne sie waere das Rad leer
+	# und `current_weapon()` wuerde auf einen toten Index zeigen.
+	if not bool(WEAPONS[i].get("crafted", false)):
+		return false
+	WEAPONS.remove_at(i)
+	if weapon_index >= WEAPONS.size():
+		weapon_index = maxi(WEAPONS.size() - 1, 0)
+	weapon_changed.emit(weapon_index, current_weapon())
+	return true
+
+
 func consume_ammo(weapon_id: String, amount: int = 1) -> bool:
 	for i in WEAPONS.size():
 		var w: Dictionary = WEAPONS[i]
@@ -147,14 +242,44 @@ func reset_session() -> void:
 	missions.clear()
 	game_time = 0.0
 	_wanted_timer_active = false
+	# Gebaute Kombiwaffen aus der Werkbank entfernen: sie haengen am
+	# Spielstand, nicht am Code. Ohne das sammelten sich Kombis ueber
+	# Testlaeufe und Sitzungen hinweg im Waffenrad an (gemessen: nach
+	# `reset_session()` lag die Kombi aus dem vorherigen Test noch drin).
+	for i in range(WEAPONS.size() - 1, -1, -1):
+		if bool(WEAPONS[i].get("crafted", false)):
+			WEAPONS.remove_at(i)
+	if weapon_index >= WEAPONS.size():
+		weapon_index = maxi(WEAPONS.size() - 1, 0)
 	# Waffen-Munition zurücksetzen. `WEAPONS` ist eine `const`-Liste von
 	# Dictionaries — die Dictionaries selbst sind veraenderlich, ein Reset
 	# muss sie also neu aufbauen. Vorher standen hier Indizes (3/4/5/6 mit
 	# 96/32/180/4); wurde eine Waffe verschoben, setzte der Reset die Munition
 	# der falschen Waffe. Jetzt ueber die ID aus den Startwerten unten.
 	reset_weapons()
+	reset_weapon_stats()
 	wanted_level_changed.emit(0)
 	money_changed.emit(money)
+
+
+## Stellt die Aufsatz-/Kombi-Werte der Startwaffen auf die Code-Basis zurueck
+## und wirft den eingefrorenen Basis-Schnappschuss weg. Gedacht fuer einen
+## Neustart der Sitzung und fuer Tests, die in EINEM Prozess nacheinander
+## laufen (GUT fuehrt alle Skripte zusammen aus).
+func reset_weapon_stats() -> void:
+	for i in WEAPONS.size():
+		var id: String = String(WEAPONS[i].get("id", ""))
+		if not WEAPON_STATS_BASE.has(id):
+			continue
+		var base: Dictionary = WEAPON_STATS_BASE[id]
+		WEAPONS[i]["damage"] = float(base["damage"])
+		WEAPONS[i]["cooldown"] = float(base["cooldown"])
+		WEAPONS[i]["noise_radius"] = DEFAULT_NOISE_RADIUS
+		WEAPONS[i]["recoil"] = 1.0
+		WEAPONS[i]["handling"] = 1.0
+		WEAPONS[i]["spread_deg"] = 0.0
+		WEAPONS[i]["ads_fov_scale"] = 1.0
+		WEAPONS[i].erase("base_snapshot")
 
 
 ## Setzt alle Waffen auf ihren Startzustand (Munition aus `START_AMMO`).

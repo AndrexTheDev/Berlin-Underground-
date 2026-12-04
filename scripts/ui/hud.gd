@@ -470,3 +470,199 @@ func _on_quit_pressed() -> void:
 	get_tree().paused = false
 	get_tree().quit()
 
+
+
+# --- Werkbank ----------------------------------------------------------------
+# Zwei Reiter in einem Panel: "Aufsaetze" (Gunsmith) und "Kombi" (Nahkampf).
+# Bewusst schlichte Buttons statt Drag&Drop — auf einer Onboard-GPU und mit
+# Gamepad ist eine Liste schneller bedienbar als ein 3D-Baukasten, und sie
+# laesst sich im Test klicken.
+
+var _wb_panel: Control = null
+var _wb_body: VBoxContainer = null
+var _wb_status: Label = null
+var _wb: Workbench = null
+var _wb_tab: String = "attachments"
+
+
+## Oeffnet/schliesst die Werkbank. `wb` kommt von `main.gd`.
+func toggle_workbench_menu(wb: Workbench = null) -> bool:
+	if wb != null:
+		_wb = wb
+	if _wb == null:
+		return false
+	if _wb_panel == null:
+		_build_workbench_panel()
+	var zu: bool = _wb_panel.visible
+	_wb_panel.visible = not zu
+	if _wb_panel.visible:
+		_refresh_workbench()
+	else:
+		if _wb != null:
+			_wb.close()
+	_refresh_view_model()
+	return _wb_panel.visible
+
+
+func _build_workbench_panel() -> void:
+	var layer := ColorRect.new()
+	layer.name = "WorkbenchPanel"
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.color = Color(0.03, 0.03, 0.04, 0.82)
+	layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(layer)
+	var box := VBoxContainer.new()
+	box.position = Vector2(420, 120)
+	box.custom_minimum_size = Vector2(440, 0)
+	box.add_theme_constant_override("separation", 8)
+	layer.add_child(box)
+	var title := Label.new()
+	title.text = "Werkbank"
+	title.add_theme_font_size_override("font_size", 30)
+	box.add_child(title)
+	var tabs := HBoxContainer.new()
+	tabs.add_theme_constant_override("separation", 6)
+	box.add_child(tabs)
+	for entry: Array in [["Aufsaetze", "attachments"], ["Kombi", "combo"]]:
+		var b := Button.new()
+		b.text = String(entry[0])
+		b.custom_minimum_size = Vector2(160, 34)
+		b.pressed.connect(_set_wb_tab.bind(String(entry[1])))
+		tabs.add_child(b)
+	_wb_body = VBoxContainer.new()
+	_wb_body.add_theme_constant_override("separation", 4)
+	box.add_child(_wb_body)
+	_wb_status = Label.new()
+	_wb_status.add_theme_font_size_override("font_size", 14)
+	_wb_status.modulate = Color(0.85, 0.84, 0.72)
+	box.add_child(_wb_status)
+	var close_btn := Button.new()
+	close_btn.text = "Schliessen (E)"
+	close_btn.custom_minimum_size = Vector2(440, 34)
+	close_btn.pressed.connect(_on_wb_close_pressed)
+	box.add_child(close_btn)
+	_wb_panel = layer
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	layer.visible = false
+
+
+func _on_wb_close_pressed() -> void:
+	toggle_workbench_menu()
+
+
+func _set_wb_tab(tab: String) -> void:
+	_wb_tab = tab
+	_refresh_workbench()
+
+
+func _clear_wb_body() -> void:
+	if _wb_body == null:
+		return
+	for child: Node in _wb_body.get_children():
+		child.queue_free()
+
+
+func _refresh_workbench() -> void:
+	if _wb == null or _wb_body == null:
+		return
+	_clear_wb_body()
+	if _wb_tab == "combo":
+		_refresh_workbench_combo()
+	else:
+		_refresh_workbench_attachments()
+
+
+func _refresh_workbench_attachments() -> void:
+	var weapon: Dictionary = GameState.current_weapon()
+	var id: String = String(weapon.get("id", ""))
+	var kopf := Label.new()
+	kopf.add_theme_font_size_override("font_size", 18)
+	kopf.text = "Waffe: %s   (Geld: %d EUR)" % [String(weapon.get("name", id)), GameState.money]
+	_wb_body.add_child(kopf)
+	if not _wb.is_gunsmith_weapon(id):
+		var hinweis := Label.new()
+		hinweis.text = "Diese Waffe hat keine Aufsatz-Slots. Pistole, Schrotflinte oder SMG waehlen."
+		hinweis.add_theme_font_size_override("font_size", 15)
+		_wb_body.add_child(hinweis)
+		return
+	for slot: String in _wb.database.slots:
+		var zeile := HBoxContainer.new()
+		zeile.add_theme_constant_override("separation", 6)
+		var label := Label.new()
+		label.custom_minimum_size = Vector2(110, 0)
+		label.text = "%s:" % slot.capitalize()
+		zeile.add_child(label)
+		var montiert: Dictionary = _wb.mounted.get(id, {})
+		if montiert.has(slot):
+			var ab := Button.new()
+			ab.text = "%s  [abnehmen]" % String(_wb.database.attachment(String(montiert[slot])).get("name", ""))
+			ab.custom_minimum_size = Vector2(300, 30)
+			ab.pressed.connect(_on_wb_remove.bind(id, slot))
+			zeile.add_child(ab)
+		else:
+			for a: Dictionary in _wb.database.attachments_for_slot(slot):
+				var b := Button.new()
+				b.text = "%s  (%d EUR)" % [String(a.get("name", "")), int(a.get("craft_cost", 0))]
+				b.custom_minimum_size = Vector2(300, 30)
+				b.pressed.connect(_on_wb_mount.bind(id, String(a.get("id", ""))))
+				zeile.add_child(b)
+				break
+		_wb_body.add_child(zeile)
+	var bilanz := Label.new()
+	bilanz.add_theme_font_size_override("font_size", 14)
+	bilanz.text = WeaponStats.summary(weapon, _wb.attachment_data(id))
+	_wb_status.text = bilanz.text
+
+
+func _refresh_workbench_combo() -> void:
+	var kopf := Label.new()
+	kopf.add_theme_font_size_override("font_size", 18)
+	kopf.text = "Kombiwaffen bauen"
+	_wb_body.add_child(kopf)
+	for c: Dictionary in _wb.craftable_combos():
+		var b := Button.new()
+		b.text = "%s  (%s + %s)%s" % [
+			String(c.get("name", "")),
+			String(_wb.database.part(String(c.get("handle", ""))).get("name", "?")),
+			String(_wb.database.part(String(c.get("head", ""))).get("name", "?")),
+			"" if bool(c.get("ok", false)) else "  — Teil fehlt",
+		]
+		b.custom_minimum_size = Vector2(440, 32)
+		b.disabled = not bool(c.get("ok", false))
+		b.pressed.connect(_on_wb_craft.bind(String(c.get("handle", "")), String(c.get("head", ""))))
+		_wb_body.add_child(b)
+	_wb_status.text = "Eigene Kombination: Griff und Kopf frei waehlen (siehe Signale)."
+
+
+func _on_wb_mount(weapon_id: String, attachment_id: String) -> void:
+	if _wb.mount(weapon_id, attachment_id):
+		_refresh_workbench()
+		_refresh_view_model()
+	else:
+		_wb_status.text = "Nicht montiert (Geld oder Slot)."
+
+
+func _on_wb_remove(weapon_id: String, slot: String) -> void:
+	if _wb.remove(weapon_id, slot):
+		_refresh_workbench()
+		_refresh_view_model()
+
+
+func _on_wb_craft(handle_id: String, head_id: String) -> void:
+	var waffe: Dictionary = _wb.craft_combo(handle_id, head_id)
+	if waffe.is_empty():
+		_wb_status.text = "Kombi fehlgeschlagen."
+		return
+	_refresh_workbench()
+	_refresh_view_model()
+	show_toast("Gebaut: %s" % String(waffe.get("name", "")), 2.5)
+
+
+## Nach jeder Werkbank-Aenderung muss die Waffe in der Hand neu gebaut werden
+## (Aufsaetze sitzen an Markern). Das HUD kennt den Player nicht direkt,
+## deshalb ueber das Signal, das `main.gd` verbindet.
+signal view_model_refresh_requested()
+
+
+func _refresh_view_model() -> void:
+	view_model_refresh_requested.emit()

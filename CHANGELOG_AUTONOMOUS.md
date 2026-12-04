@@ -1,3 +1,102 @@
+## Die Werkbank: Aufsaetze und Kombiwaffen
+
+Drei Wuensche in einem Geraet: eine benutzbare Werkbank im Unterschlupf, ein
+Gunsmith mit fuenf Aufsatz-Slots (Call-of-Duty-Muster) und Dead-Rising-Kombis
+aus Griff plus Kopf. Alles **prozedural** — kein Modellpaket von GitHub, weil
+das Binärdateien waeren und dieses Repo textbasiert bleibt. Uebernommen wurde
+nur die Architektur der Vorbilder: `Marker3D`-Sockets je Aufsatzplatz,
+`slot`-Feld je Aufsatz, Regeln statt fester Rezepte bei den Kombis.
+
+### Was jetzt da ist
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Daten | `data/weapons.json` | 10 Aufsaetze auf 5 Slots, 11 Nahkampfteile (4 Griffe / 7 Koepfe), 5 bekannte Kombis, Kombi-Regeln |
+| Rechnen | `scripts/game/weapon_stats.gd` | `apply()` / `base_of()` / `summary()`, Basis wird nie mutiert |
+| Datenbank | `scripts/game/weapon_database.gd` | laedt die JSON, `can_combine()`, `build_combo()` |
+| Geometrie | `scripts/game/weapon_builder.gd` | Waffen, Aufsaetze, Teile, Kombi, Werkbank — nur `BoxMesh`/`CylinderMesh` |
+| Werkbank | `scripts/game/workbench.gd` | montieren/abnehmen (kostet Geld), Kombis bauen, Lager |
+| Bedienung | `scripts/ui/hud.gd` | Menue mit Reitern „Aufsaetze“ / „Kombi“, E zum Oeffnen |
+| Sicht | `scripts/actors/player_controller.gd` | Waffe in der Hand, Aufsaetze an den Sockets |
+
+### Gemessen (dieser Lauf, 291 Tests)
+
+| Pruefung | Ergebnis |
+|---|---|
+| Tests gesamt | **291** in 36 Skripten, **264 gruen**, 27 pending, **5 066 Asserts**, 0 Fehler |
+| Beide Renderer | `mobile` und `gl_compatibility` gruen |
+| Spielstart `--quit-after 400` | **0** Warnungen, **0** Fehler |
+| Draw-Call-Budget der Werkbank | **12 sichtbare Meshes**, Bau **0,13 ms** |
+| Materialien | 20 Pistolen + 10 Aufsaetze teilen sich **9** Materialien (30 Meshes) |
+| Kombi bauen | **0,44 ms** pro Kombi (inkl. Rad-Eintrag) |
+| Aufsatz montieren | **0,058 ms** |
+| Werkbank-Erreichbarkeit | **2,08 m** Abstand, Interaktions-Ray reicht 3,4 m |
+
+### Vier Fehler, die erst die Messung gezeigt hat
+
+1. **Die Werkbank war unerreichbar.** Erste Position: 4,28 m vom Spawn, der
+   Interaktions-Ray reicht 3,4 m. `test_werkbank_steht_im_unterschlupf_und_ist_erreichbar`
+   hat es gemessen, bevor ein Spieler es merken konnte. Jetzt 2,08 m.
+
+2. **E haette im Spiel nichts getan.** `_try_interact()` verlangt
+   `on_interact` auf dem **Collider** — das ist der `StaticBody3D` der
+   Werkbank, nicht ihre Wurzel. Der erste Test rief `_on_workbench_used()`
+   direkt und war gruen. Jetzt haengt das Meta am Koerper, und der Test geht
+   ueber den echten Ray (`_call_meta_interact()` sucht nach oben).
+
+3. **Die beste Kombi machte 364 DPS.** Granate als Schlagkopf, addiert zum
+   Griff, mit 0,36 s Cooldown. Die beste Schusswaffe lag bei 100 DPS. Fix:
+   `head_damage_factor 0.6`, `extra_cooldown 0.08`, und ein Teil mit
+   `single_use` (Granate) macht die Kombi zur **Einmalwaffe**. Beste
+   Dauer-Kombi jetzt **137 DPS** gegen 100 DPS.
+
+4. **Die Pistole war ab Spielstart lautlos.** `WeaponStats.base_of()` las den
+   Laerm mit `weapon.get("noise_radius", 60.0)` aus der **Live-Waffe** — sobald
+   die Werkbank einmal hineingeschrieben hatte, war der Daempfer dauerhaft
+   drin, auch nach Abnehmen. Gemessen: Fahndung stieg bei keinem Schuss mehr.
+   Laerm ist jetzt ein Code-Wert (`GameState.DEFAULT_NOISE_RADIUS`), plus
+   `base_snapshot` und `reset_weapon_stats()`.
+
+Nebenbei: `queue_free()` nimmt das alte Sichtmodell erst am Frameende aus dem
+Baum — beim Waffenwechsel standen kurz **zwei** Waffen in der Hand. Jetzt
+`remove_child()` vor `queue_free()`, Test ueber vier Wechsel.
+
+### Was der Schalldaempfer jetzt wirklich tut
+
+| Schuss | `noise_radius` | Fahndung |
+|---|---|---|
+| Pistole, ungedaempft | 60 m | 0 → **1** |
+| Pistole mit Daempfer | 0 m | 0 → **0** |
+
+Das war vorher reine Anzeige: die Fahndung stieg bei jedem Treffer, der Aufsatz
+aenderte daran nichts.
+
+### Kombi-Regeln (in `data/weapons.json`)
+
+* Schaden = Griff + **0,6 ×** Kopf (der Kopf bringt Reichweite und Wirkung, nicht seine Masse)
+* Reichweite = Griff + halber Kopf (Speer: **2,65 m** gegen Schlaeger 1,9 m)
+* Abtrenn-Chance = Maximum der Teile
+* Cooldown = Griff (0,42 s / leicht 0,36 s) **+ 0,08 s**
+* Einmalwaffen: Granate als Teil → 1 Schlag, dann hin
+
+Beispielwerte:
+
+| Kombi | Schaden | Cooldown | DPS |
+|---|---|---|---|
+| Machetenblatt + Schlegel | 68 | 0,50 s | **137** |
+| Beilkopf + Schlegel | 66 | 0,50 s | 132 |
+| Kuechenmesser + Schlegel | 64 | 0,50 s | 127 |
+| Speer (Besenstiel + Messer) | 37,6 | 0,44 s | 85 |
+| Rohr-Bombe (Granate) | 93 | 0,44 s | Einmalwaffe |
+
+### Speichern
+
+`save_system.gd` schreibt jetzt `crafted_weapons`, `attachments` und `parts`.
+Vorher wurde nur Munition gesichert: eine gebaute Waffe war nach dem Laden weg.
+Die Startwaffen bleiben bewusst Code-Werte — sonst ueberschriebe ein alter
+Spielstand ein Balance-Update.
+
+---
 ## Der Nahkampf war die beste Fernkampfwaffe
 
 Erst die Feuerraten gemessen (Dauerfeuer, Munitionsverbrauch gezählt) statt

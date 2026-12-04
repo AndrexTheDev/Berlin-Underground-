@@ -26,6 +26,11 @@ var camera: Camera3D = null
 var spring_arm: SpringArm3D = null
 var carry: GravityCarryComponent = null
 var weapon_holder: Node3D = null
+## Werkbank-Referenz: liefert die montierten Aufsaetze fuer das Sichtmodell.
+## Wird von `main.gd` gesetzt; `null` ist erlaubt (dann ohne Aufsaetze).
+var workbench: Workbench = null
+## Position des Sichtmodells vor der Kamera (rechts unten im Bild).
+const VIEW_MODEL_OFFSET := Vector3(0.22, -0.20, -0.42)
 var current_vehicle: Node3D = null
 ## Ego-Ansicht (Taste V). Standard ist die dritte Person; der Umschalter ist
 ## rein optional und aendert NUR das Kamera-Rig, nicht die Blickachsen.
@@ -80,6 +85,16 @@ func _ready() -> void:
 	_build_fire_system()
 	_build_skateboard()
 	health = max_health
+	# Sichtmodell beim Waffenwechsel neu bauen — sonst zeigte die Hand nach
+	# dem Wechsel weiter die alte Waffe (vorher gab es gar kein Modell, nur
+	# das HUD-Label). `refresh_view_model()` ist idempotent und raeumt die
+	# Kinder selbst auf.
+	GameState.weapon_changed.connect(_on_weapon_changed_view_model)
+	refresh_view_model()
+
+
+func _on_weapon_changed_view_model(_index: int, _weapon: Dictionary) -> void:
+	refresh_view_model()
 
 
 func _build_body() -> void:
@@ -148,6 +163,79 @@ func _build_camera() -> void:
 	weapon_holder.name = "WeaponHolder"
 	camera.add_child(weapon_holder)
 	AudioDirector.set_listener(camera)
+
+
+## Baut das Sichtmodell der aktuellen Waffe in die Hand. Prozedural (siehe
+## `WeaponBuilder`), damit keine Binaerdatei im Repo liegt. Wird bei jedem
+## Waffenwechsel und nach jeder Werkbank-Aenderung neu gebaut.
+func refresh_view_model() -> void:
+	if weapon_holder == null:
+		return
+	for child: Node in weapon_holder.get_children():
+		# Erst abhaengen, dann freigeben: `queue_free()` allein laesst das alte
+		# Modell bis zum Frameende im Baum — beim Waffenwechsel standen kurz
+		# zwei Waffen in der Hand (im Test gemessen: 2 Kinder direkt nach dem
+		# Neuaufbau, 1 nach einem Frame).
+		weapon_holder.remove_child(child)
+		child.queue_free()
+	var weapon: Dictionary = GameState.current_weapon()
+	var id: String = String(weapon.get("id", ""))
+	var model: Node3D = null
+	if bool(weapon.get("melee", false)):
+		# Kombiwaffe: beide Teile zusammenbauen; einfache Nahkampfwaffe: nur
+		# das Teil mit passender ID, sonst ein neutraler Klotz.
+		var combo: Variant = weapon.get("combo_of", null)
+		if combo is Array and (combo as Array).size() == 2:
+			model = _build_combo_model(String((combo as Array)[0]), String((combo as Array)[1]))
+		else:
+			model = _build_simple_melee(id)
+	else:
+		model = WeaponBuilder.build_firearm(id)
+		_attach_mounted(model, id)
+	weapon_holder.add_child(model)
+	model.position = VIEW_MODEL_OFFSET
+	model.rotation = Vector3(0.0, PI, 0.0)
+
+
+## Montierte Aufsaetze an die Marker der Waffe haengen. Quelle ist der
+## Werkbank-Zustand, den `main.gd` hier hereinreicht (`workbench`).
+func _attach_mounted(model: Node3D, weapon_id: String) -> void:
+	if workbench == null:
+		return
+	for entry: Dictionary in workbench.attachment_data(weapon_id):
+		var slot: String = String(entry.get("slot", ""))
+		var marker: Node3D = model.get_node_or_null(
+			NodePath("Socket_%s" % slot.capitalize())) as Node3D
+		if marker == null:
+			continue
+		var piece: Node3D = WeaponBuilder.build_attachment(String(entry.get("id", "")))
+		marker.add_child(piece)
+
+
+func _build_combo_model(handle_id: String, head_id: String) -> Node3D:
+	if workbench == null:
+		return WeaponBuilder.build_melee_part({"id": handle_id, "role": "handle"})
+	var handle: Dictionary = workbench.database.part(handle_id)
+	var head: Dictionary = workbench.database.part(head_id)
+	if handle.is_empty() or head.is_empty():
+		return WeaponBuilder.build_melee_part({"id": handle_id, "role": "handle"})
+	return WeaponBuilder.build_combo(handle, head)
+
+
+func _build_simple_melee(weapon_id: String) -> Node3D:
+	# Die drei Start-Nahkampfwaffen heissen wie Teile, die es in der Werkbank
+	# gibt — dann sieht die Machete auch wie eine Machete aus.
+	var map := {"machete": "part_machete", "shovel": "part_broom", "fists": ""}
+	var part_id: String = String(map.get(weapon_id, ""))
+	if part_id.is_empty():
+		var dummy := Node3D.new()
+		dummy.name = "Fists"
+		return dummy
+	if workbench != null:
+		var part: Dictionary = workbench.database.part(part_id)
+		if not part.is_empty():
+			return WeaponBuilder.build_melee_part(part)
+	return WeaponBuilder.build_melee_part({"id": part_id, "role": "head"})
 
 
 func _build_urination() -> void:
@@ -344,6 +432,27 @@ func _try_interact() -> void:
 		interacted.emit(collider)
 		if collider != null and collider.has_method("on_interact"):
 			collider.call("on_interact", self)
+			return
+		# Ein Objekt darf seine Interaktion auch als Callable anmelden. Der
+		# Interaktions-Ray trifft bei zusammengesetzten Objekten den
+		# `StaticBody3D` (z. B. Werkbank), nicht die Wurzel mit der Logik —
+		# also nach oben suchen, bis jemand den Aufruf uebernimmt.
+		_call_meta_interact(collider)
+
+
+## Sucht an `node` und seinen Eltern ein Meta `on_interact` (Callable) und
+## ruft es. Gibt true zurueck, wenn jemand den Aufruf uebernommen hat.
+func _call_meta_interact(node: Object) -> bool:
+	var current: Node = node as Node
+	var tiefe: int = 0
+	while current != null and tiefe < 4:
+		var handler: Variant = current.get_meta(&"on_interact", null)
+		if handler is Callable and (handler as Callable).is_valid():
+			(handler as Callable).call(self)
+			return true
+		current = current.get_parent()
+		tiefe += 1
+	return false
 
 
 ## Kanister im Blickfeld (3,4 m) aufheben. Gibt true zurueck, wenn einer
@@ -479,7 +588,13 @@ func _fire() -> void:
 	var point: Vector3 = _shoot_ray.get_collision_point()
 	var collider: Object = _shoot_ray.get_collider()
 	var dir: Vector3 = (_shoot_ray.global_transform.basis.z * -1.0).normalized()
-	GameState.escalate_wanted(1)
+	# Ein Schalldaempfer setzt `noise_radius` auf 0 (siehe
+	# `data/weapons.json` / `WeaponStats.apply()`). Vorher stieg die Fahndung
+	# bei JEDEM Schuss, auch mit Daempfer — der Aufsatz waere reine Anzeige
+	# gewesen. Jetzt zaehlt der Wert aus den (ggf. modifizierten) Waffendaten:
+	# 0 = niemand hoert es, sonst wie bisher 1 Stufe.
+	if float(weapon.get("noise_radius", 60.0)) > 0.5:
+		GameState.escalate_wanted(1)
 	_spawn_impact_mark(point, _shoot_ray.get_collision_normal(), collider)
 	if collider != null and collider.has_method("apply_hit"):
 		var damage: float = float(weapon["damage"])
@@ -520,7 +635,10 @@ func _melee_hit(weapon: Dictionary) -> void:
 	var space := get_world_3d().direct_space_state
 	var params := PhysicsShapeQueryParameters3D.new()
 	var sphere := SphereShape3D.new()
-	sphere.radius = 1.8
+	# Kombiwaffen aus der Werkbank tragen eine eigene Reichweite (Speer
+	# 2,65 m gegen Schlaeger 1,9 m). Ohne sie waere ein Speer nur ein
+	# Schlaeger mit anderem Namen.
+	sphere.radius = float(weapon.get("reach", 1.6)) + 0.20
 	params.shape = sphere
 	params.transform = Transform3D(Basis.IDENTITY, camera.global_position - camera.global_transform.basis.z * 1.2)
 	params.collision_mask = (1 << 2) | (1 << 5) | (1 << 1) | (1 << 3)

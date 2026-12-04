@@ -49,6 +49,12 @@ static func save_game(slot: String = "slot1", player_pos: Vector3 = Vector3.INF)
 		"game_time": GameState.game_time,
 		"missions": GameState.missions.duplicate(true),
 		"ammo": _ammo_snapshot(),
+		# Gebaute Kombiwaffen und montierte Aufsaetze. Vorher wurde nur die
+		# Munition gesichert: eine an der Werkbank gebaute Waffe war nach dem
+		# Laden weg, und Aufsaetze haetten ihre Werte verloren.
+		"crafted_weapons": _crafted_snapshot(),
+		"attachments": _attachment_snapshot(),
+		"parts": _parts_snapshot(),
 		"player": _vec_to_array(player_pos),
 	}
 	var file := FileAccess.open(save_path(slot), FileAccess.WRITE)
@@ -78,6 +84,7 @@ static func load_game(slot: String = "slot1", apply_func: Callable = Callable())
 		for key: Variant in missions:
 			GameState.missions[String(key)] = String(missions[key])
 	_apply_ammo(data.get("ammo", {}))
+	_restore_crafted(data.get("crafted_weapons", []))
 	GameState.money_changed.emit(GameState.money)
 	if GameState.WEAPONS.size() > 0:
 		GameState.weapon_changed.emit(GameState.weapon_index,
@@ -145,6 +152,82 @@ static func _apply_ammo(saved: Variant) -> void:
 		# sonst haengen Schaden und Feuerrate wieder am Spielstand und ein
 		# Balance-Update wuerde von alten Speicherstaenden ueberschrieben.
 		w["ammo"] = clampi(int(table[id]), -1, 999_999)
+
+
+## Nur die selbst gebauten Waffen. Die Startwaffen stehen im Code — sie
+## mitzuspeichern hiesse, ein Balance-Update mit einem alten Spielstand zu
+## ueberschreiben (genau der Fehler, der bei `_apply_ammo()` behoben wurde).
+static func _crafted_snapshot() -> Array:
+	var out: Array = []
+	for w: Dictionary in GameState.WEAPONS:
+		if bool(w.get("crafted", false)):
+			out.append(w.duplicate(true))
+	return out
+
+
+## Montierte Aufsaetze je Waffe: {weapon_id: {slot: attachment_id}}.
+## Wird von `main.gd` ueber `Workbench` von aussen hereingereicht — das
+## SaveSystem kennt die Werkbank nicht und soll sie nicht kennen.
+## Der Wert kommt aus der statischen Variable `_attachment_source`.
+static var _attachment_source: Callable = Callable()
+static var _parts_source: Callable = Callable()
+
+
+## `main.gd` haengt hier die Werkbank ein, damit das Speichern ohne
+## Szenenwissen funktioniert (und die Tests es ohne Werkbank aufrufen koennen).
+static func bind_workbench_source(attachments: Callable, parts: Callable) -> void:
+	_attachment_source = attachments
+	_parts_source = parts
+
+
+static func _attachment_snapshot() -> Dictionary:
+	if not _attachment_source.is_valid():
+		return {}
+	var raw: Variant = _attachment_source.call()
+	return raw if raw is Dictionary else {}
+
+
+static func _parts_snapshot() -> Dictionary:
+	if not _parts_source.is_valid():
+		return {}
+	var raw: Variant = _parts_source.call()
+	return raw if raw is Dictionary else {}
+
+
+## Baut die gespeicherten Kombiwaffen wieder ins Rad. Vorsicht bei doppelten
+## IDs: existiert die ID schon (zweimal geladen), wird die Waffe uebersprungen
+## statt das Rad mit Duplikaten zu fuellen.
+static func _restore_crafted(saved: Variant) -> void:
+	if not (saved is Array):
+		return
+	# Erst alle vorhandenen Kombis entfernen: sonst stapeln sich bei jedem
+	# Laden die Waffen desselben Spielstands.
+	for i in range(GameState.WEAPONS.size() - 1, -1, -1):
+		if bool(GameState.WEAPONS[i].get("crafted", false)):
+			GameState.WEAPONS.remove_at(i)
+	for entry: Variant in (saved as Array):
+		if not (entry is Dictionary):
+			continue
+		var w: Dictionary = (entry as Dictionary).duplicate(true)
+		if String(w.get("id", "")).is_empty():
+			continue
+		if not GameState.weapon_by_id(String(w["id"])).is_empty():
+			continue
+		GameState.WEAPONS.append(w)
+	if GameState.weapon_index >= GameState.WEAPONS.size():
+		GameState.weapon_index = maxi(GameState.WEAPONS.size() - 1, 0)
+
+
+## Gibt die gespeicherten Aufsaetze und Teile zurueck, damit `main.gd` sie in
+## die Werkbank schreiben kann. Bewusst als eigene Abfrage: das SaveSystem
+## schreibt den Werkbank-Zustand nicht selbst, es reicht ihn nur durch.
+static func read_workbench_state(slot: String = "slot1") -> Dictionary:
+	var data: Dictionary = read_save(slot)
+	var out: Dictionary = {}
+	for key: String in ["attachments", "parts"]:
+		var raw: Variant = data.get(key, {})
+		out[key] = raw if raw is Dictionary else {}
+	return out
 
 
 static func _vec_to_array(pos: Vector3) -> Variant:
