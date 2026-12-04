@@ -1,3 +1,66 @@
+## Nachtrag zur Messung: 236 Tests, 27 davon „Pending"
+
+`tools/run_tests.sh` auf dem frischen Stand: **33 Testdateien, 236 Tests,
+209 grün, 27 pending, 4 612 Asserts, 130,5 s**, beide Renderer, keine
+Engine-Fehler. Die 27 Pending sind ausschließlich Chunk-/Textur-Tests, die
+ohne `worlds/chunks/` übersprungen werden — sie sind nicht still gefallen,
+sondern sagen selbst, was fehlt. Das ist die gewollte Form: ein Test, der
+sich bei fehlendem schweren Asset überspringt, ist ehrlicher als einer, der
+mit leerer Schleife grün meldet.
+
+Nebenbei zwei stille Fehlbedienungen geschlossen:
+
+* `tools/build_chunks.py --chunks -1` war ein **Exit 0 mit einem Chunk** in
+  `manifest.json` — `min(-1, 10)` ist `-1`, `range(-1)` ist leer, geschrieben
+  wurde trotzdem. Jetzt Exit 2 mit klarer Meldung; `> GRID_DIM` gibt einen
+  Hinweis statt still zu kürzen.
+* `assets/` hatte eine `.gitignore`-Ausnahme für `README.md`, aber die Datei
+  existierte nie. Jetzt gibt es sie — mit den Erzeuger-Befehlen in der
+  richtigen Reihenfolge (bpy-Texturen **vor** den Chunks) und einer Warnung,
+  dass ein `res://`-Pfad auf einen ignorierten Ordner im frischen Klon tot ist.
+
+## Der Ton fehlt im Release — und niemand hätte es gemerkt
+
+Beim Prüfen des Release-Pfads fiel auf: `project.godot` verwies auf
+
+```ini
+[audio]
+buses/default_bus_layout="res://assets/audio/default_bus_layout.tres"
+```
+
+Diese Datei liegt unter `/assets/**` — **gitignored** — und wurde von
+**nichts** erzeugt. In einem frischen Klon oder einem Release-Build existiert
+sie also nicht, es gibt nur den `Master`-Bus. `audio_director.gd` setzt aber
+auf jedem der 24 Pool-Player:
+
+```gdscript
+p.bus = &"SFX"
+```
+
+Ein `AudioStreamPlayer3D` mit einem Bus, den es nicht gibt, wird von Godot
+**stummgeschaltet**; im Log steht nur eine Warnung. Ergebnis: ein Spiel ohne
+jeden Ton — und die ganze Testsuite läuft trotzdem grün, weil sie
+`stream_count()` und `_listener` prüft, nie den Bus.
+
+**Behoben an beiden Enden:**
+
+* `audio_director.gd`: `_ensure_sfx_bus()` legt den Bus prozedural an, falls
+  die Projektdatei ihn nicht mitbringt (`AudioServer.add_bus` + `set_bus_send`
+  an `Master`). Dasselbe Prinzip wie beim Mond: was eine Datei braucht, die
+  nicht ins Repo darf, wird zur Laufzeit erzeugt.
+* `project.godot`: der Verweis auf die nicht existierende Datei ist entfernt.
+  Hätte er bleiben dürfen, würde Godot beim Start ein eigenes Layout laden und
+  den prozeduralen Bus wieder verwerfen.
+
+**Neuer Test, der die ganze Klasse abdeckt:**
+`test_projektdatei_verweist_nur_auf_vorhandene_pfade` liest `project.godot`
+und prüft **jeden** `res://`-Pfad gegen das Dateisystem. Genau dieser Test
+hätte den Fehler sofort gefunden — und er findet auch die nächste
+verwaiste Referenz, egal in welchem Abschnitt.
+
+Dazu `test_sfx_bus_existiert_und_die_pool_player_haengen_daran`: Bus
+vorhanden, alle Player daran, Bus sendet an `Master`.
+
 ## Drei Systeme griffen auf Nodes zu, die gerade nicht im Baum waren
 
 Der Spielstand-Ladevorgang war nie als Ganzes getestet: `test_save_system`

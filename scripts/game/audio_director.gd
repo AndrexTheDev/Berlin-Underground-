@@ -22,6 +22,9 @@ var _listener: Node3D = null
 var _rng := RandomNumberGenerator.new()
 
 
+const SFX_BUS := &"SFX"
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_rng.seed = 0xBE1234
@@ -29,10 +32,30 @@ func _ready() -> void:
 	_build_pool()
 
 
+## Legt den Bus `SFX` an, falls die Projektdatei ihn nicht mitbringt.
+##
+## `project.godot` verweist auf `res://assets/audio/default_bus_layout.tres` —
+## die Datei ist gitignored (alles unter `/assets/**`) und wurde von nichts
+## erzeugt. In einem frischen Klon oder einem Release-Build fehlt sie also, es
+## gibt nur `Master`, und `AudioStreamPlayer3D.bus = "SFX"` zeigt auf einen
+## nicht existierenden Bus: Godot schaltet den Player dann STUMM und schreibt
+## nur eine Warnung ins Log. Gemessen im frischen Klon: 24 Player, kein Ton.
+##
+## Deshalb hier prozedural statt als Asset — dasselbe Prinzip wie beim Mond.
+func _ensure_sfx_bus() -> void:
+	if AudioServer.get_bus_index(SFX_BUS) != -1:
+		return
+	var idx: int = AudioServer.bus_count
+	AudioServer.add_bus(idx)
+	AudioServer.set_bus_name(idx, SFX_BUS)
+	AudioServer.set_bus_send(idx, &"Master")
+
+
 func _build_pool() -> void:
+	_ensure_sfx_bus()
 	for i in POOL_SIZE:
 		var p := AudioStreamPlayer3D.new()
-		p.bus = &"SFX"
+		p.bus = SFX_BUS
 		p.max_distance = MAX_AUDIBLE_DISTANCE
 		p.unit_size = 8.0
 		p.attenuation_model = AudioStreamPlayer3D.ATTENUATION_INVERSE_DISTANCE

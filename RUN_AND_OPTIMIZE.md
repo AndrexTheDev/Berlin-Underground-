@@ -199,7 +199,8 @@ auf dem Zielgerät den Ausschlag geben — reproduzierbar mit:
 
 #### Kollisionszensus: wo die 4 624 Nodes herkommen
 
-Aufgeschlüsselt nach Typ (`census.tscn`, 3×3-Grid, 30 Frames nach dem Laden):
+Aufgeschlüsselt nach Typ (Einmal-Audit mit einer Wegwerf-Szene, 3×3-Grid,
+30 Frames nach dem Laden — die Szene ist bewusst nicht im Repo):
 
 | Typ | Anzahl | Herkunft |
 |---|---|---|

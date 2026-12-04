@@ -271,7 +271,7 @@ Bisher endete jeder Abstieg auf einem Podest ohne Anschluss: Schacht und
 Bahnsteig waren zwei getrennte Bauwerke. Jetzt hängt an jedem Zugang ein Gang.
 
 **Datenlage zuerst geklärt.** Der Datensatz liefert nur Bahnsteig-*Mitten*
-(belegt über `tests/_ends.gd`: „U2|Bahnsteig U2" = 2 Punkte mit 1174,9 m
+(belegt über ein Einmal-Skript „U2|Bahnsteig U2" = 2 Punkte mit 1174,9 m
 Spanne). Frühere Annahme „volle Endpunkte im Datensatz" war falsch. Die Achse
 wird daher über `GROUP_RADIUS 20,0` aus den Mitten gruppiert und mit
 `PLATFORM_AXIS_MAX 120,0` als **dokumentierte Annahme** halbiert.
@@ -363,8 +363,9 @@ Skript werden **samt Teilbaum** übersprungen; eine erste Fassung verschmolz das
 Kind-Mesh trotzdem und verlor dessen Geometrie (gemessen: 10 statt 9).
 
 Nachweise: `tests/test_chunk_merger.gd` (4 Tests). Stand damals 199 Tests /
-3 325 Asserts — heute **231 Tests / 4 925 Asserts** (33 Testdateien).
-grün, `gdlint` sauber für `scripts/`, `tests/`, `tools/`.
+3 325 Asserts — heute **236 Tests / 4 612 Asserts** (33 Testdateien) grün,
+davon 27 „Pending" (gebackene Chunks fehlen im frischen Klon, siehe
+`assets/README.md`), `gdlint` sauber für `scripts/`, `tests/`, `tools/`.
 
 ### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur — ERLEDIGT
 

@@ -159,3 +159,51 @@ func test_pause_panel_reacts_while_the_tree_is_paused() -> void:
 	assert_true(hud.has_signal("pause_save_requested"),
 		"das Speichern laeuft ueber ein Signal, nicht ueber SaveSystem im HUD")
 	get_tree().paused = false
+
+
+# --- Audio-Bus ---------------------------------------------------------------
+# `project.godot` verwies auf `res://assets/audio/default_bus_layout.tres`.
+# Die Datei liegt unter `/assets/**` (gitignored) und wurde von nichts
+# erzeugt — im frischen Klon fehlt sie. Dann gibt es nur `Master`, und
+# `AudioStreamPlayer3D.bus = "SFX"` zeigt ins Leere: Godot schaltet den
+# Player stumm und schreibt nur eine Warnung.
+
+func test_sfx_bus_existiert_und_die_pool_player_haengen_daran() -> void:
+	var idx: int = AudioServer.get_bus_index(&"SFX")
+	assert_ne(idx, -1, "Audio-Bus 'SFX' existiert (wird prozedural angelegt)")
+	var krumm: Array[String] = []
+	for p: AudioStreamPlayer3D in AudioDirector.get("_players"):
+		if p.bus != &"SFX":
+			krumm.append(String(p.bus))
+	assert_eq(krumm.size(), 0,
+		"alle Pool-Player haengen am SFX-Bus, nicht: %s" % str(krumm))
+	if idx != -1:
+		var send: StringName = AudioServer.get_bus_send(idx)
+		assert_eq(String(send), "Master", "SFX sendet an Master (hoerbar)")
+
+
+func test_projektdatei_verweist_nur_auf_vorhandene_pfade() -> void:
+	# Ein `res://`-Pfad in project.godot, der nicht existiert, faellt beim
+	# Start nur als stille Warnung auf — und in einem gitignorierten Ordner
+	# ist er im frischen Klon IMMER tot.
+	var raw: String = FileAccess.get_file_as_string("res://project.godot")
+	var tot: Array[String] = []
+	var start: int = 0
+	while true:
+		var at: int = raw.find("\"res://", start)
+		if at == -1:
+			break
+		var end: int = raw.find("\"", at + 1)
+		if end == -1:
+			break
+		start = end + 1
+		var path: String = raw.substr(at + 1, end - at - 1)
+		# Nur Dateien pruefen, keine Verzeichnisse: `ResourceLoader.exists()`
+		# ist bei noch nicht importierten Assets unzuverlaessig.
+		if path.ends_with("/") or path.contains(",") or path.contains(" "):
+			continue
+		if not FileAccess.file_exists(path) and not DirAccess.dir_exists_absolute(
+				ProjectSettings.globalize_path(path)):
+			tot.append(path)
+	assert_eq(tot.size(), 0,
+		"project.godot verweist auf fehlende Dateien: %s" % str(tot))

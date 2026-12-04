@@ -19,7 +19,6 @@ config/custom_user_dir_name="berlin_underground"
 [audio]
 
 driver/enable_input=false
-buses/default_bus_layout="res://assets/audio/default_bus_layout.tres"
 
 [debug]
 

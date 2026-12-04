@@ -1100,7 +1100,16 @@ def main(argv=None) -> int:
     else:
         print("LoD2 nicht vorhanden -> prozedurale Parzellen (Fallback)")
 
+    # Eingabe pruefen: `min(-1, 10)` ist -1, und `range(-1)` ist leer — der Bake
+    # meldete dann "chunks=0" und schrieb trotzdem ein leeres manifest.json.
+    # Gemessen: `--chunks -1` endete mit Exit-Code 0 und einem Chunk.
+    if args.chunks < 1:
+        print("FEHLER: --chunks muss mindestens 1 sein (ist %d)" % args.chunks)
+        return 2
     grid = min(args.chunks, GRID_DIM)
+    if grid != args.chunks:
+        print("Hinweis: --chunks %d ist groesser als das Raster, nehme %d"
+              % (args.chunks, grid))
     total_buildings = 0
     total_bytes = 0
     metas = []
