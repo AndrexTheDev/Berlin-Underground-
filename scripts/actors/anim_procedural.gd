@@ -56,6 +56,31 @@ const LEAN := {
 }
 
 
+## Aufsteh-Posen: `get_up` ist prozedural sonst nur ein stillstehendes Idle, weil
+## die Rolle in `AMPLITUDE` fehlt. Die Figur kniet am Anfang (t = 0) und richtet
+## sich bis t = 1 auf — Hocke, Rueckgrat nach vorn, Arme abgestuetzt.
+## Wird von `HumanoidActor` ueber `_getup_t` gemischt.
+static func get_up_pose(t: float) -> Dictionary:
+	var k: float = clampf(t, 0.0, 1.0)
+	# Weich auslaufende Kurve: haengt am Anfang laenger in der Hocke.
+	var e: float = 1.0 - pow(1.0 - k, 2.2)
+	var beuge: float = (1.0 - e) * 1.35
+	var out: Dictionary = {}
+	out[&"pelvis"] = Vector3(0.0, 0.0, 0.0)
+	out[&"spine"] = Vector3(beuge * 0.45, 0.0, 0.0)
+	out[&"chest"] = Vector3(beuge * 0.25, 0.0, 0.0)
+	out[&"thigh_l"] = Vector3(-beuge * 0.85, 0.0, 0.0)
+	out[&"thigh_r"] = Vector3(-beuge * 0.85, 0.0, 0.0)
+	out[&"shin_l"] = Vector3(beuge * 1.25, 0.0, 0.0)
+	out[&"shin_r"] = Vector3(beuge * 1.25, 0.0, 0.0)
+	# Arme stuetzen zuerst am Boden ab und schwingen dann nach vorn.
+	out[&"upperarm_l"] = Vector3(-beuge * 0.7, 0.0, -0.06 - beuge * 0.1)
+	out[&"upperarm_r"] = Vector3(-beuge * 0.7, 0.0, 0.06 + beuge * 0.1)
+	out[&"forearm_l"] = Vector3(-0.10 - beuge * 0.5, 0.0, 0.0)
+	out[&"forearm_r"] = Vector3(-0.10 - beuge * 0.5, 0.0, 0.0)
+	return out
+
+
 ## Winkel fuer eine Rolle zu einem Zeitpunkt.
 ## `phase` in Radiant (laeuft mit der Zeit, pro Figur versetzt).
 ## Rueckgabe: {bone_name: Vector3}, additive Drehung auf die Ruhepose.

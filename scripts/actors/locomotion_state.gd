@@ -64,6 +64,8 @@ func die() -> void:
 	action_time = 0.0
 
 
+## Aufstehen. Aus `death` (Wiederbelebung) und aus `hit` (Benommenheit laesst
+## nach) — beides steht in der Uebergangstabelle von `data/animations.json`.
 func get_up() -> bool:
 	if state != "death" and state != "hit":
 		return false

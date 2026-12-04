@@ -61,6 +61,16 @@ const BONE_LAYOUT := {
 var health: float = 100.0
 var dead: bool = false
 var ragdoll_active: bool = false
+## Aktives Ragdoll (Treffer statt Tod): Die Figur knickt weg, steht nach
+## `RAGDOLL_KNOCKDOWN_TIME` wieder auf. `_getup_t` 0..1 ist der Fortschritt der
+## prozeduralen Aufsteh-Pose.
+var knocked_down: bool = false
+var _getup_t: float = 0.0
+var _stun_t: float = 0.0
+const RAGDOLL_KNOCKDOWN_TIME: float = 1.6
+const GETUP_TIME: float = 0.9
+## Ab diesem Anteil der Maximal-HP wird ein Treffer zum Sturz statt zum Schaden.
+const KNOCKDOWN_HEALTH_SHARE: float = 0.45
 
 ## Geteilter Animationskatalog: EIN Satz Clip-Namen fuer alle Figuren. Ein
 ## zweiter Katalog pro NPC waere auf 8 GB Verschwendung — die Figuren
@@ -483,6 +493,11 @@ func _physics_process(delta: float) -> void:
 		_limbs.sync()
 	if dead:
 		return
+	# Aktives Ragdoll: erst liegen, dann aufstehen. Waehrend des Liegens treibt
+	# der PhysicalBoneSimulator die Gliedmassen — die Wurzel bleibt stehen.
+	if knocked_down:
+		_tick_knockdown(delta)
+		return
 	# Posten: kein Wandern. Die Figur bleibt stehen und schaut sich langsam um
 	# (Drehung, keine Bewegung) — wer eine Wache anrempelt, merkt den Unterschied.
 	if is_on_post() and not _nav_active:
@@ -563,6 +578,34 @@ func _physics_process(delta: float) -> void:
 
 ## Langsames Umschauen auf Posten. Kein Zufall pro Frame (das zappelt), sondern
 ## eine Sinus-Drehung mit rollenspezifischer Periode.
+## Ein Frame im aktiven Ragdoll: Sturzzeit runterzaehlen, dann aufstehen und
+## fuer `GETUP_TIME` die Aufsteh-Pose zeigen (knieend -> stehend).
+func _tick_knockdown(delta: float) -> void:
+	for pb: Variant in bone_bones.values():
+		var bone: PhysicalBone3D = pb
+		if bone != null and is_instance_valid(bone) and bone.global_position.y < VOID_Y:
+			# Einzelner Knochen durch den Boden: Ragdoll sofort beenden, sonst
+			# haengt die Figur mit einem Arm im Erdreich fest.
+			get_up()
+			return
+	_stun_t = maxf(_stun_t - delta, 0.0)
+	if _stun_t > 0.0:
+		return
+	if ragdoll_active:
+		get_up()
+	# Aufsteh-Pose: die Figur kniet noch und richtet sich auf.
+	_getup_t = minf(_getup_t + delta / GETUP_TIME, 1.0)
+	_apply_pose(AnimProcedural.get_up_pose(_getup_t))
+	anim_state = "get_up" if _getup_t < 1.0 else "idle"
+	if _getup_t >= 1.0:
+		reset_animation_pose()
+		_getup_t = 0.0
+		if loco != null:
+			loco.state = "idle"
+			loco.action_state = ""
+			loco.action_time = 0.0
+
+
 func _turn_on_post(delta: float) -> void:
 	if role == Role.CONTACT:
 		return
@@ -699,11 +742,91 @@ func apply_hit(info: Dictionary) -> void:
 		if bool(info.get("dismember", false)):
 			dismember(bone, dir)
 		return
+	# Nicht toedlich, aber hart genug: umwerfen statt stehen lassen. Nur ab
+	# einem gewissen Schaden, sonst zuckt die Figur bei jedem Streifschuss.
+	if damage >= 12.0:
+		knock_down(dir, info)
 	var wants_dismember: bool = bool(info.get("dismember", false))
 	if wants_dismember and damage >= dismember_threshold_damage * 0.5:
 		dismember(bone, dir)
 	elif damage >= dismember_threshold_damage and randf() < 0.25:
 		dismember(bone, dir)
+
+
+## Treffer, der nicht toetet, aber umwirft: kurzes aktives Ragdoll, danach
+## steht die Figur wieder auf. Vorher gab es nur "leben" oder "sterben" — ein
+## Schuss in die Beine war entweder harmlos oder endgueltig.
+##
+## Gibt `false` zurueck, wenn der Treffer nicht umwirft (zu wenig Schaden,
+## schon am Boden oder tot). Der Aufrufer kann dann normal weiterrechnen.
+func knock_down(direction: Vector3 = Vector3.UP, info: Dictionary = {}) -> bool:
+	if dead or knocked_down or health <= 0.0:
+		return false
+	var health_share: float = health / maxf(max_health, 1.0)
+	# Nur wer schon angeschlagen ist, geht zu Boden. Ein Streifschuss bei
+	# vollen HP soll die Figur nicht jedes Mal umwerfen.
+	if health_share > KNOCKDOWN_HEALTH_SHARE:
+		return false
+	knocked_down = true
+	_stun_t = RAGDOLL_KNOCKDOWN_TIME
+	_getup_t = 0.0
+	# Kapsel aus, Ragdoll an — aber `dead` bleibt false, damit die Figur
+	# hinterher weiterlaeuft (und nicht als Leiche liegen bleibt).
+	if capsule != null:
+		capsule.disabled = true
+	# Die Kapsel-Hitboxen der Knochen bleiben AN: der Ragdoll lebt von ihnen.
+	# `_set_collision_disabled_recursive()` hier NICHT aufrufen — im `die()`-Pfad
+	# schaltet die Funktion die Ragdoll-Formen nachweislich ab (gemessen: alle 13
+	# Knochen fielen durch den Boden; hier wurde der Sturz dadurch gar nicht erst
+	# ein Sturz, `ragdoll_active` blieb false).
+	velocity = Vector3.ZERO
+	if simulator != null:
+		simulator.physical_bones_start_simulation()
+	ragdoll_active = true
+	_apply_post_spawn_impulse(direction, info)
+	if loco != null:
+		loco.trigger("hit", 0.4)
+	return true
+
+
+## Steht die Figur gerade wieder auf (oder liegt sie noch)?
+func is_knocked_down() -> bool:
+	return knocked_down
+
+
+## Ragdoll beenden und die Figur auf die Beine stellen. `force` steht auch aus
+## dem Tod auf (Wiederbelebung/Test); ohne `force` nur aus dem aktiven Ragdoll.
+func get_up(force: bool = false) -> bool:
+	if dead and not force:
+		return false
+	if not ragdoll_active and not force:
+		return false
+	if simulator != null:
+		simulator.physical_bones_stop_simulation()
+	ragdoll_active = false
+	knocked_down = false
+	_stun_t = 0.0
+	dead = false
+	if health <= 0.0:
+		health = maxf(max_health * 0.25, 1.0)
+	# Knochen in die Ruhepose zurueck, sonst steht die Figur mit Ragdoll-
+	# Gliedmassen da (gemessen: Arme blieben nach dem Stoppen haengen).
+	reset_animation_pose()
+	if capsule != null:
+		capsule.disabled = false
+	collision_layer = 1 << 2
+	collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5)
+	# Auf den Boden setzen, nicht in die Luft: Die Wurzel bleibt waehrend des
+	# Ragdolls stehen, die Knochen sind aber weggelaufen.
+	if not is_on_floor():
+		global_position = Vector3(global_position.x,
+			WorldBuilder.ground_height(global_position.x, global_position.z) + 1.0,
+			global_position.z)
+	if loco != null:
+		if not loco.get_up():
+			loco.trigger("get_up", GETUP_TIME)
+	_getup_t = 0.0
+	return true
 
 
 func die(direction: Vector3 = Vector3.UP, info: Dictionary = {}) -> void:

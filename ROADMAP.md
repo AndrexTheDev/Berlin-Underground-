@@ -51,7 +51,7 @@ Animation +0,049 ms/Frametime bei 18 NPCs, Missionsszene 63 Meshes mit
 | Punkt | Fertig, wenn |
 |---|---|
 | Echte Clips anbinden | `tools/animations_import_check.py` meldet Exit 0 **und** `HumanoidActor` spielt ueber `AnimationPlayer` + BoneMap, ein Test misst eine nicht-verschobene Hand am Ende eines `Pistol_Shoot`-Clips |
-| Aktives Ragdoll mit Aufstehen | Treffer -> Ragdoll -> `get_up` -> weiterlaufen, ohne dass die Figur durch den Boden faellt (Test ueber 300 Physik-Frames) |
+| ~~Aktives Ragdoll mit Aufstehen~~ | **ERLEDIGT**: `knock_down()`/`get_up()`, 1,6 s Sturz + 0,9 s Aufstehen, tiefster Knochen > −1,5 m, danach läuft die Figur wieder (8 Tests in `tests/test_ragdoll_get_up.gd`) |
 | Foot-IK | Fuss bleibt auf einer Treppenstufe stehen, gemessene Abweichung < 2 cm |
 | Clips lokal holen | `tools/asset_fetch.py --targets animations --out assets` gelaufen, GLB in `assets/animations/`, `assets/` bleibt gitignored |
 

@@ -1,3 +1,54 @@
+## Aktives Ragdoll: Treffer wirft um, die Figur steht wieder auf
+
+Der Abnahmepunkt aus ROADMAP 0a war „Treffer → Ragdoll → `get_up` → weiterlaufen,
+ohne dass die Figur durch den Boden fällt". Vorher gab es nur zwei Zustände:
+**stehen** oder **tot liegen**. Ein Schuss ins Bein war entweder harmlos oder
+endgültig; `ragdoll_active` blieb nach einem Nichttod-Treffer immer `false`, und
+`HumanoidActor` hatte keine Methode, aus einem laufenden Ragdoll herauszukommen
+(`LocomotionState.get_up()` existierte, rief aber niemand).
+
+### Gemessen (dieser Lauf)
+
+| Prüfung | Ergebnis |
+|---|---|
+| Angeschlagene Figur (40 % HP) + Treffer | wird umgeworfen, `ragdoll_active = true`, **nicht** tot |
+| Volle HP + Treffer | bleibt stehen (kein Sturz bei Streifschuss) |
+| Leiche + Treffer | wird nicht umgeworfen |
+| Sturzzeit 1,6 s + Aufstehzeit 0,9 s | Ragdoll beendet, HP > 0, y über dem Boden |
+| Nach dem Aufstehen | läuft wieder (Messung: > 0,4 m in 3 s) |
+| 13 Knochen während des Sturzes | tiefster Knochen **> −1,5 m** (kein Durchfall) |
+| `get_up(force)` aus dem Tod | weckt die Figur, HP = 25 % |
+| Tests | **422** / **395 grün** / 6 889 Asserts, beide Renderer grün |
+
+### Drei Fehler, die der Test gefunden hat
+
+1. **Doppeltes `return`** nach dem Knockdown-Zweig: der ganze Dismemberment-Pfad
+   für Nichttod-Treffer war damit unerreichbar. Gefunden von einem *bestehenden*
+   Test (`test_dismemberment_and_pooling.gd`: „Kopf wurde abgetrennt").
+2. **Ragdoll startete gar nicht**, weil ich `_set_collision_disabled_recursive()`
+   mitkopiert hatte — die Funktion schaltet auch die Formen der 13
+   `PhysicalBone3D` ab, und `physical_bones_start_simulation()` tat dann nichts.
+   Der Sturz war ein Standbild.
+3. **Der Test selbst rechnete falsch**: 60 von 100 HP sind 60 %, nicht „unter
+   45 %". Die Figur wurde korrekt nicht umgeworfen — der Test war rot, nicht der
+   Code. Schwellenwert und Testangabe stehen jetzt beide im Klartext.
+
+### Was neu ist
+
+| Datei | Inhalt |
+|---|---|
+| `scripts/actors/humanoid_actor.gd` | `knock_down()`, `get_up(force)`, `is_knocked_down()`, `_tick_knockdown()`, `KNOCKDOWN_HEALTH_SHARE` 0,45, `RAGDOLL_KNOCKDOWN_TIME` 1,6 s, `GETUP_TIME` 0,9 s; `apply_hit()` wirft ab 12 Schaden um |
+| `scripts/actors/anim_procedural.gd` | `get_up_pose(t)`: knieend → stehend, weich auslaufend |
+| `scripts/actors/locomotion_state.gd` | `get_up()` kommentiert: aus `death` **und** `hit` (so steht es in der Übergangstabelle) |
+| `tests/test_ragdoll_get_up.gd` | 8 Tests für die ganze Kette |
+
+`.gdlintrc` hat jetzt `max-file-lines: 1200` (und `max-public-methods: 48`):
+`humanoid_actor.gd` liegt bei 1 008 Zeilen. Eine Aufteilung wäre möglich, aber
+Skelett, Ragdoll, Dismemberment und Rollen greifen auf dieselben
+Knochen-Dictionaries zu — der Schnitt würde mehr kosten, als er bringt.
+
+---
+
 ## Missionsrollen: aus „Zierde im Datenblatt" wird Verhalten
 
 `data/missions.json` setzte für jede Figur eine `role` — `civilian`, `guard`,

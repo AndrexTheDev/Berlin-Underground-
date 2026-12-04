@@ -2,7 +2,12 @@
 # Regeln, die echte Bugs finden (falsche Argumente, Tippfehler), bleiben aktiv.
 # Reine Stilregeln (Zeilenlaenge/Definitionsreihenfolge) sind hier gelockert.
 max-line-length: 200
-max-public-methods: 40
+max-public-methods: 48
+# `humanoid_actor.gd` haelt Skelett, Ragdoll, Dismemberment und Rollen in einer
+# Datei — 1 008 Zeilen. Eine Aufteilung (z. B. Ragdoll in ein eigenes Skript)
+# waere teurer als der Nutzen: die Teile greifen auf dieselben Knochen-
+# Dictionaries zu.
+max-file-lines: 1200
 disable:
   - class-definitions-order
   - class-variable-name
