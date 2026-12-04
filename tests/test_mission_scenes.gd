@@ -284,3 +284,164 @@ func test_mission_abschluss_raeumt_die_szene() -> void:
 	assert_true(missions.is_completed("alex_first_look"), "Mission ist abgeschlossen")
 	assert_false(halter.has_scene("alex_first_look"),
 		"nach dem Abschluss ist die Szene abgebaut")
+
+
+# --- Rollen ----------------------------------------------------------------
+## Vorher war `role` in `data/missions.json` reine Zierde: der Szenenbauer
+## schrieb sie als Meta, und **niemand las sie**. Gemessen in einem Lauf ueber
+## 120 Physikframes: die Wache am Kotti lief 18,15 m von ihrem Posten weg und
+## fiel dabei ins Leere (y = -10,02), weil unter einer freien Position kein
+## Boden lag; ein Kontaktleut stand ebenso wenig still wie ein Passant.
+##
+## Die Tests hier messen das Verhalten, nicht das Meta.
+
+## Baut eine Testebene mit Boden. Ohne Kollision faellt jede Figur ins Nichts,
+## und `_guard_void()` setzt sie dann per `nearest_street_point()` um — das sah
+## im ersten Messlauf wie "Wandern" aus (18 m "Bewegung" ohne einen Schritt).
+func _ebene() -> StaticBody3D:
+	var boden := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(600.0, 1.0, 600.0)
+	shape.shape = box
+	boden.add_child(shape)
+	boden.position = Vector3(0, -0.5, 0)
+	add_child_autofree(boden)
+	return boden
+
+
+func _figur(rolle: String, pos: Vector3) -> HumanoidActor:
+	var a := HumanoidActor.new()
+	add_child_autofree(a)
+	a.global_position = pos
+	a.apply_mission_role(rolle)
+	return a
+
+
+func test_rollen_setzen_sichtweite() -> void:
+	var passant := _figur("civilian", Vector3(2, 0.1, 2))
+	var wache := _figur("guard", Vector3(6, 0.1, 6))
+	var kontakt := _figur("contact", Vector3(10, 0.1, 10))
+	assert_eq(passant.role, HumanoidActor.Role.CIVILIAN)
+	assert_eq(wache.role, HumanoidActor.Role.GUARD)
+	assert_eq(kontakt.role, HumanoidActor.Role.CONTACT)
+	assert_almost_eq(passant.sight_radius(), 12.0, 0.01, "Passant sieht 12 m")
+	assert_almost_eq(wache.sight_radius(), 24.0, 0.01, "Wache sieht 24 m")
+	assert_almost_eq(kontakt.sight_radius(), 14.0, 0.01, "Kontakt sieht 14 m")
+	assert_gt(wache.sight_radius(), passant.sight_radius(), "Wache sieht weiter")
+	assert_true(wache.is_witness(), "Wache ist Zeuge")
+	assert_false(passant.is_witness(), "Passant ist kein Zeuge")
+
+
+func test_wache_bleibt_auf_dem_posten() -> void:
+	_ebene()
+	var wache := _figur("guard", Vector3(12, 0.2, 26))
+	var start: Vector3 = wache.global_position
+	for i in 120:
+		await get_tree().physics_frame
+	var d: float = Vector2(wache.global_position.x - start.x,
+		wache.global_position.z - start.z).length()
+	assert_true(is_on_floor_or_close(wache), "Wache steht auf dem Boden (y=%.2f)" % wache.global_position.y)
+	assert_lt(d, 0.05, "Wache bleibt am Posten (%.3f m gewandert)" % d)
+	assert_lt(absf(wache.global_position.y - start.y), 0.3, "und faellt nicht")
+
+
+func test_kontakt_steht_still_und_dreht_nicht() -> void:
+	_ebene()
+	var kontakt := _figur("contact", Vector3(-20, 0.2, 14))
+	var start: Vector3 = kontakt.global_position
+	for i in 90:
+		await get_tree().physics_frame
+	var d: float = Vector2(kontakt.global_position.x - start.x,
+		kontakt.global_position.z - start.z).length()
+	assert_lt(d, 0.05, "Kontaktleut bleibt stehen (%.3f m)" % d)
+	assert_almost_eq(kontakt.rotation.y, 0.0, 0.001,
+		"und schaut starr in eine Richtung (kein Umschauen wie eine Wache)")
+
+
+func test_wache_schaut_sich_um() -> void:
+	_ebene()
+	var wache := _figur("guard", Vector3(40, 0.2, -40))
+	var gesehen: Array[float] = []
+	for i in 90:
+		await get_tree().physics_frame
+		gesehen.append(wache.rotation.y)
+	var min_y: float = gesehen[0]
+	var max_y: float = gesehen[0]
+	for y: float in gesehen:
+		min_y = minf(min_y, y)
+		max_y = maxf(max_y, y)
+	assert_gt(max_y - min_y, 0.05,
+		"die Wache dreht den Kopf (Spanne %.3f rad)" % (max_y - min_y))
+
+
+func test_passant_wandert_weiter() -> void:
+	_ebene()
+	# Der Passant braucht Strassendaten fuer sein Ziel — der Test prueft nur,
+	# dass er sich ueberhaupt bewegt. Gelandet wird im echten Chunk.
+	var passant := _figur("civilian", Vector3(0, 0.2, 0))
+	var start: Vector3 = passant.global_position
+	for i in 240:
+		await get_tree().physics_frame
+	var d: float = Vector2(passant.global_position.x - start.x,
+		passant.global_position.z - start.z).length()
+	assert_gt(d, 0.5, "ein Passant laeuft los (%.2f m)" % d)
+
+
+func test_wachen_aus_den_missionsdaten_sind_zeugen_mit_hp() -> void:
+	var parent := Node3D.new()
+	add_child_autofree(parent)
+	# kotti_prophet: 2 Wachen, 120 HP laut Daten.
+	var kotti: Dictionary = {}
+	for m: Dictionary in _missions:
+		if String(m.get("id", "")) == "kotti_prophet":
+			kotti = m
+	assert_false(kotti.is_empty(), "kotti_prophet gefunden")
+	var root: Node3D = MissionSceneBuilder.build(kotti, parent)
+	var wachen: Array[HumanoidActor] = []
+	var passanten: int = 0
+	for child: Node in root.get_node(NodePath("Actors")).get_children():
+		var a: HumanoidActor = child as HumanoidActor
+		if a == null:
+			continue
+		if a.role == HumanoidActor.Role.GUARD:
+			wachen.append(a)
+		else:
+			passanten += 1
+	assert_eq(wachen.size(), 2, "zwei Wachen am Kotti")
+	assert_eq(passanten, 11, "elf Passanten am Kotti")
+	for w: HumanoidActor in wachen:
+		assert_true(w.is_on_post(), "Wache '%s' steht auf Posten" % w.name)
+		assert_almost_eq(w.max_health, 120.0, 0.01, "Wache hat die HP aus den Daten")
+		assert_eq(w.health, w.max_health, "und startet voll")
+		assert_eq(String(w.get_meta(&"mission_role", "")), "guard", "Rolle im Meta")
+
+
+func test_wache_ohne_hp_angabe_bekommt_mehr_als_ein_passant() -> void:
+	var parent := Node3D.new()
+	add_child_autofree(parent)
+	var mission := {
+		"id": "ohne_hp", "target_pos": [0, 0, 0], "target_radius": 10.0,
+		"scene": {"actors": [{"id": "Wache", "role": "guard", "count": 1}]},
+	}
+	var root: Node3D = MissionSceneBuilder.build(mission, parent)
+	var w: HumanoidActor = root.get_node(NodePath("Actors")).get_child(0) as HumanoidActor
+	assert_almost_eq(w.max_health, 140.0, 0.01, "Wachen-Standard 140 HP")
+	assert_gt(w.max_health, 100.0, "mehr als ein Buerger")
+
+
+func test_feuer_weckt_nur_wachen_als_zeugen() -> void:
+	# Sichtweite ist erst dann eine Regel und keine Zahl, wenn jemand sie liest.
+	var wache := _figur("guard", Vector3(0, 0.2, 0))
+	var passant := _figur("civilian", Vector3(3, 0.2, 0))
+	assert_true(wache.can_witness(Vector3(20, 0.2, 0)),
+		"Wache sieht ein Feuer 20 m entfernt (Sicht 24 m)")
+	assert_false(wache.can_witness(Vector3(30, 0.2, 0)),
+		"aber nicht 30 m entfernt")
+	assert_false(passant.can_witness(Vector3(3, 0.2, 0)),
+		"ein Passant direkt daneben ist kein Zeuge")
+
+
+## Kleine Hilfe: steht die Figur auf dem Boden (oder nur minimal darueber)?
+func is_on_floor_or_close(a: HumanoidActor) -> bool:
+	return a.global_position.y > -1.0

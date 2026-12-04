@@ -112,8 +112,11 @@ func _build_actors(root: Node3D, scene: Dictionary) -> void:
 			var distanz: float = radius * rng.randf_range(0.55, 1.0)
 			actor.position = Vector3(cos(winkel) * distanz, 0.0,
 				sin(winkel) * distanz)
-			actor.set_meta(&"mission_role", String(eintrag.get("role", "civilian")))
 			actor_root.add_child(actor)
+			# Rolle erst NACH dem Einhaengen setzen: `apply_mission_role()` merkt
+			# sich die Weltposition als Posten, und die ist vor dem Einhaengen 0.
+			actor.apply_mission_role(String(eintrag.get("role", "civilian")),
+				float(eintrag.get("health", 0.0)))
 			anzutreffende += 1
 
 

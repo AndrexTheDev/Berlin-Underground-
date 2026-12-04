@@ -30,6 +30,7 @@ in GDScript und Python identisch.
 | ~~Lichtpool ohne Neusortierung~~ | **ERLEDIGT**: Cache haelt die Auswahl bis 3 m Bewegung, gemessen 33,0 -> 12,2 us (Faktor 2,7), 1 statt 100 Sortierungen |
 | ~~Graffiti an echten Fassaden~~ | **ERLEDIGT**: `facade_point_near()` liefert Kantenpunkt + Aussennormale, gemessen **450 von 450** Strichen an einer Wand (vorher 0), Höhe 0,55–2,45 m |
 | ~~Verkehr auf der Fahrbahn~~ | **ERLEDIGT**: 110 von 110 Routenpunkten auf der Fahrbahn, Höhe 0,40 m, alle vier Skins im Umlauf, Dekore am Fahrzeug |
+| ~~Missionsrollen wirksam~~ | **ERLEDIGT**: Wachen bleiben am Posten (0,00 m statt 18,15 m), Kontaktleute stehen, Sichtweite 24/12/14 m wird von der Zeugenprüfung gelesen, HP 120–150 aus den Daten |
 | Sichtpruefung am Bildschirm | Screenshot-Export mit echten Treibern (Sandbox hat nur `dummy`) zeigt Ampelmännchen und POLIZEI-Band lesbar |
 | Klang am Ohr pruefen | `city_ambience` ist auf echter Hardware hoerbar (Sandbox hat nur den `Dummy`-Audiotreiber), Ampel-Ticken im 6-s-Takt nachweisbar |
 

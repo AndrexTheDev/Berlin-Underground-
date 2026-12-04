@@ -1,3 +1,44 @@
+## Missionsrollen: aus „Zierde im Datenblatt" wird Verhalten
+
+`data/missions.json` setzte für jede Figur eine `role` — `civilian`, `guard`,
+`contact`. Der Szenenbauer schrieb sie als Meta auf die Figur, und **keine
+einzige Stelle las sie wieder**. Eine Wache am Kotti war damit ein Betrunkener
+mit 100 HP, der wie jeder andere Passant umherwanderte.
+
+### Gemessen (dieser Lauf, vorher → nachher)
+
+| Prüfung | vorher | nachher |
+|---|---|---|
+| Wache bleibt am Posten (120 Physikframes) | **18,15 m** gewandert, `y = −10,02` (ins Leere gefallen) | **0,00 m** horizontale Drift, steht auf dem Boden |
+| Kontaktleut steht | 12,20 m gedriftet | **0,00 m**, Drehung 0,000 rad |
+| Wache hat HP aus den Daten | 100 (Standard) | **120 / 130 / 150** je Mission |
+| Sichtweite wird gelesen | nirgends | Zeugenprüfung in `fire_system.gd` |
+| Tests | 406 / 379 grün / 6 816 Asserts | **415 / 388 grün / 27 pending / 6 857 Asserts** |
+
+### Was neu ist
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Rollen | `scripts/actors/humanoid_actor.gd` | `enum Role`, `apply_mission_role()`, `SIGHT_RADIUS` (12 / 24 / 14 m), `POST_RADIUS`, `is_on_post()`, `is_witness()`, `can_witness()`, Posten-Zweig in `_physics_process()` |
+| Szenenbau | `scripts/game/mission_scene_builder.gd` | Rolle **nach** dem Einheiten setzen (Posten = Weltposition, vorher ist sie 0), HP aus den Daten |
+| Zeugen | `scripts/combat/fire_system.gd` | `_police_is_near()` fragt jetzt die Humanoiden nach `can_witness()` — die 24 m einer Wache sind eine Regel, keine Zahl |
+| Tests | `tests/test_mission_scenes.gd` | 8 neue Tests: Sichtweiten, Posten, Umschauen, stiller Kontakt, wandernder Passant, HP aus den Daten, Zeugen-Regel |
+
+### Der Messfehler, der fast als Fehler im Code durchging
+
+Der erste Probelauf meldete „Wache driftet 18,15 m und fällt auf y = −10,02".
+Das sah nach einem kaputten Posten-Zweig aus. Tatsächlich fehlte im Test
+**der Boden**: ohne Kollision fällt die Figur, und `_guard_void()` setzt sie
+über `nearest_street_point()` wieder hin — 18 m „Wanderung" ohne einen
+einzigen Schritt. Nach einem `StaticBody3D` als Testebene war die Drift 0,00 m.
+Merksatz für die nächste Runde: **eine Figur ohne Boden bewegt sich immer.**
+
+Ebenso stillschweigend: HP standen im Szenenbauer **vor** dem Einheiten, aber
+`_ready()` setzt `health = max_health` — die Zuweisung von außen war damit
+wertlos. Jetzt entscheidet `apply_mission_role()` nach dem Einheiten.
+
+---
+
 ## Verkehr geprüft: Routen, Höhe, Skins, Beschriftung
 
 Die letzte offene Stelle der Integritätsrunde: fahren die Fahrzeuge wirklich

@@ -419,6 +419,15 @@ func _police_is_near(pos: Vector3) -> bool:
 	for car in get_tree().get_nodes_in_group(&"police_cars"):
 		if is_instance_valid(car) and (car as Node3D).global_position.distance_to(pos) < POLICE_WITNESS_RADIUS:
 			return true
+	# Missionswachen sind Zeugen mit eigener Sichtweite (24 m statt der pauschalen
+	# 60 m). Vorher war `role`/`sight_radius()` nur ein Meta-Wert, den niemand
+	# las: eine Wache am Kotti sah ein Feuer neben sich genauso wenig wie ein
+	# Betrunkener. Ein Passant bleibt Zeuge — aber nur, weil er zufaellig
+	# daneben steht, nicht aufgrund einer Rolle.
+	for human: Node in get_tree().get_nodes_in_group(&"humanoids"):
+		var wache: HumanoidActor = human as HumanoidActor
+		if wache != null and wache.can_witness(pos):
+			return true
 	return false
 
 

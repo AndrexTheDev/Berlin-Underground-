@@ -405,12 +405,99 @@ var anim_state: String = "idle"
 
 
 # ------------------------------------------------------------- KI & Bewegung
+## Rollen aus den Missionsdaten. `mission_scene_builder` setzt sie als Meta
+## (`mission_role`); vorher wurde der Wert gesetzt und **nie gelesen** —
+## gemessen wanderten die fuenf Wachen aus `kotti_prophet`/`fernsehturm_heist`
+## wie Touristen durch die Gegend und hatten 100 HP wie jeder Buerger.
+##
+##   * `guard`   — steht Posten, dreht sich hoechstens ein Stueck, sieht weiter.
+##   * `contact` — steht still und wartet (der Kontaktmann einer Mission).
+##   * alles andere — Passant, laeuft umher.
+enum Role { CIVILIAN, GUARD, CONTACT }
+
+## Sichtweite je Rolle (m). Eine Wache sieht weiter als ein Buerger — das ist
+## der ganze Unterschied im Verhalten, ohne eine eigene Kampf-KI.
+const SIGHT_RADIUS := {Role.CIVILIAN: 12.0, Role.GUARD: 24.0, Role.CONTACT: 14.0}
+## Postenradius: so weit darf eine Wache von ihrem Posten weg.
+const POST_RADIUS: float = 3.0
+
+var role: Role = Role.CIVILIAN
+var _post: Vector3 = Vector3.ZERO
+var _post_set: bool = false
+
+
+## Rolle aus dem Meta lesen und Verhalten anpassen. Wird vom Szenenbauer direkt
+## nach dem Setzen des Metas aufgerufen; `_physics_process` liest sie dann.
+func apply_mission_role(name_string: String, health_override: float = 0.0) -> void:
+	match name_string:
+		"guard":
+			role = Role.GUARD
+		"contact":
+			role = Role.CONTACT
+		_:
+			role = Role.CIVILIAN
+	_post = global_position
+	_post_set = global_position.length_squared() > 0.01
+	set_meta(&"mission_role", name_string)
+	set_meta(&"sight_radius", sight_radius())
+	# Wachen stecken mehr weg als Buerger. Der Wert kommt aus den Missionsdaten
+	# (`health`), sonst gilt der Wachen-Standard — sonst waere eine Wache nach
+	# einem Pistolenschuss tot wie jeder Passant.
+	if health_override > 0.0:
+		max_health = health_override
+		health = health_override
+	elif role == Role.GUARD and max_health <= 100.0:
+		max_health = 140.0
+		health = max_health
+	if role != Role.CIVILIAN:
+		# Wachen und Kontaktleute stehen: kein Wandern, kein Ziel.
+		_wander_target = global_position
+
+
+func sight_radius() -> float:
+	return float(SIGHT_RADIUS.get(role, 12.0))
+
+
+## Steht diese Figur auf Posten (und bewegt sich deshalb nicht)?
+func is_on_post() -> bool:
+	return role == Role.GUARD or role == Role.CONTACT
+
+
+## Ist diese Figur ein Zeuge? Eine Wache sieht Verdaechtiges und meldet es —
+## ein Passant nicht. Kaeuflich (Wanted-Level) ist das der ganze Unterschied.
+func is_witness() -> bool:
+	return role == Role.GUARD
+
+
+## Sieht diese Figur, was an `pos` passiert? Nur die Entfernung, keine
+## Sichtlinie: die Wachen stehen im Freien auf Posten, eine Strafe fuer eine
+## Wand dazwischen waere teurer als sie wert ist.
+func can_witness(pos: Vector3) -> bool:
+	return is_witness() and global_position.distance_to(pos) <= sight_radius()
+
+
 func _physics_process(delta: float) -> void:
 	# Nach dem Tod treibt der PhysicalBoneSimulator die Knochen; das MultiMesh
 	# muss dem trotzdem jeden Frame folgen, sonst bleibt die Leiche stehen.
 	if _limbs != null:
 		_limbs.sync()
 	if dead:
+		return
+	# Posten: kein Wandern. Die Figur bleibt stehen und schaut sich langsam um
+	# (Drehung, keine Bewegung) — wer eine Wache anrempelt, merkt den Unterschied.
+	if is_on_post() and not _nav_active:
+		if not _post_set and global_position.length_squared() > 0.01:
+			_post = global_position
+			_post_set = true
+		velocity.x = 0.0
+		velocity.z = 0.0
+		if not is_on_floor():
+			velocity.y -= 24.0 * delta
+		_turn_on_post(delta)
+		move_and_slide()
+		_update_animation(delta)
+		_guard_void()
+		_tick_bleeding(delta)
 		return
 	if _nav_active:
 		# Verfolgung hat Vorrang vor dem Wandern.
@@ -472,6 +559,20 @@ func _physics_process(delta: float) -> void:
 	_update_animation(delta)
 	_guard_void()
 	_tick_bleeding(delta)
+
+
+## Langsames Umschauen auf Posten. Kein Zufall pro Frame (das zappelt), sondern
+## eine Sinus-Drehung mit rollenspezifischer Periode.
+func _turn_on_post(delta: float) -> void:
+	if role == Role.CONTACT:
+		return
+	_post_turn += delta
+	var winkel: float = sin(_post_turn * 0.9) * 0.6
+	rotation.y = _post_yaw + winkel
+
+
+var _post_turn: float = 0.0
+var _post_yaw: float = 0.0
 
 
 ## Externe Steuerung (Polizei): laeuft in `direction` statt zu wandern.
