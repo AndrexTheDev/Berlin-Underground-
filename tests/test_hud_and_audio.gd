@@ -207,3 +207,68 @@ func test_projektdatei_verweist_nur_auf_vorhandene_pfade() -> void:
 			tot.append(path)
 	assert_eq(tot.size(), 0,
 		"project.godot verweist auf fehlende Dateien: %s" % str(tot))
+
+
+func test_missionsmenue_listet_und_startet_einen_auftrag() -> void:
+	# Vorher hatte `start_mission()` ausserhalb der Tests KEINEN Aufrufer:
+	# vier Auftraege lagen in `data/missions.json`, das HUD zeigte keinen
+	# davon, und das Spiel war nicht durchspielbar.
+	var hud: Node = _main.get("hud")
+	var missions: Node = _main.get("missions")
+	assert_not_null(hud, "HUD existiert")
+	assert_not_null(missions, "Missionssystem existiert")
+	assert_gt(missions.call("available_missions").size(), 0,
+		"mindestens ein Auftrag ist von Anfang an verfuegbar")
+	var offen: bool = hud.call("toggle_mission_menu")
+	assert_true(offen, "Tab oeffnet die Auswahl")
+	assert_true(hud.get("_mission_open"), "Zustand offen")
+	var liste: Node = hud.get("_mission_list")
+	assert_not_null(liste, "Liste gebaut")
+	assert_gt(liste.get_child_count(), 0, "Liste hat Eintraege")
+	# Ersten Eintrag klicken wie ein Spieler.
+	var knopf: Button = null
+	for child: Node in liste.get_children():
+		if child is Button:
+			knopf = child as Button
+			break
+	assert_not_null(knopf, "mindestens ein Auftragsknopf")
+	var vorher: int = missions.call("available_missions").size()
+	knopf.pressed.emit()
+	await get_tree().process_frame
+	assert_false(missions.get("active_mission").is_empty(),
+		"nach dem Klick laeuft ein Auftrag")
+	assert_eq(missions.call("available_missions").size(), vorher,
+		"ein laufender Auftrag verschwindet nicht aus der Liste")
+	assert_false(hud.get("_mission_open"), "Auswahl schliesst nach dem Start")
+	hud.call("toggle_mission_menu")
+	get_tree().paused = false
+
+
+func test_steal_vehicle_ziel_ist_erreichbar() -> void:
+	# `taxi_wars` hat das Objective `steal_vehicle`. Es gab keinen einzigen
+	# Aufruf von `report_event("steal_vehicle", ...)` im Spiel — die Mission
+	# liess sich starten und nie abschliessen.
+	var missions: Node = _main.get("missions")
+	var player: Node = _main.get("player")
+	assert_true(missions.call("start_mission", "alex_first_look"),
+		"erste Mission startet")
+	# `taxi_wars` verlangt `requires: ["alex_first_look"]` — also erst die
+	# Reach-Mission abschliessen (Ziel (0,1,0), Radius 26 m).
+	player.global_position = Vector3(0.0, 1.0, 0.0)
+	missions.call("tick", 0.016)
+	assert_true(missions.call("is_completed", "alex_first_look"),
+		"Alex-Mission ist abgeschlossen (Vorbedingung fuer taxi_wars)")
+	assert_true(missions.call("start_mission", "taxi_wars"),
+		"taxi_wars startet nach erfuellter Vorbedingung")
+	assert_eq(String(missions.get("active_mission").get("id", "")), "taxi_wars",
+		"taxi_wars laeuft")
+	# Den echten Signalweg nehmen, nicht `report_event` direkt: genau der
+	# fehlende Anschluss war der Fehler.
+	var auto := Node3D.new()
+	auto.name = "TestAuto"
+	add_child_autofree(auto)
+	player.emit_signal("entered_vehicle", auto)
+	await get_tree().process_frame
+	assert_true(missions.call("is_completed", "taxi_wars"),
+		"Einsteigen schliesst steal_vehicle ab")
+	assert_gt(GameState.money, 0, "Belohnung gutgeschrieben")

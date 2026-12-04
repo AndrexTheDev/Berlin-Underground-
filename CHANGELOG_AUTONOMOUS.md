@@ -1,3 +1,41 @@
+## Vier Missionen, die niemand starten konnte
+
+`data/missions.json` enthält eine Kette aus vier Aufträgen, `MissionSystem`
+kann sie laden, prüfen, fortschreiben und belohnen — und **`start_mission()`
+hatte außerhalb der Tests keinen einzigen Aufrufer**. Das HUD zeigte eine
+leere Missionszeile, und das Spiel war nicht durchspielbar. Ein
+`grep` über `scripts/` und `scenes/` fand die Methode nur in ihrer eigenen
+Definition.
+
+Dazu ein zweites Loch: die Mission `taxi_wars` hat das Objective
+`steal_vehicle`. Gemeldet wurden im ganzen Code aber nur `kill_count` und
+`dismember_count` (`main.gd::_on_actor_died`). Diese Mission wäre also auch mit
+Auswahlmenü **nie** abschließbar gewesen — sie hätte dauerhaft als „offen" im
+Rad gestanden, obwohl der Spieler das Taxi längst fährt.
+
+**Behoben:**
+
+* `hud.gd`: `toggle_mission_menu()` / `_build_mission_panel()` /
+  `_refresh_mission_list()`. Eine schlichte `VBoxContainer`-Liste mit einem
+  Knopf je verfügbarem Auftrag, gebaut wie das Pausenmenü (keine Texturen,
+  keine Theme-Ressourcen). Klick → `start_mission(id)`, Menü schließt, Toast.
+  Das Menü pausiert den Baum, wie das Pausenmenü — sonst wird man während der
+  Auswahl beschossen.
+* `main.gd`: `player.entered_vehicle` → `report_event("steal_vehicle", 1)`.
+  Bewusst am Signal statt in `_try_enter_vehicle()`: das Signal feuert auch,
+  wenn das Einsteigen anders ausgelöst wird, und der Test kann es auslösen,
+  ohne Physik zu brauchen.
+* `project.godot`: Aktion `mission_menu` (TAB), README-Tabelle ergänzt.
+
+**Tests:** `test_missionsmenue_listet_und_startet_einen_auftrag` und
+`test_steal_vehicle_ziel_ist_erreichbar`. Der zweite nimmt **den echten
+Signalweg** (`player.emit_signal("entered_vehicle", …)`) statt
+`report_event()` direkt — genau der fehlende Anschluss war der Fehler; ein
+Test gegen `report_event` wäre grün geblieben, während das Spiel kaputt ist.
+Er schließt vorher `alex_first_look` über `tick()` ab, weil `taxi_wars` es in
+`requires` verlangt (Lektion aus der letzten Runde: `requires` wird wirklich
+geprüft).
+
 ## Ein Export hätte das Spiel ohne LoD2 ausgeliefert
 
 Der letzte offene Release-Punkt war „kein Export-Preset". Also einen gebaut:

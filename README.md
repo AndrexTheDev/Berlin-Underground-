@@ -34,6 +34,7 @@ Ausführlich: **[RUN_AND_OPTIMIZE.md](RUN_AND_OPTIMIZE.md)**
 | Q | Pinkeln (optional, Postal-2-Mechanik) |
 | **F5** | **Spiel speichern** (`user://saves/slot1.json`) |
 | **F9** | **Spiel laden** |
+| **TAB** | **Auftragsauswahl** (offene Missionen starten, pausiert das Spiel) |
 | **ESC** | **Pausenmenü** (Weiterspielen / Speichern / Beenden) |
 
 Tag/Nacht läuft automatisch (96 Minuten pro Spieltag, Berliner Koordinaten).

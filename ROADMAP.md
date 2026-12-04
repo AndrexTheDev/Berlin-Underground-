@@ -363,7 +363,7 @@ Skript werden **samt Teilbaum** übersprungen; eine erste Fassung verschmolz das
 Kind-Mesh trotzdem und verlor dessen Geometrie (gemessen: 10 statt 9).
 
 Nachweise: `tests/test_chunk_merger.gd` (4 Tests). Stand damals 199 Tests /
-3 325 Asserts — heute **238 Tests / 4 664 Asserts** (33 Testdateien) grün,
+3 325 Asserts — heute **240 Tests / 4 681 Asserts** (33 Testdateien) grün,
 davon 27 „Pending" (gebackene Chunks fehlen im frischen Klon, siehe
 `assets/README.md`), 0 Engine-Fehler, `gdlint` sauber.
 
@@ -543,7 +543,7 @@ Ein Feature, das nur im Code steht, zählt nicht.
 
 ---
 
-## 5. Release-Pfad — ERLEDIGT (Stand: 238 Tests / 4 664 Asserts)
+## 5. Release-Pfad — ERLEDIGT (Stand: 240 Tests / 4 681 Asserts)
 
 Drei Blocker, alle drei gefunden, weil der *frische Klon* geprüft wurde und
 nicht der Arbeitsbaum:
@@ -563,6 +563,22 @@ Gegenmaßnahmen Tests, nicht Kommentare:
 * `test_sfx_bus_existiert_und_die_pool_player_haengen_daran`,
 * `test_projektdatei_setzt_keinen_upscaler_den_der_renderer_verwirft`,
 * `test_export_vorlage_nennt_alle_laufzeit_daten`.
+
+### Missionen: startbar und abschließbar
+
+Zwei Löcher derselben Klasse wie oben — Funktionalität, die im Code steht und
+im Spiel nie erreicht wird:
+
+* **`start_mission()` ohne Aufrufer.** Vier Aufträge in `data/missions.json`,
+  vollständiges `MissionSystem`, keine Möglichkeit sie zu starten. Jetzt
+  TAB-Auftragsauswahl im HUD (`toggle_mission_menu()`), Liste aus
+  `available_missions()`, Klick startet.
+* **`steal_vehicle` ohne Melder.** `taxi_wars` verlangt es, gemeldet wurden nur
+  `kill_count`/`dismember_count`. Jetzt an `player.entered_vehicle` gehängt.
+
+Nachweise: `test_missionsmenue_listet_und_startet_einen_auftrag`,
+`test_steal_vehicle_ziel_ist_erreichbar` (nimmt den echten Signalweg, nicht
+`report_event` — ein Test gegen die Methode wäre grün geblieben).
 
 **Was ein Export aus dem frischen Klon bewusst nicht enthält:**
 `worlds/chunks/` (prozeduraler Fallback), `assets/textures/`,

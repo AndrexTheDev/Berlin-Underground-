@@ -117,6 +117,20 @@ func _build_player() -> void:
 	add_child(player)
 	player.global_position = WorldBuilder.player_spawn()
 	player.died.connect(_on_player_died)
+	# Die Mission "taxi_wars" hat das Objective `steal_vehicle` — und es gab
+	# bisher KEINEN Aufruf von `report_event("steal_vehicle", ...)`. Die
+	# Mission liess sich starten und nie abschliessen; das Missionsrad bot
+	# danach dauerhaft denselben offenen Auftrag an.
+	player.entered_vehicle.connect(_on_player_entered_vehicle)
+
+
+func _on_player_entered_vehicle(vehicle: Node3D) -> void:
+	if missions == null or vehicle == null:
+		return
+	# Nur fremde Fahrzeuge zaehlen: ein Taxi, das schon von einem NPC gelenkt
+	# wurde, ist ein Diebstahl; ein leeres Auto am Bordstein ist es auch.
+	# Beides ist hier derselbe Fall — der Spieler sitzt drin, vorher niemand.
+	missions.report_event("steal_vehicle", 1)
 
 
 ## Polizei abraeumen (Benchmark/Reset). Die Streitkraefte sind eine Reaktion auf
@@ -187,6 +201,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("quick_load"):
 		_load_game()
+		return
+	if event.is_action_pressed("mission_menu"):
+		# Vorher gab es keinen Weg, einen Auftrag zu starten: `start_mission()`
+		# wurde nur aus Tests aufgerufen. Die Missionsdaten lagen im Spiel
+		# ungenutzt herum.
+		if hud != null and hud.has_method("toggle_mission_menu"):
+			hud.call("toggle_mission_menu")
 		return
 	if event.is_action_pressed("escape_menu"):
 		# ESC oeffnet das Pausenmenue (Weiterspielen / Speichern / Beenden).

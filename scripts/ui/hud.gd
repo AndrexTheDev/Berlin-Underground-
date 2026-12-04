@@ -26,6 +26,12 @@ var _toast_saved_text: String = ""
 var _crosshair: Control = null
 ## Wird vom Pausenmenue ausgeloest; `main.gd` haengt sich daran.
 signal pause_save_requested()
+## Missionsauswahl: `start_mission()` hatte vorher KEINEN Aufrufer ausserhalb
+## der Tests. Vier Missionen lagen in `data/missions.json`, das HUD zeigte
+## nichts davon, und der Spieler konnte keine einzige starten.
+var _mission_panel: Control = null
+var _mission_list: VBoxContainer = null
+var _mission_open: bool = false
 ## Pausenmenue: `null`, solange es nicht aufgebaut wurde (erst beim ersten ESC).
 var _pause_panel: Control = null
 var paused: bool = false
@@ -297,6 +303,88 @@ func _on_objective_updated(_id: String, progress: int, target: int) -> void:
 func _on_mission_completed(mission: Dictionary) -> void:
 	_mission_label.text = "Auftrag erledigt: %s (+%d €)" % [String(mission.get("title", "")), int(mission.get("reward_eur", 0))]
 	_hint_label.text = ""
+
+
+# --- Missionsauswahl ---------------------------------------------------------
+# Tab oeffnet eine Liste der Auftraege, deren `requires` erfuellt sind. Ein
+# Klick startet die Mission. Bewusst eine schlichte VBox statt eines
+# Rad-Menues: keine Texturen, keine Kurven, im Test klickbar.
+
+## Oeffnet/schliesst die Auswahl. Gibt den neuen Zustand zurueck.
+func toggle_mission_menu() -> bool:
+	if mission_system == null:
+		return false
+	if _mission_panel == null:
+		_build_mission_panel()
+	_mission_open = not _mission_open
+	_mission_panel.visible = _mission_open
+	if _mission_open:
+		_refresh_mission_list()
+	# Das Menue haelt den Baum an, damit der Spieler nicht waehrend der
+	# Auswahl beschossen wird — wie beim Pausenmenue.
+	if not paused:
+		get_tree().paused = _mission_open
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _mission_open else Input.MOUSE_MODE_CAPTURED
+	return _mission_open
+
+
+func _build_mission_panel() -> void:
+	var layer := ColorRect.new()
+	layer.name = "MissionPanel"
+	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.color = Color(0.02, 0.02, 0.03, 0.72)
+	layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(layer)
+
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(420, 0)
+	box.position = Vector2(640 - 210, 220)
+	box.add_theme_constant_override("separation", 8)
+	layer.add_child(box)
+
+	var title := Label.new()
+	title.text = "Auftraege"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 28)
+	box.add_child(title)
+
+	_mission_list = VBoxContainer.new()
+	_mission_list.add_theme_constant_override("separation", 6)
+	box.add_child(_mission_list)
+
+	_mission_panel = layer
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	layer.visible = false
+
+
+func _refresh_mission_list() -> void:
+	if _mission_list == null or mission_system == null:
+		return
+	for child: Node in _mission_list.get_children():
+		child.queue_free()
+	var offen: Array[Dictionary] = mission_system.available_missions()
+	if offen.is_empty():
+		var leer := Label.new()
+		leer.text = "Keine offenen Auftraege."
+		leer.add_theme_font_size_override("font_size", 18)
+		_mission_list.add_child(leer)
+		return
+	for m: Dictionary in offen:
+		var id: String = String(m.get("id", ""))
+		var b := Button.new()
+		b.text = "%s  ·  %d EUR" % [String(m.get("title", id)), int(m.get("reward_eur", 0))]
+		b.custom_minimum_size = Vector2(420, 40)
+		b.add_theme_font_size_override("font_size", 18)
+		b.pressed.connect(_on_mission_button_pressed.bind(id))
+		_mission_list.add_child(b)
+
+
+func _on_mission_button_pressed(mission_id: String) -> void:
+	if mission_system == null:
+		return
+	if mission_system.start_mission(mission_id):
+		toggle_mission_menu()
+		show_toast("Auftrag angenommen: %s" % mission_id, 2.0)
 
 
 func set_hp(value: float) -> void:
