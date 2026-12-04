@@ -30,7 +30,7 @@
       "briefing": "Ein Taxi am Alex, Schluessel stecken. Nimm es, bevor der Fahrer zurueckkommt.",
       "objective": "steal_vehicle",
       "objective_value": 1,
-      "target_pos": [150, 1, 50],
+      "target_pos": [150, 1, 150],
       "target_radius": 24.0,
       "reward_eur": 640,
       "requires": ["alex_first_look"]

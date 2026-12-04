@@ -689,6 +689,11 @@ class GlbBuilder:
 # prozedurale Pfad bleibt vollstaendig erhalten und ist der Fallback.
 LOD2_PATH = os.path.join("data", "lod2_buildings.geojson")
 GROUND_Z = 34.0  # Berlin-Mitte, NHN; LoD2 liefert absolute Hoehen
+# Begehbare Grenzen fuer LoD2-Hoehen. Ein Gebaeude unter 3 m ist kein Haus,
+# sondern eine Kollisionsfalle; ueber ~90 m wird aus dem Grundriss ein Klotz,
+# den der Bake nicht mehr als Bauwerk darstellen kann (keine Dachform).
+MIN_BUILDING_HEIGHT = 3.0
+MAX_BUILDING_HEIGHT = 90.0
 _lod2_cache = None
 
 
@@ -739,6 +744,13 @@ def _load_lod2():
         cy = int(math.floor((wz + WORLD_HALF) / CHUNK_SIZE))
         props = feature.get("properties", {})
         height = float(props.get("height") or 12.0)
+        # Die Hoehe stand ungeprueft in der Datei. Gemessen ueber die 364
+        # Gebaeude: min 1,9 m, median 19,3 m, max 63,0 m — und 5 Gebaeude
+        # unter 3 m, also Kriechgaenge, durch die der Spieler nicht laufen
+        # kann (die Kollision ist der Kasten). Auf der anderen Seite steht ein
+        # 63-m-Klotz als voller Quader im Chunk: die echte Turmspitze fehlt,
+        # man sieht eine Kiste. Beides wird hier auf begehbare Masse gekappt.
+        height = min(max(height, MIN_BUILDING_HEIGHT), MAX_BUILDING_HEIGHT)
         # Chunk-LOKAL: Weltkoordinate minus `chunk_to_world()` — also inklusive
         # der halben Chunkbreite. Fehlte hier frueher das `+ CHUNK_SIZE * 0.5`,
         # das `chunk_to_world()` genau wegen dieser Verschiebung bekommen hat

@@ -1,3 +1,34 @@
+## Zwei Missionsziele lagen neben der Welt
+
+Nach dem Einbau der Auftragsauswahl (letzte Runde) die Ziele selbst geprüft —
+gegen die *echte* Geometrie, nicht gegen die Zahlen in der JSON:
+
+**`taxi_wars` zeigte auf (150, 1, 50).** `TrafficManager._build_routes()` legt
+die Routen auf die Chunk-Kanten, und zwar über `range(0, count, 2)` — also nur
+auf **jede zweite** (z = −750, −450, −150, 150, 450). Bei z = 50 ist die
+nächste befahrene Achse 100 m entfernt; kein Taxi wäre je dort gewesen. Das
+Ziel ist jetzt (150, 1, 150), direkt auf der Route.
+
+Beim Reparieren war der **erste Fix falsch**: ich hatte auf z = 75 gesetzt,
+in der Annahme „jede Chunk-Kante ist eine Straße" — das ist der Wert, den
+`nearest_street_point()` und `chunk_to_world()` benutzen, aber der Verkehr
+fährt nur jede zweite. Der neue Test hat den Fix in derselben Minute
+widerlegt („Ziel ist 75.0 m von der naechsten Strasse weg"). Der Test rechnet
+jetzt dasselbe Raster wie `_build_routes()`, statt eine Annahme zu
+wiederholen.
+
+**LoD2-Höhen ungeprüft.** `height` aus `data/lod2_buildings.geojson` ging
+direkt in den Bake. Gemessen über 364 Gebäude: min **1,9 m** (fünf unter 3 m —
+Kriechgänge, deren Kollision ein Kasten ist), max **63,0 m** (ein Klotz mit
+4-Eck-Grundriss). Der Bake klemmt jetzt auf 3–90 m
+(`MIN_BUILDING_HEIGHT`/`MAX_BUILDING_HEIGHT`). Der Deckel greift heute nicht
+(höchstes prozedurales Haus: 45,9 m), sichert aber gegen künftige Daten.
+
+**Tests:** `test_ziele_liegen_nicht_abseits_der_fahrbahn` (rechnet das
+Routenraster aus `WorldBuilder`-Konstanten nach) und
+`test_lod2_hoehen_sind_im_gebaeckten_chunk_begehbar` (klemmt-Quelle-roh gegen
+Baker-Konstanten, damit die beiden Dateien nicht auseinanderlaufen).
+
 ## Missionsfortschritt überlebte das Speichern nicht — und war doppelt kassierbar
 
 `SaveSystem` schreibt `GameState.missions` (id → `completed`/`active`) und

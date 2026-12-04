@@ -254,3 +254,38 @@ func test_abgeschlossene_mission_ist_nicht_wiederholbar() -> void:
 	assert_eq(GameState.money, geld, "keine zweite Belohnung")
 	assert_eq((_system.get("active_mission") as Dictionary).size(), 0,
 		"abgelehnter Start laesst keine Mission aktiv")
+
+
+func test_ziele_liegen_nicht_abseits_der_fahrbahn() -> void:
+	# `taxi_wars` zeigte auf (150, 1, 50) — 25 m neben der naechsten Strasse,
+	# und die Taxis fahren dort nie hin. Beim Reparieren die Route nachgerechnet
+	# statt geraten: `TrafficManager._build_routes()` laeuft ueber
+	# `range(0, count, 2)`, die Routen liegen also auf JEDER ZWEITEN
+	# Chunk-Kante (z = -750, -450, -150, 150, 450). Ein Ziel bei z = 75 haette
+	# wieder 75 m daneben gelegen — der erste Fix war falsch, dieser Test hat
+	# ihn widerlegt.
+	var missions: Array = _alle_missionen()
+	assert_gt(missions.size(), 0, "missions.json hat Eintraege")
+	var step: float = WorldBuilder.get_chunk_size()
+	var half: float = step * float(WorldBuilder.get_grid_dim()) * 0.5
+	var count: int = int((half * 2.0) / step)
+	var routen: Array[float] = []
+	for i in range(0, count, 2):
+		routen.append(-half + float(i) * step)
+	assert_gte(routen.size(), 4, "Routenraster ist nicht leer")
+	for m: Dictionary in missions:
+		var tp: Array = m.get("target_pos", [0, 1, 0])
+		var radius: float = float(m.get("target_radius", 6.0))
+		var abstand: float = 1e9
+		for r: float in routen:
+			abstand = minf(abstand, absf(float(tp[2]) - r))
+		if String(m.get("objective", "")) == "steal_vehicle":
+			assert_lt(abstand, radius,
+				"'%s' (steal_vehicle) muss auf einer befahrenen Achse liegen — "
+					% String(m.get("id", "?"))
+					+ "Ziel ist %.1f m von der naechsten Route weg, Radius nur %.1f m"
+					% [abstand, radius])
+		else:
+			assert_lt(abstand, 200.0,
+				"'%s' liegt %.1f m abseits der Fahrbahnen"
+					% [String(m.get("id", "?")), abstand])

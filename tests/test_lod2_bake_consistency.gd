@@ -366,3 +366,35 @@ func test_lod2_satz_hat_echte_substanz() -> void:
 	# die Artefakte die Verteilung dominierten.
 	assert_gt(hoehen[hoehen.size() / 2], 10.0,
 		"Median-Hoehe ueber 10 m, ist %.1f" % hoehen[hoehen.size() / 2])
+
+
+func test_lod2_hoehen_sind_im_gebaeckten_chunk_begehbar() -> void:
+	# Die Hoehe aus `data/lod2_buildings.geojson` ging ungeprueft in den Bake.
+	# Gemessen ueber 364 Gebaeude: min 1,9 m (fuenf unter 3 m — Kriechgaenge,
+	# die Kollision ist der Kasten) und max 63,0 m. Ein 63-m-Klotz mit
+	# 4-Eck-Grundriss ist im Chunk eine Kiste, kein Turm.
+	var doc: Variant = JSON.parse_string(
+		FileAccess.get_file_as_string(GEOJSON_PATH))
+	assert_not_null(doc, "LoD2-GeoJSON lesbar")
+	if doc == null:
+		return
+	var min_h: float = 1e9
+	var max_h: float = 0.0
+	for feature: Variant in (doc as Dictionary).get("features", []):
+		var h: float = float((feature as Dictionary)["properties"]["height"])
+		min_h = minf(min_h, h)
+		max_h = maxf(max_h, h)
+	# Rohdaten duerfen extrem sein — das ist die Realitaet der Quelle.
+	assert_lt(min_h, 3.0, "Quelle hat Gebaeude unter 3 m (war: %.1f)" % min_h)
+	# Aber der Baker klemmt sie: die Konstanten muessen in beiden Dateien
+	# zusammenpassen, sonst liefert der Bake wieder Kriechgaenge.
+	var baker: String = FileAccess.get_file_as_string("res://tools/build_chunks.py")
+	assert_true(baker.contains("MIN_BUILDING_HEIGHT = 3.0"),
+		"Baker hat eine Untergrenze")
+	assert_true(baker.contains("MAX_BUILDING_HEIGHT = 90.0"),
+		"Baker hat eine Obergrenze")
+	assert_true(baker.contains("min(max(height, MIN_BUILDING_HEIGHT), MAX_BUILDING_HEIGHT)"),
+		"und wendet beide auf die LoD2-Hoehe an")
+	assert_gt(max_h, 40.0,
+		"die Quelle hat echte Hochhaeuser (max %.1f m) — der Deckel ist relevant"
+			% max_h)

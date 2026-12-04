@@ -363,7 +363,7 @@ Skript werden **samt Teilbaum** übersprungen; eine erste Fassung verschmolz das
 Kind-Mesh trotzdem und verlor dessen Geometrie (gemessen: 10 statt 9).
 
 Nachweise: `tests/test_chunk_merger.gd` (4 Tests). Stand damals 199 Tests /
-3 325 Asserts — heute **243 Tests / 4 700 Asserts** (33 Testdateien) grün,
+3 325 Asserts — heute **245 Tests / 4 712 Asserts** (33 Testdateien) grün,
 davon 27 „Pending" (gebackene Chunks fehlen im frischen Klon, siehe
 `assets/README.md`), 0 Engine-Fehler, `gdlint` sauber.
 
@@ -543,7 +543,7 @@ Ein Feature, das nur im Code steht, zählt nicht.
 
 ---
 
-## 5. Release-Pfad — ERLEDIGT (Stand: 243 Tests / 4 700 Asserts)
+## 5. Release-Pfad — ERLEDIGT (Stand: 245 Tests / 4 712 Asserts)
 
 Drei Blocker, alle drei gefunden, weil der *frische Klon* geprüft wurde und
 nicht der Arbeitsbaum:
@@ -590,6 +590,18 @@ Laden) plus Wiederhol-Sperre.
 
 Nachweise: `test_abgeschlossene_missionen_ueberleben_das_laden`,
 `test_abgeschlossene_mission_ist_nicht_wiederholbar`.
+
+### Ziele und Höhen gegen die echte Geometrie
+
+* `taxi_wars` zeigte auf (150, 1, 50) — die Taxi-Routen laufen nur auf jeder
+  **zweiten** Chunk-Kante (`range(0, count, 2)`), bei z = 50 ist die nächste
+  Achse 100 m weg. Ziel jetzt (150, 1, 150). Der erste Fix (z = 75) war falsch
+  und wurde vom neuen Test in derselben Minute widerlegt.
+* LoD2-Höhen gingen ungeprüft in den Bake: min 1,9 m, max 63,0 m über 364
+  Gebäude. Jetzt auf 3–90 m geklemmt.
+
+Nachweise: `test_ziele_liegen_nicht_abseits_der_fahrbahn`,
+`test_lod2_hoehen_sind_im_gebaeckten_chunk_begehbar`.
 
 **Was ein Export aus dem frischen Klon bewusst nicht enthält:**
 `worlds/chunks/` (prozeduraler Fallback), `assets/textures/`,
