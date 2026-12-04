@@ -238,3 +238,19 @@ func test_erste_mission_ist_beim_spawn_nicht_schon_erfuellt() -> void:
 			% spawn.distance_to(ziel))
 	assert_gte(radius, 8.0,
 		"Radius ist kein Punktziel — man muss den Brunnen nicht millimetergenau treffen")
+
+
+func test_abgeschlossene_mission_ist_nicht_wiederholbar() -> void:
+	# `available_missions()` filtert erledigte Auftraege aus dem Menue — aber
+	# `start_mission()` prueft ihn nicht. Ein direkter Aufruf (oder ein alter
+	# Spielstand) konnte dieselbe Mission erneut starten und `_complete()`
+	# schrieb die Belohnung jedes Mal gut.
+	assert_true(_start("alex_first_look"), "erster Start")
+	_system.set("progress", 1)
+	_system.call("_complete")
+	var geld: int = GameState.money
+	assert_true(_system.call("is_completed", "alex_first_look"), "abgeschlossen")
+	assert_false(_start("alex_first_look"), "zweiter Start wird abgelehnt")
+	assert_eq(GameState.money, geld, "keine zweite Belohnung")
+	assert_eq((_system.get("active_mission") as Dictionary).size(), 0,
+		"abgelehnter Start laesst keine Mission aktiv")

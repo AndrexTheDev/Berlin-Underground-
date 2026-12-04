@@ -144,3 +144,38 @@ func test_laden_setzt_spieler_auf_geladenen_boden() -> void:
 	ChunkStreamer.reset()
 	for i in 3:
 		await get_tree().process_frame
+
+
+func test_abgeschlossene_missionen_ueberleben_das_laden() -> void:
+	# `SaveSystem` schrieb `GameState.missions` und las es zurueck — aber
+	# `MissionSystem.completed` ist ein eigener Zustand und wurde nie daraus
+	# gefuellt. Gemessen: nach F9 waren alle Auftraege wieder offen und die
+	# Belohnung erneut kassierbar.
+	GameState.reset_session()
+	var sys := MissionSystem.new()
+	add_child_autofree(sys)
+	sys.load_missions()
+	assert_true(sys.start_mission("alex_first_look"), "Mission startet")
+	sys.report_event("kill_count", 0)   # kein Einfluss, nur Reihenfolge pruefen
+	sys.set("progress", 1)
+	sys.call("_complete")
+	assert_true(sys.is_completed("alex_first_look"), "Mission abgeschlossen")
+	assert_eq(String(GameState.missions.get("alex_first_look", "")), "completed",
+		"GameState kennt den Abschluss")
+	assert_eq(sys.available_missions().size(), 2,
+		"nach alex_first_look sind genau zwei Auftraege offen")
+	assert_true(SaveSystem.save_game("gut_mission"))
+	# Frisches System simulieren: Zustand weg, dann laden.
+	sys.load_missions()
+	sys.set("completed", {})
+	sys.set("active_mission", {})
+	assert_false(sys.is_completed("alex_first_look"), "vor dem Laden ist nichts abgeschlossen")
+	assert_true(SaveSystem.load_game("gut_mission", Callable()))
+	sys.restore_from_game_state()
+	assert_true(sys.is_completed("alex_first_look"),
+		"nach dem Laden ist die Mission wieder abgeschlossen")
+	assert_eq(sys.available_missions().size(), 2,
+		"und nicht wieder anwaehlbar (keine doppelte Belohnung)")
+	assert_false(sys.start_mission("alex_first_look"),
+		"eine bezahlte Mission laesst sich nicht erneut starten")
+	SaveSystem.delete_save("gut_mission")

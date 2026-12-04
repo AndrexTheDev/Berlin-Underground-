@@ -363,7 +363,7 @@ Skript werden **samt Teilbaum** übersprungen; eine erste Fassung verschmolz das
 Kind-Mesh trotzdem und verlor dessen Geometrie (gemessen: 10 statt 9).
 
 Nachweise: `tests/test_chunk_merger.gd` (4 Tests). Stand damals 199 Tests /
-3 325 Asserts — heute **240 Tests / 4 681 Asserts** (33 Testdateien) grün,
+3 325 Asserts — heute **243 Tests / 4 700 Asserts** (33 Testdateien) grün,
 davon 27 „Pending" (gebackene Chunks fehlen im frischen Klon, siehe
 `assets/README.md`), 0 Engine-Fehler, `gdlint` sauber.
 
@@ -543,7 +543,7 @@ Ein Feature, das nur im Code steht, zählt nicht.
 
 ---
 
-## 5. Release-Pfad — ERLEDIGT (Stand: 240 Tests / 4 681 Asserts)
+## 5. Release-Pfad — ERLEDIGT (Stand: 243 Tests / 4 700 Asserts)
 
 Drei Blocker, alle drei gefunden, weil der *frische Klon* geprüft wurde und
 nicht der Arbeitsbaum:
@@ -579,6 +579,17 @@ im Spiel nie erreicht wird:
 Nachweise: `test_missionsmenue_listet_und_startet_einen_auftrag`,
 `test_steal_vehicle_ziel_ist_erreichbar` (nimmt den echten Signalweg, nicht
 `report_event` — ein Test gegen die Methode wäre grün geblieben).
+
+### Missionsfortschritt im Spielstand
+
+`GameState.missions` wurde gespeichert und geladen, `MissionSystem.completed`
+nie daraus gefüllt — nach F9 waren alle Aufträge wieder offen. Beim Reparieren
+zeigte sich, dass `start_mission()` auch `completed` nicht prüfte: **320 € pro
+Klick**. Jetzt `restore_from_game_state()` (aus `setup()` und nach jedem
+Laden) plus Wiederhol-Sperre.
+
+Nachweise: `test_abgeschlossene_missionen_ueberleben_das_laden`,
+`test_abgeschlossene_mission_ist_nicht_wiederholbar`.
 
 **Was ein Export aus dem frischen Klon bewusst nicht enthält:**
 `worlds/chunks/` (prozeduraler Fallback), `assets/textures/`,

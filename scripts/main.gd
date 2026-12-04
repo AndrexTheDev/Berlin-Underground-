@@ -242,6 +242,10 @@ func _load_game() -> void:
 			hud.call("show_toast", "Kein Spielstand")
 		return
 	var ok: bool = SaveSystem.load_game("slot1", _apply_saved_position)
+	if ok and missions != null:
+		# Ohne das blieben abgeschlossene Auftraege nach dem Laden wieder
+		# offen (und die Belohnung erneut kassierbar).
+		missions.restore_from_game_state()
 	if ok and hud != null and hud.has_method("show_toast"):
 		hud.call("show_toast", "Spiel geladen")
 

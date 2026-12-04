@@ -1,3 +1,29 @@
+## Missionsfortschritt überlebte das Speichern nicht — und war doppelt kassierbar
+
+`SaveSystem` schreibt `GameState.missions` (id → `completed`/`active`) und
+liest es beim Laden zurück. `MissionSystem.completed` ist aber ein **eigener**
+Zustand und wurde nie daraus gefüllt. Nach F5 → F9 waren also alle vier
+Aufträge wieder offen, obwohl das Geld für sie auf dem Konto lag.
+
+Beim Reparieren fiel der zweite Teil auf: `start_mission()` prüfte nur
+`requires`, nicht `completed`. `available_missions()` filtert erledigte
+Aufträge aus dem Menü — der direkte Aufruf kam trotzdem durch, und
+`_complete()` bucht die Belohnung jedes Mal. Mit dem wiederhergestellten
+Spielstand wäre das ein Geld-Automat gewesen: **320 € pro Klick**.
+
+**Behoben:**
+
+* `MissionSystem.restore_from_game_state()`, aufgerufen aus `setup()` und nach
+  `SaveSystem.load_game()`. Laufende Missionen werden bewusst **nicht**
+  wiederaufgenommen: Zähler und Zwischenposition stehen nicht im Spielstand,
+  ein halb wiederhergestellter Auftrag wäre schlimmer als ein abgebrochener.
+* `start_mission()`: `if completed.has(mission_id): return false`.
+
+**Tests:** `test_abgeschlossene_missionen_ueberleben_das_laden`
+(`test_save_system.gd`) und `test_abgeschlossene_mission_ist_nicht_wiederholbar`
+(`test_mission_chain.gd`). Der zweite entstand, weil der erste beim ersten
+Lauf sofort rot war — der Test hat seinen eigenen zweiten Befund produziert.
+
 ## Die erste Mission des Spiels war beim Start schon erfüllt
 
 Nach dem Einbau der Auftragsauswahl die Kette einmal von Hand durchgerechnet:

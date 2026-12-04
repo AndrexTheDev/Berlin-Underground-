@@ -43,6 +43,28 @@ var player: Node3D = null
 func setup(p: Node3D) -> void:
 	player = p
 	load_missions()
+	# `SaveSystem` schreibt `GameState.missions` (id -> "completed"/"active")
+	# und liest es beim Laden zurueck — aber `MissionSystem.completed` ist ein
+	# eigener Zustand und wurde nie daraus gefuellt. Gemessen: nach F9 waren
+	# alle vier Auftraege wieder offen, der Fortschritt der laufenden Mission
+	# weg, und `start_mission()` waere fuer bereits bezahlte Auftraege wieder
+	# moeglich gewesen (doppelte Belohnung).
+	restore_from_game_state()
+
+
+## Uebernimmt den gespeicherten Missionsstand. Wird von `setup()` und nach
+## einem Ladevorgang aufgerufen. Laufende Missionen werden bewusst NICHT
+## wieder aufgenommen: der Zwischenstand (Zaehler, Position) ist nicht im
+## Spielstand — ein halb wiederhergestellter Auftrag waere schlimmer als ein
+## abgebrochener. Sie gelten als "abandoned" und sind erneut waehlbar.
+func restore_from_game_state() -> void:
+	completed.clear()
+	active_mission = {}
+	progress = 0
+	counter_events.clear()
+	for id: Variant in GameState.missions.keys():
+		if String(GameState.missions[id]) == "completed":
+			completed[String(id)] = true
 
 
 func load_missions() -> void:
@@ -86,6 +108,13 @@ func start_mission(mission_id: String) -> bool:
 		# erfuelltes `requires` — gemessen: "kotti_prophet" liess sich ohne
 		# "alex_first_look" starten (return true). Das Missionsrad war damit
 		# wirkungslos, das HUD zeigte nur die erste Mission.
+		# Eine bereits bezahlte Mission ist nicht wiederholbar. `available_
+		# missions()` filtert sie zwar aus dem Menue, der direkte Aufruf kam
+		# aber durch — und `_complete()` schreibt die Belohnung jedes Mal gut.
+		# Gemessen: nach dem Laden war `start_mission("alex_first_look")` erneut
+		# true, 320 EUR pro Klick.
+		if completed.has(mission_id):
+			return false
 		if not _requirements_met(m):
 			return false
 		if not active_mission.is_empty():
