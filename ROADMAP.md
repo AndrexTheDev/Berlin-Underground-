@@ -363,9 +363,9 @@ Skript werden **samt Teilbaum** übersprungen; eine erste Fassung verschmolz das
 Kind-Mesh trotzdem und verlor dessen Geometrie (gemessen: 10 statt 9).
 
 Nachweise: `tests/test_chunk_merger.gd` (4 Tests). Stand damals 199 Tests /
-3 325 Asserts — heute **236 Tests / 4 612 Asserts** (33 Testdateien) grün,
+3 325 Asserts — heute **238 Tests / 4 664 Asserts** (33 Testdateien) grün,
 davon 27 „Pending" (gebackene Chunks fehlen im frischen Klon, siehe
-`assets/README.md`), `gdlint` sauber für `scripts/`, `tests/`, `tools/`.
+`assets/README.md`), 0 Engine-Fehler, `gdlint` sauber.
 
 ### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur — ERLEDIGT
 
@@ -540,3 +540,32 @@ sind echt, vermessen und stehen an ihrem Platz".
 
 Jeder Punkt wird erst begonnen, wenn der vorherige **gemessen** abgenommen ist.
 Ein Feature, das nur im Code steht, zählt nicht.
+
+---
+
+## 5. Release-Pfad — ERLEDIGT (Stand: 238 Tests / 4 664 Asserts)
+
+Drei Blocker, alle drei gefunden, weil der *frische Klon* geprüft wurde und
+nicht der Arbeitsbaum:
+
+| Blocker | Wirkung | Behebung |
+|---|---|---|
+| `buses/default_bus_layout` zeigt auf gitignorierte, nirgends erzeugte Datei | **kein Ton im Release**, Tests trotzdem grün | `audio_director.gd::_ensure_sfx_bus()` legt den Bus zur Laufzeit an |
+| `scaling_3d/mode=1` (FSR1) im Mobile-Renderer | Godot verwirft den Modus bei jedem Start; `scale = 0.85` (der dokumentierte Performance-Hebel) wirkt nicht | `mode=0` (Bilinear) + Test Renderer × Upscaler |
+| `export_presets.cfg` gitignored, `geojson` ist für Godot ein `TextFile` | Release hätte **ohne LoD2** gebaut, mit prozeduralen Ersatzgebäuden | `export_presets.example.cfg` mit `include_filter` |
+
+Gemeinsam ist allen drei: eine Konfiguration, die niemand liest, ein Log, das
+niemand liest, eine Suite, die beides nicht abdeckt. Deshalb sind die
+Gegenmaßnahmen Tests, nicht Kommentare:
+
+* `test_projektdatei_verweist_nur_auf_vorhandene_pfade` — jeder `res://`-Pfad
+  in `project.godot` gegen das Dateisystem,
+* `test_sfx_bus_existiert_und_die_pool_player_haengen_daran`,
+* `test_projektdatei_setzt_keinen_upscaler_den_der_renderer_verwirft`,
+* `test_export_vorlage_nennt_alle_laufzeit_daten`.
+
+**Was ein Export aus dem frischen Klon bewusst nicht enthält:**
+`worlds/chunks/` (prozeduraler Fallback), `assets/textures/`,
+`assets/audio/`. Gemessen: PCK 2 406 568 B mit `include_filter` +
+`exclude_filter="tests/*"`, 0 `res://tests/` im Log. Details in
+`RUN_AND_OPTIMIZE.md`, Abschnitt 5b.
