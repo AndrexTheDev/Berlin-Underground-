@@ -1,3 +1,38 @@
+## Drei Systeme griffen auf Nodes zu, die gerade nicht im Baum waren
+
+Der Spielstand-Ladevorgang war nie als Ganzes getestet: `test_save_system`
+prüfte `SaveSystem` gegen den `GameState`, aber nicht den Pfad
+„Position setzen → Chunk nachladen → Boden hält". Der neue Test
+`test_laden_setzt_spieler_auf_geladenen_boden` springt dafür an eine entfernte
+Stelle (600, 5, −600), speichert, geht zurück zur Mitte, lädt — und beobachtet
+120 Physik-Frames. Ergebnis: **richtig** (sinkt von 4,96 m auf 0,00 m, fällt
+nicht durch), aber der Test wurde rot.
+
+Der Grund war kein Testfehler, sondern **16 Engine-Fehler pro Lauf** aus drei
+Stellen, die alle dasselbe falsch machten — `global_transform` /
+`global_position` auf Nodes, die kurzzeitig **nicht im Baum** sind:
+
+| Stelle | Folge |
+|---|---|
+| `prop_batcher._sync_batches()` | Prop landet als **Null-Matrix** im MultiMesh — unsichtbar am Ursprung |
+| `prop_batcher._compact()` | dasselbe beim Kompaktieren nach dem Austragen |
+| `prop_culler._consider()` | `global_position` liefert (0,0,0) → Prop gilt als „weit weg" und wird dauerhaft ausgeblendet |
+| `transit_network._viewer_position()` | Schild zeigt auf den Alexanderplatz statt an den eigenen Schacht |
+
+Godot liefert in diesem Fall `Transform3D()` statt einer Ausnahme — der Fehler
+ist also **still**: nichts stürzt ab, Objekte verschwinden nur. Genau deshalb
+ist er nie aufgefallen; sichtbar wurde er erst, als ein Test die Welt an eine
+andere Stelle *verlegte* statt sie nur aufzubauen.
+
+**Wichtig bei der Behebung:** Beim Batcher reicht `continue` nicht. Ein Prop,
+der den Baum verlässt, würde sonst als eingefrorene Kopie an der alten Stelle
+stehen bleiben — er muss **ausgetragen** werden (`_waking.append(prop)`), nicht
+übersprungen. Beim Culler ist `return false` dagegen richtig: der Prop bleibt
+unangetastet, bis er wieder im Baum ist.
+
+Stand danach: **234 Tests, 4 942 Asserts, beide Renderer, 0 Engine-Fehler,
+zwei Läufe hintereinander.**
+
 ## Es gab keinen Weg, das Spiel zu beenden
 
 Audit der Laufzeit statt der Tests: `main.tscn` headless gestartet und alle

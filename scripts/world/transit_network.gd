@@ -749,7 +749,11 @@ func _viewer_position() -> Vector3:
 	var players := tree.get_nodes_in_group("player")
 	if not players.is_empty():
 		var p: Node3D = players[0] as Node3D
-		if p != null and is_instance_valid(p):
+		# `is_inside_tree()` mitpruefen: waehrend eines Szenenabbaus steht der
+		# Spieler kurz ausserhalb des Baums, `global_position` warnt dann
+		# ("Condition !is_inside_tree()") und liefert (0,0,0) — das Schild
+		# wuerde auf den Alexanderplatz statt an den eigenen Schacht zeigen.
+		if p != null and is_instance_valid(p) and p.is_inside_tree():
 			return p.global_position
 	var cam := get_viewport().get_camera_3d() if get_viewport() != null else null
 	if cam != null:

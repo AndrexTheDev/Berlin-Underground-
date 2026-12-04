@@ -123,6 +123,12 @@ func step_batched() -> int:
 func _consider(prop: Node3D, origin: Vector3) -> bool:
 	if prop == null or not is_instance_valid(prop) or prop.is_queued_for_deletion():
 		return false
+	# Props eines gerade nachladenden Chunks haengen kurzzeitig NICHT im Baum.
+	# `global_position` warnt dann ("Condition !is_inside_tree()") und liefert
+	# (0,0,0) — der Prop wuerde als "weit weg" ausgeblendet und bliebe es.
+	# Gemessen beim Laden eines Spielstands in einen entfernten Bereich.
+	if not prop.is_inside_tree():
+		return false
 	# Der Batcher zeichnet nur, was der Culler sichtbar laesst.
 	if not _culled.has(prop.get_instance_id()):
 		if batcher != null:

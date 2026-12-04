@@ -87,3 +87,60 @@ func test_loeschen() -> void:
 	SaveSystem.save_game(SLOT)
 	assert_true(SaveSystem.delete_save(SLOT), "loeschen")
 	assert_false(SaveSystem.has_save(SLOT), "danach weg")
+
+
+## Der Ladevorgang im echten Spiel: `main.gd::_load_game()` setzt die Position
+## auf einen Punkt, dessen Chunk noch nicht geladen ist. Ohne
+## `ChunkStreamer.force_load_at()` faellt der Spieler danach ins Nichts.
+##
+## Die Unit-Tests oben pruefen nur `SaveSystem` gegen den GameState — der
+## Zusammenspiel-Pfad (Position setzen + Chunk nachladen + Boden halten) wurde
+## nie geprueft. Gemessen fuers Testziel (600, 5, -600): Chunk (9,0) wird
+## geladen, der Spieler sinkt von 4,96 m auf 0,00 m und bleibt oben.
+
+func test_laden_setzt_spieler_auf_geladenen_boden() -> void:
+	# Sonst traegt der Autoload die Buchhaltung der vorherigen Szene (Props, die
+	# mit ihr gestorben sind) und der Batcher laeuft ueber Leichen. Gemessen:
+	# 8 Warnungen aus `_sync_batches`, die GUT diesem Test zuschreibt.
+	ChunkStreamer.reset()
+	var main: Node = load("res://scenes/main.tscn").instantiate()
+	add_child_autofree(main)
+	for i in 120:
+		await get_tree().process_frame
+	var player: CharacterBody3D = main.get("player") as CharacterBody3D
+	assert_not_null(player, "Spieler existiert")
+	if player == null:
+		return
+	player.global_position = Vector3(600, 5, -600)
+	for i in 5:
+		await get_tree().physics_frame
+	main.call("_save_game")
+	assert_true(SaveSystem.has_save("slot1"), "Spielstand liegt auf der Platte")
+
+	# Weg vom Ziel, damit der Unterschied messbar ist.
+	player.global_position = Vector3(0, 5, 0)
+	for i in 20:
+		await get_tree().process_frame
+	main.call("_load_game")
+	await get_tree().process_frame
+	var geladen: Vector3 = player.global_position
+	assert_almost_eq(geladen.x, 600.0, 1.0, "x kommt aus dem Spielstand")
+	assert_almost_eq(geladen.z, -600.0, 1.0, "z kommt aus dem Spielstand")
+
+	# Entscheidend: haelt der Boden nach dem Sprung in einen noch nicht
+	# gestreamten Bereich? Ohne Nachladen faellt der Spieler hier durch.
+	var tiefster: float = 9999.0
+	for i in 120:
+		await get_tree().physics_frame
+		tiefster = minf(tiefster, player.global_position.y)
+	assert_gt(tiefster, -5.0,
+		"Spieler faellt nach dem Laden nicht ins Nichts (tiefster Punkt %.2f)"
+			% tiefster)
+	assert_lt(absf(player.global_position.y), 2.0,
+		"und steht auf dem Boden (y = %.2f)" % player.global_position.y)
+	# Aufraeumen wie in test_chunk_collision: die Chunks haengen am Autoload,
+	# nicht an der Testszene. Bleiben sie stehen, laeuft der Renderer beim
+	# Abbau ueber freigegebene Meshes ("Parameter m is null").
+	ChunkStreamer.reset()
+	for i in 3:
+		await get_tree().process_frame

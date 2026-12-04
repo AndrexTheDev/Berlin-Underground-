@@ -139,6 +139,18 @@ func _sync_batches() -> void:
 			var prop := value as PhysicsProp3D
 			if prop == null:
 				continue
+			# Props in einem gerade nachladenden Chunk haengen kurzzeitig NICHT im
+			# Baum. `global_transform` warnt dann ("Condition !is_inside_tree()")
+			# und liefert `Transform3D()` — der Prop landet als Null-Transform im
+			# Batch. Gemessen beim Laden eines Spielstands in einen entfernten
+			# Bereich: 74 Warnungen, und GUT zaehlt jede als Testfehler.
+			#
+			# NICHT nur ueberspringen: ein Prop, der den Baum verlaesst, wuerde
+			# sonst dauerhaft als eingefrorene Kopie an der alten Stelle stehen
+			# bleiben. Erst austragen, dann nachziehen.
+			if not prop.is_inside_tree():
+				_waking.append(prop)
+				continue
 			var xf: Transform3D = prop.global_transform
 			_write(multimesh, slot,
 				prop, Transform3D(xf.basis.orthonormalized() * Basis.from_scale(_size_of(prop, batch)), xf.origin))
@@ -439,6 +451,11 @@ func _compact(key: StringName) -> void:
 			survivors.append(prop)
 	for i in survivors.size():
 		var prop := survivors[i] as Node3D
+		# Wie in `_sync_batches`: ein Prop kann gueltig, aber gerade nicht im
+		# Baum sein (Chunk im Nachladen). `global_transform` warnt dann und
+		# liefert `Transform3D()`; der Prop bekommt eine Null-Matrix.
+		if not prop.is_inside_tree():
+			continue
 		var xf: Transform3D = prop.global_transform
 		_write(multimesh, i, prop,
 			Transform3D(xf.basis.orthonormalized() * Basis.from_scale(_size_of(prop, batch)), xf.origin))
