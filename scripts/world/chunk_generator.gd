@@ -118,7 +118,13 @@ func _ground_material() -> StandardMaterial3D:
 	# Prozedurierte Asphalt-Textur (256 px, ~0,3 ms): auf einer Onboard-GPU
 	# billiger als eine geladene 2K-Karte (16 MB) und passt farblich zu nassem
 	# Berliner Wetter statt zu hellem Wuestenasphalt.
-	mat.albedo_texture = ProceduralTextures.asphalt(256, false)
+	# ECHTE PBR-Karte statt prozeduralem Grau: `PbrTextures.apply` setzt Albedo,
+	# Normal und Rauheit aus `assets/textures/asphalt021_*` (CC0, ambientCG).
+	# Vorher hatte der Asphalt nur ein Albedo — ohne Normal bricht das Licht
+	# nicht an Korn und Flicken, und die Fahrbahn sah aus wie graue Pappe.
+	# Fehlt die Datei (Thin-Repo), bleibt es beim prozeduralen Muster.
+	if not PbrTextures.apply(mat, "asphalt021"):
+		mat.albedo_texture = ProceduralTextures.asphalt(256, false)
 	mat.albedo_color = Color(0.62, 0.63, 0.66)
 	mat.roughness = 0.94
 	mat.metallic = 0.0
@@ -145,7 +151,11 @@ func _side_street_material() -> StandardMaterial3D:
 	if _shared_materials.has("side_street"):
 		return _shared_materials["side_street"]
 	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = ProceduralTextures.cobblestone(256)
+	# Kopfsteinpflaster: `bricks066` ist eine unregelmaessige Ziegel-/Pflaster-
+	# karte und kommt dem Berliner Kleinpflaster naeher als das alte prozedurale
+	# Rautenmuster — vor allem bringt sie ein Normal mit.
+	if not PbrTextures.apply(mat, "bricks066"):
+		mat.albedo_texture = ProceduralTextures.cobblestone(256)
 	# Berliner Pflaster ist grau-braun, nicht sandgelb; die Textur bringt nur
 	# Korn und Fugen, die Farbe kommt hier.
 	mat.albedo_color = Color(0.52, 0.50, 0.47)
@@ -284,7 +294,20 @@ func _facade_material(style: StringName) -> StandardMaterial3D:
 	# weiter aus der Vertex-Farbe (jede Parzelle ihre), die Textur liefert nur
 	# Flecken und Schmutzfahnen. So bleibt die Farbvarianz erhalten, aber die
 	# Wand ist keine flache Flaeche mehr.
-	mat.albedo_texture = ProceduralTextures.plaster(128)
+	# Fassade: echte Putz-/Klinkerkarte mit Normal. Die Parzellenfarbe kommt
+	# weiter aus der Vertex-Farbe (`vertex_color_use_as_albedo`), die Textur
+	# liefert Korn, Fugen und Schmutz — vorher war die Wand nur ein Flecken-
+	# muster ohne Relief.
+	match style:
+		&"klinker":
+			if not PbrTextures.apply(mat, "bricks066"):
+				mat.albedo_texture = ProceduralTextures.plaster(128)
+		&"plattenbau":
+			if not PbrTextures.apply(mat, "concrete012"):
+				mat.albedo_texture = ProceduralTextures.plaster(128)
+		_:
+			if not PbrTextures.apply(mat, "concrete012"):
+				mat.albedo_texture = ProceduralTextures.plaster(128)
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.82
 	mat.metallic = 0.02

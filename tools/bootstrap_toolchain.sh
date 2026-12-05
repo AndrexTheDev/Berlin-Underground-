@@ -166,6 +166,8 @@ for arg in "$@"; do
   case "$arg" in
     --version) echo "0.29.2"; exit 0 ;;
     --exists)  exit 1 ;;
+    --cflags|--libs) exit 0 ;;
+    --modversion) echo "0.0.0"; exit 0 ;;
   esac
 done
 exit 1
@@ -179,6 +181,11 @@ STUB
   # Schalter unerreichbar). Deshalb den Fingerprint aus den Bau-Optionen
   # mitschreiben und bei Abweichung einmal sauber neu bauen.
   local stamp="$src/.build-options"
+  # GEMESSEN in dieser Umgebung: `x11=no wayland=no d3d12=no metal=no` kennt
+  # Godot 4.7.2 NICHT mehr. scons bricht dann mit
+  #   ERROR: Invalid target platform "linuxbsd".
+  # ab, und zwar BEVOR irgendetwas kompiliert wird — der Fehler sieht aus wie
+  # ein fehlendes Modul, ist aber ein unbekanntes Flag.
   local want="linuxbsd target=editor vulkan=no opengl3=no nav2d nav3d deprecated=yes lto=none optimize=size"
   if [ -f "$stamp" ] && [ "$(cat "$stamp")" != "$want" ]; then
     echo "[toolchain] Bau-Optionen geaendert -> Objekte verwerfen"
@@ -190,7 +197,7 @@ STUB
   ( cd "$src/godot-$GODOT_VERSION" && \
     PATH="$TC/bin:$PATH" "$PY_VENV/bin/scons" -j2 \
       platform=linuxbsd target=editor \
-      vulkan=no opengl3=no x11=no wayland=no d3d12=no metal=no \
+      vulkan=no opengl3=no \
       lto=none optimize=size debug_symbols=no \
       tests=no \
       module_navigation_2d_enabled=yes \

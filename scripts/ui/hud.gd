@@ -9,6 +9,10 @@ extends CanvasLayer
 var player: Node3D = null
 var mission_system: MissionSystem = null
 var police: PoliceDirector = null
+## Zug-System (OePNV). Wird von `main.gd` gesetzt; null ist erlaubt.
+var transit_ride: Node3D = null
+## Gang-System (Rekrutierung). Wird von `main.gd` gesetzt; null ist erlaubt.
+var gang: Node = null
 
 var _minimap: Control = null
 var _hp_bar: ProgressBar = null
@@ -24,6 +28,10 @@ var _clock_label: Label = null
 var _toast_until: int = 0
 var _toast_saved_text: String = ""
 var _crosshair: Control = null
+## Gang-Leiste (unten links ueber der HP): Name + Leben je Mitglied.
+var _gang_label: Label = null
+## Zeile fuer den OePNV-Zustand (am Bahnsteig / im Zug / naechster Halt).
+var _transit_label: Label = null
 ## Wird vom Pausenmenue ausgeloest; `main.gd` haengt sich daran.
 signal pause_save_requested()
 ## Missionsauswahl: `start_mission()` hatte vorher KEINEN Aufrufer ausserhalb
@@ -139,6 +147,25 @@ func _build_ui() -> void:
 	_clock_label.modulate = Color(0.92, 0.90, 0.78)
 	root.add_child(_clock_label)
 
+	# --- Gang-Leiste (ueber dem HP-Balken, links)
+	_gang_label = Label.new()
+	_gang_label.name = "Gang"
+	_gang_label.position = Vector2(24, 720 - minimap_size - 132)
+	_gang_label.size = Vector2(300, 66)
+	_gang_label.add_theme_font_size_override("font_size", 14)
+	_gang_label.modulate = Color(0.78, 0.86, 0.95)
+	root.add_child(_gang_label)
+
+	# --- OePNV-Zeile (unten Mitte, ueber der Missionszeile)
+	_transit_label = Label.new()
+	_transit_label.name = "Transit"
+	_transit_label.position = Vector2(320, 640)
+	_transit_label.size = Vector2(640, 26)
+	_transit_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_transit_label.add_theme_font_size_override("font_size", 16)
+	_transit_label.modulate = Color(0.95, 0.85, 0.45)
+	root.add_child(_transit_label)
+
 	_fps_label = Label.new()
 	_fps_label.position = Vector2(24, 46)
 	_fps_label.add_theme_font_size_override("font_size", 14)
@@ -220,7 +247,57 @@ func _process(delta: float) -> void:
 		police_officers,
 	]
 	_update_weapon_text()
+	_update_gang_text()
+	_update_transit_text()
 	_minimap.queue_redraw()
+
+
+## Gang-Leiste: je Mitglied Name, Leben und Abschuesse. Ohne Gang bleibt die
+## Zeile leer (kein Platzhalter — das HUD soll nicht rauschen).
+func _update_gang_text() -> void:
+	if _gang_label == null:
+		return
+	if gang == null or not is_instance_valid(gang) or not gang.has_method("roster"):
+		_gang_label.text = ""
+		return
+	var rows: Array = gang.call("roster")
+	if rows.is_empty():
+		_gang_label.text = "Gang: - (G rekrutiert, %d EUR)" % int(GangSystem.COST)
+		return
+	var lines: Array[String] = ["Gang (%d/%d):" % [rows.size(), int(GangSystem.MAX_MEMBERS)]]
+	for row: Dictionary in rows:
+		lines.append("  %s  %d HP  %d Kills" % [
+			String(row.get("name", "")),
+			int(round(float(row.get("health", 0.0)))),
+			int(row.get("kills", 0)),
+		])
+	_gang_label.text = "\n".join(lines)
+
+
+## OePNV-Zeile: im Zug den naechsten Halt, am Bahnsteig die Einladung
+## einzusteigen. Ausserhalb des Netzes bleibt sie leer — der Spieler soll
+## nicht dauerhaft "U-Bahn" lesen, wenn keine in der Naehe ist.
+func _update_transit_text() -> void:
+	if _transit_label == null:
+		return
+	if transit_ride == null or not is_instance_valid(transit_ride):
+		_transit_label.text = ""
+		return
+	var state: String = String(transit_ride.get("state"))
+	if state == "moving":
+		_transit_label.text = "U-Bahn faehrt — naechster Halt ..."
+		return
+	if state == "dwell" and transit_ride.get("rider") != null:
+		_transit_label.text = "U-Bahn haelt — F zum Aussteigen"
+		return
+	if player == null or not is_instance_valid(player):
+		_transit_label.text = ""
+		return
+	var line: String = String(transit_ride.call("line_at", player.global_position))
+	if line.is_empty():
+		_transit_label.text = ""
+	else:
+		_transit_label.text = "Linie %s — F zum Einsteigen" % line
 
 
 func _update_weapon_text() -> void:

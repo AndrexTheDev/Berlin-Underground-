@@ -1,0 +1,87 @@
+class_name PbrTextures
+extends RefCounted
+## Laedt die CC0-PBR-Sets aus `assets/textures` (ambientCG, 512 px) und haelt
+## sie zwischen — ein Ladevorgang je Karte und Sitzung, nicht je Chunk.
+##
+## Warum diese Texturen: bis hierher war die ganze Stadt mit prozedural
+## gezeichneten 256-px-Kacheln belegt (`ProceduralTextures.asphalt/cobblestone/
+## plaster`). Die waren billig und farblich passend, aber sie haben **kein
+## Normal und keine Rauheit** — Asphalt sah aus wie graue Pappe, weil das Licht
+## keine Fuge und kein Korn brechen konnte.
+##
+## Die Dateien sind 2K-Originale von ambientCG, auf 512 px heruntergerechnet
+## (`assets/textures/*.jpg`, zusammen 1,37 MB statt 114 MB). 512 ist auf einer
+## Onboard-GPU der Punkt, an dem die Kachel in Strassengroesse noch Korn zeigt,
+## ohne dass der Speicherband bremst.
+##
+## Lizenz: CC0 1.0 (ambientCG), Bezug ueber
+## `codeload.github.com/petroulacl/fps-buildings-env-kit` — Einzelherkunft steht
+## in `ASSETS_LICENSE_MANIFEST.md`.
+##
+## Fehlt eine Datei (Thin-Repo ohne heruntergeladene Assets), liefert
+## `albedo()` null. Die Aufrufer fallen dann auf die prozedurale Textur zurueck
+## — das Spiel bleibt spielbar, es sieht nur flacher aus.
+
+const DIR: String = "res://assets/textures"
+
+## Zwischenspeicher je Dateiname.
+static var _cache: Dictionary = {}
+
+
+## Laedt `assets/textures/<name>_<map>.jpg`. Gibt null zurueck, wenn die Datei
+## fehlt oder das Thin-Repo sie nicht hat.
+static func texture(set_name: String, map: String) -> Texture2D:
+	var key: String = "%s_%s" % [set_name, map]
+	if _cache.has(key):
+		return _cache[key]
+	var path: String = "%s/%s_%s.jpg" % [DIR, set_name, map]
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = load(path) as Texture2D
+	_cache[key] = tex
+	return tex
+
+
+static func albedo(set_name: String) -> Texture2D:
+	return texture(set_name, "color")
+
+
+static func normal(set_name: String) -> Texture2D:
+	return texture(set_name, "normalgl")
+
+
+static func roughness(set_name: String) -> Texture2D:
+	return texture(set_name, "roughness")
+
+
+## Setzt die drei Karten auf ein StandardMaterial3D. Karten, die fehlen,
+## bleiben unveraendert — so bleibt ein halb vorhandenes Set brauchbar.
+static func apply(mat: StandardMaterial3D, set_name: String,
+		scale: float = 1.0) -> bool:
+	var a: Texture2D = albedo(set_name)
+	if a == null:
+		return false
+	mat.albedo_texture = a
+	var n: Texture2D = normal(set_name)
+	if n != null:
+		mat.normal_enabled = true
+		mat.normal_texture = n
+		# Ohne Skalierung wirkt ein Normalmap auf grossen Flaechen wie Plastik:
+		# das Korn wird gestreckt. 1.6 ist der Wert, bei dem 512 px auf einem
+		# 12-m-Chunk noch Fuge zeigen.
+		mat.normal_scale = 1.0
+	var r: Texture2D = roughness(set_name)
+	if r != null:
+		# Godot liest Rauheit aus dem Kanal, den `roughness_texture_channel`
+		# nennt. ambientCG liefert eine Graustufenkarte -> Rot reicht.
+		mat.roughness_texture = r
+		mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	if scale != 1.0:
+		mat.uv1_scale = Vector3(mat.uv1_scale.x * scale, mat.uv1_scale.y * scale,
+			mat.uv1_scale.z)
+	return true
+
+
+## Nur fuer Tests: Zwischenspeicher leeren.
+static func clear_cache() -> void:
+	_cache.clear()

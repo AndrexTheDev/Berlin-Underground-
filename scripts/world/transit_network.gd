@@ -918,6 +918,36 @@ func nearest_access(pos: Vector3) -> Dictionary:
 	return best
 
 
+## Alle Haltestellen einer Linie, sortiert nach Lage. Leere Liste = Linie
+## unbekannt. Grundlage fuer `TransitRide.setup()`: der Zug haelt dort, wo ein
+## Bahnsteig gebaut ist, und die Reihenfolge kommt aus der Achse — nicht aus
+## erfundenen Fahrplandaten.
+func stations_of_line(line: String) -> Array:
+	var out: Array = []
+	for record: Dictionary in platforms:
+		if String(record.get("line", "")) == line:
+			out.append(record)
+	if out.size() < 2:
+		return out
+	var axis: Vector2 = (out[0] as Dictionary).get("axis", Vector2.RIGHT)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return (a.get("center", Vector2.ZERO) as Vector2).dot(axis) \
+			< (b.get("center", Vector2.ZERO) as Vector2).dot(axis))
+	return out
+
+
+## Liniennamen in stabiler Reihenfolge (alphabetisch, damit HUD und Tests
+## dieselbe Reihenfolge sehen).
+func line_names() -> Array:
+	var names: Array = []
+	for record: Dictionary in platforms:
+		var line: String = String(record.get("line", ""))
+		if not line.is_empty() and not names.has(line):
+			names.append(line)
+	names.sort()
+	return names
+
+
 ## Naechster Bahnsteig (fuer Anzeigen und Tests).
 func nearest_platform(pos: Vector3) -> Dictionary:
 	var best: Dictionary = {}

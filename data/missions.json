@@ -213,6 +213,233 @@
           }
         ]
       }
+    },
+    {
+      "id": "u2_mitfahrer",
+      "title": "U2, letzter Wagen",
+      "briefing": "Der Kontakt steigt am Alex in die U2. Fahr drei Stationen mit — er redet nur, wenn der Zug faehrt.",
+      "objective": "ride_transit",
+      "objective_value": 3,
+      "target_pos": [
+        0,
+        1,
+        0
+      ],
+      "target_radius": 20.0,
+      "reward_eur": 520,
+      "requires": [
+        "alex_first_look"
+      ],
+      "scene": {
+        "note": "Alexanderplatz, Bahnsteig U2: Pendler und ein Kontaktmann. Wer einsteigt, merkt erst unter der Erde, dass er beobachtet wird.",
+        "actors": [
+          {
+            "id": "Kontakt",
+            "role": "contact",
+            "count": 1,
+            "radius": 6.0,
+            "walk_variant": "citizen"
+          },
+          {
+            "id": "Pendler",
+            "role": "civilian",
+            "count": 8,
+            "radius": 12.0,
+            "walk_variant": "hurried"
+          },
+          {
+            "id": "Wartender",
+            "role": "civilian",
+            "count": 3,
+            "radius": 7.0,
+            "walk_variant": "formal"
+          }
+        ],
+        "props": [
+          {
+            "kind": "crate",
+            "count": 3,
+            "radius": 5.0
+          },
+          {
+            "kind": "bin",
+            "count": 3,
+            "radius": 7.0
+          },
+          {
+            "kind": "sign",
+            "count": 2,
+            "radius": 8.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "gang_koepfe",
+      "title": "Drei, die bleiben",
+      "briefing": "Eine Gang ohne Leute ist ein Wort. Rekrutiere drei Mitglieder (Taste G, 700 EUR je Kopf) und halt sie bei Laune, indem du nicht stirbst.",
+      "objective": "recruit_gang",
+      "objective_value": 3,
+      "target_pos": [
+        0,
+        1,
+        0
+      ],
+      "target_radius": 40.0,
+      "reward_eur": 1600,
+      "requires": [
+        "kotti_prophet"
+      ],
+      "scene": {
+        "note": "Kiez-Ecke: drei Figuren mit eigener Farbe als Anwerbbare. Sie stehen nicht im Weg, sie warten.",
+        "actors": [
+          {
+            "id": "Anwerbbar",
+            "role": "civilian",
+            "count": 3,
+            "radius": 8.0,
+            "walk_variant": "citizen"
+          },
+          {
+            "id": "Zeuge",
+            "role": "civilian",
+            "count": 4,
+            "radius": 14.0,
+            "walk_variant": "hurried"
+          },
+          {
+            "id": "Nachbar",
+            "role": "civilian",
+            "count": 2,
+            "radius": 11.0,
+            "walk_variant": "punk"
+          }
+        ],
+        "props": [
+          {
+            "kind": "dumpster",
+            "count": 3,
+            "radius": 7.0
+          },
+          {
+            "kind": "crate",
+            "count": 3,
+            "radius": 6.0
+          },
+          {
+            "kind": "bin",
+            "count": 2,
+            "radius": 9.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "kontrolle_ueberlebt",
+      "title": "Lasst die Sterne kalt",
+      "briefing": "Zwei Sterne und kein Ausgang. Bring sie zum Verlassen, ohne dich erwischen zu lassen — Berlin vergisst schneller, als man denkt.",
+      "objective": "survive_wanted",
+      "objective_value": 1,
+      "target_pos": [
+        0,
+        1,
+        0
+      ],
+      "target_radius": 60.0,
+      "reward_eur": 980,
+      "requires": [
+        "taxi_wars"
+      ],
+      "scene": {
+        "note": "Innenstadt bei Fahndung: Polizeifahrzeuge, Strassensperren. Wer hier stehen bleibt, wird eingekreist.",
+        "actors": [
+          {
+            "id": "Beamter",
+            "role": "guard",
+            "count": 4,
+            "radius": 20.0,
+            "walk_variant": "formal",
+            "health": 130.0
+          },
+          {
+            "id": "Schaulustiger",
+            "role": "civilian",
+            "count": 5,
+            "radius": 22.0,
+            "walk_variant": "citizen"
+          }
+        ],
+        "props": [
+          {
+            "kind": "barrier",
+            "count": 8,
+            "radius": 16.0
+          },
+          {
+            "kind": "car",
+            "count": 3,
+            "radius": 20.0
+          },
+          {
+            "kind": "dumpster",
+            "count": 2,
+            "radius": 12.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "kohle_zaehlt",
+      "title": "Drei Riesen in Tagen",
+      "briefing": "Der Geldwäscher nimmt nur Bares. Verdien 2500 EUR schwarz — und gib nichts davon aus, bis es gewaschen ist.",
+      "objective": "earn_money",
+      "objective_value": 2500,
+      "target_pos": [
+        4,
+        1,
+        -6
+      ],
+      "target_radius": 45.0,
+      "reward_eur": 1350,
+      "requires": [
+        "u2_mitfahrer"
+      ],
+      "scene": {
+        "note": "Waschsalon-Hinterhof: der Mittelsmann zwischen Buegeln und Bilanzen. Ein Muellcontainer, viel Pappe, wenig Zeugen.",
+        "actors": [
+          {
+            "id": "Mittelsmann",
+            "role": "contact",
+            "count": 1,
+            "radius": 5.0,
+            "walk_variant": "formal"
+          },
+          {
+            "id": "Wäscher",
+            "role": "civilian",
+            "count": 4,
+            "radius": 9.0,
+            "walk_variant": "hurried"
+          }
+        ],
+        "props": [
+          {
+            "kind": "dumpster",
+            "count": 4,
+            "radius": 8.0
+          },
+          {
+            "kind": "crate",
+            "count": 3,
+            "radius": 6.0
+          },
+          {
+            "kind": "bin",
+            "count": 2,
+            "radius": 7.0
+          }
+        ]
+      }
     }
   ],
   "note": "Missionen mit Zielpunkt und einer `scene`: Figuren (HumanoidActor mit Gangart aus data/animations.json), Requisiten und Zielmarkierung. MissionSceneBuilder baut sie procedural, MissionScene haelt sie am Leben."

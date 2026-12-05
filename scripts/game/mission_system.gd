@@ -38,6 +38,14 @@ var progress: int = 0
 var counter_events: Dictionary = {}   ## z. B. {"dismember": 3, "steal_vehicle": 1}
 
 var player: Node3D = null
+## Zug-System fuer `ride_transit`-Missionen (null = keine U-Bahn in der Naehe).
+var transit_ride: Node3D = null
+## Gang-System fuer `recruit_gang`-Missionen.
+var gang: Node = null
+## Fortschritt, den `tick()` aus fremden Systemen abliest (z. B. rekrutierte
+## Mitglieder). Getrennt von `counter_events`, weil diese Werte NICHT
+## aufaddiert werden — sie sind ein Zustand, kein Ereignis.
+var observed: Dictionary = {}
 
 
 func setup(p: Node3D) -> void:
@@ -151,12 +159,49 @@ func tick(_delta: float) -> void:
 			var radius: float = float(active_mission.get("target_radius", 6.0))
 			if player.global_position.distance_to(target_pos) <= radius:
 				progress = target
-		"dismember_count", "steal_vehicle", "kill_count":
+		"dismember_count", "steal_vehicle", "kill_count", "earn_money", \
+				"ride_transit", "survive_wanted":
+			# Reine Ereignis-Zaehler. `ride_transit` zaehlt angefahrene
+			# Stationen (`TransitRide.arrived`), `survive_wanted` ueberlebte
+			# Fahndungen (`main.gd` beim Abklingen), `earn_money` jeden Euro
+			# waehrend des Auftrags.
 			progress = int(counter_events.get(objective, 0))
+		"recruit_gang":
+			# ZUSTAND, kein Ereignis: die Groesse der Gang. Ein Ereignis waere
+			# hier falsch — wer ein Mitglied entlaesst und neu anheuert, haette
+			# sonst doppelt gezaehlt.
+			progress = int(observed.get("recruit_gang", 0))
 		_:
 			progress = int(counter_events.get(objective, 0))
 	if progress >= target:
 		_complete()
+
+
+## Liest den Zustand fremder Systeme in `observed`. Wird von `tick()` genutzt,
+## damit `ride_transit` und `recruit_gang` ohne Ereignis-Feuer funktionieren:
+## ein Zustand ist kein Ereignis, und ein doppelt gezaehlter Zustand waere ein
+## zweiter Fortschritt ohne Handlung.
+## `key` ist der OBJECTIVE-Name der Mission (nicht ein freier Schluessel),
+## damit `tick()` und `observe_state()` dieselbe Zeichenkette benutzen. Ein
+## Auseinanderlaufen waere still: die Mission bliebe einfach offen.
+func observe_state(key: String, value: int) -> void:
+	observed[key] = value
+	if active_mission.is_empty():
+		return
+	if String(active_mission.get("objective", "")) != key:
+		return
+	var target: int = int(active_mission.get("objective_value", 1))
+	objective_updated.emit(String(active_mission.get("id", "")), value, target)
+	if value >= target:
+		progress = value
+		_complete()
+
+
+## Fahndung ueberlebt: wird gerufen, wenn `GameState.wanted_level` auf 0 faellt
+## und vorher > 0 war. Ohne diesen Haken gab es keinen Auftrag, der Flucht
+## belohnt — die Sterne waren reine Bestrafung.
+func on_wanted_cleared() -> void:
+	report_event("survive_wanted", 1)
 
 
 func report_event(event_key: String, amount: int = 1) -> void:

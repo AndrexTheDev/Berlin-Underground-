@@ -32,9 +32,15 @@ var _atmosphere_timer: float = 0.0
 var workbench_station: Node3D = null
 var hud: GameHUD = null
 var transit: TransitNetwork = null
+## Benutzbarer OePNV: der Zug, in den man einsteigt (Kind von `transit`).
+var transit_ride: TransitRide = null
+## Gang: bis zu drei rekrutierte Mitglieder, die folgen und mitkaempfen.
+var gang: GangSystem = null
 ## Tag/Nacht-Zyklus (Sky3D) oder null, wenn das Addon fehlt/abgeschaltet ist.
 var sky: Node = null
 var weather: WeatherSystem = null
+## Gab es seit dem letzten Abklingen Fahndung? Fuer `survive_wanted`-Auftraege.
+var _was_wanted: bool = false
 var _pawns_spawned: bool = false
 var _spawned_prop_chunks: Dictionary = {}
 ## Ampel-Linsen je Chunk: {coord: {orte: Array[Vector3], gruen: Array[bool], takt: float}}
@@ -239,6 +245,10 @@ func _build_atmosphere() -> void:
 	world_env = _find_environment()
 	if world_env == null:
 		return
+	# Echter HDRI-Himmel zuerst. Gelingt das, faerbt `Atmosphere` nur noch
+	# Nebel und Glow ein und laesst den Himmel stehen (siehe `apply_sky`).
+	# Fehlt die HDRI, bleibt der prozedurale Verlauf — kein Fehler.
+	HdriSky.apply_to(world_env)
 	Atmosphere.apply(world_env, GameState.sun_elevation(),
 		player.global_position.x if player != null else 0.0,
 		player.global_position.z if player != null else 0.0)
@@ -425,6 +435,9 @@ func _build_player() -> void:
 	# Mission liess sich starten und nie abschliessen; das Missionsrad bot
 	# danach dauerhaft denselben offenen Auftrag an.
 	player.entered_vehicle.connect(_on_player_entered_vehicle)
+	# OePNV benutzbar machen: der Spieler braucht die Referenz auf den Zug.
+	# `_build_player()` laeuft, bevor `_build_systems()` das Netz baut — die
+	# Referenz wird deshalb in `_build_systems()` nachgezogen.
 
 
 func _on_player_entered_vehicle(vehicle: Node3D) -> void:
@@ -467,6 +480,13 @@ func _build_systems() -> void:
 		transit.enabled = false
 		add_child(transit)
 		transit.build()
+		# Der Zug haengt am Netz: er haelt genau an den gebauten Bahnsteigen.
+		transit_ride = TransitRide.new()
+		transit_ride.name = "TransitRide"
+		transit.add_child(transit_ride)
+		transit_ride.setup(transit)
+		if player != null:
+			player.transit_ride = transit_ride
 	traffic = TrafficManager.new()
 	traffic.name = "Traffic"
 	add_child(traffic)
@@ -482,10 +502,40 @@ func _build_systems() -> void:
 	add_child(missions)
 	missions.setup(player)
 
+	# Gang nach den Missionen: `actor_root` muss stehen, weil die Koerper dort
+	# landen (dieselbe Wurzel wie Buerger und Polizei).
+	gang = GangSystem.new()
+	gang.name = "Gang"
+	add_child(gang)
+	gang.setup(player, actor_root)
+	# Missionsziele, die an Zustand statt an Ereignisse gebunden sind:
+	# `recruit_gang` liest die Gang-Groesse, `ride_transit` die gefahrenen
+	# Stationen. Vorher gab es dafuer keinen Weg — Missionen konnten nur
+	# Ereignisse zaehlen, und Rekrutieren/Fahren erzeugte keine.
+	# Fahndung ueberlebt: `GameState` senkt die Sterne selbst per Timer. Der
+	# Missionshaken haengt am Signal, nicht an einem zweiten Timer.
+	GameState.wanted_level_changed.connect(_on_wanted_level_changed)
+	GameState.money_changed.connect(_on_money_changed)
+	# Der Startwert fuer `earn_money` MUSS beim Missionsbeginn fallen, nicht
+	# beim ersten Geldeingang: sonst zaehlte die erste Gutschrift mit, die
+	# schon vor dem Auftrag kam.
+	missions.mission_started.connect(func(_m: Dictionary) -> void:
+		_money_at_mission_start = GameState.money)
+	gang.roster_changed.connect(func(count: int) -> void:
+		if missions != null:
+			missions.observe_state("recruit_gang", count))
+	if transit_ride != null:
+		transit_ride.arrived.connect(func(_station: Dictionary) -> void:
+			if missions != null:
+				missions.report_event("ride_transit", 1))
+
 	hud = GameHUD.new()
 	hud.name = "HUD"
 	add_child(hud)
 	hud.setup(player, missions, police)
+	# HUD braucht den Zug und die Gang fuer Anzeige und Tasten.
+	hud.transit_ride = transit_ride
+	hud.gang = gang
 	if hud.has_signal("pause_save_requested"):
 		hud.connect("pause_save_requested", Callable(self, "_save_game"))
 	# Die Werkbank aendert Aufsaetze am Sichtmodell; das HUD kennt den Player
@@ -499,6 +549,8 @@ func _process(delta: float) -> void:
 	# Missionslogik braucht echte Zeit, nicht Physik-Ticks.
 	if missions != null:
 		missions.tick(delta)
+	if gang != null:
+		gang.tick(delta)
 	# Atmosphaere: Nebel, Lichtfarbe und Glow folgen der Tageszeit. 2x pro
 	# Sekunde reicht — ein langsamer Tageslauf braucht keine Framegenauigkeit,
 	# und jede Neuberechnung setzt Materialeigenschaften neu.
@@ -525,6 +577,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("quick_load"):
 		_load_game()
 		return
+	if event.is_action_pressed("recruit"):
+		# Gang rekrutieren (Taste G). Die Absage kommt als Toast, damit man
+		# nicht raetseln muss, warum nichts passiert.
+		if gang != null:
+			var blocker: String = gang.recruit_blocker()
+			if blocker.is_empty() and gang.recruit():
+				if hud != null and hud.has_method("show_toast"):
+					hud.call("show_toast", "Mitglied rekrutiert (%d/%d)" % [
+						gang.members.size(), GangSystem.MAX_MEMBERS])
+			elif hud != null and hud.has_method("show_toast"):
+				hud.call("show_toast", blocker)
+		return
 	if event.is_action_pressed("mission_menu"):
 		# Vorher gab es keinen Weg, einen Auftrag zu starten: `start_mission()`
 		# wurde nur aus Tests aufgerufen. Die Missionsdaten lagen im Spiel
@@ -540,9 +604,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			hud.call("toggle_pause")
 	elif event.is_action_pressed("enter_vehicle") and player != null and player.current_vehicle != null:
 		var v: Node3D = player.current_vehicle
-		player.exit_vehicle()
-		if v is VehicleController:
-			traffic.on_vehicle_stolen(v as VehicleController)
+		# Im Zug sitzt der Spieler als Kind von `TransitRide`; `exit_vehicle()`
+		# des Autos darf ihn nicht anfassen. Der Zug setzt ihn am Bahnsteig ab.
+		if v is TransitRide:
+			(v as TransitRide).leave(player)
+		else:
+			player.exit_vehicle()
+			if v is VehicleController:
+				traffic.on_vehicle_stolen(v as VehicleController)
 
 
 ## Speichert den Spielstand. Der Weltzustand (zerstoerte Props, Ragdolls) wird
@@ -884,6 +953,43 @@ func _on_actor_died(actor: HumanoidActor) -> void:
 		missions.report_event("kill_count", 1)
 	if actor != null and actor.get_detached_count() > 0 and missions != null:
 		missions.report_event("dismember_count", actor.get_detached_count())
+
+
+## Merkt sich, ob es Fahndung gab, und meldet den Fall auf 0 an die Missionen.
+## `GameState.set_wanted(0)` wird auch beim Start und nach einem Ladeprozess
+## gerufen — dann war vorher nichts, und es gibt nichts zu belohnen.
+func _on_wanted_level_changed(level: int) -> void:
+	if level > 0:
+		_was_wanted = true
+		return
+	if _was_wanted:
+		_was_wanted = false
+		if missions != null:
+			missions.on_wanted_cleared()
+
+
+## `earn_money`-Missionen: zaehlen jeden Euro, der hereinkommt, waehrend der
+## Auftrag laeuft. Der Startwert wird beim Missionsbeginn gemerkt, damit ein
+## volles Konto den Auftrag nicht sofort erfuellt.
+var _money_at_mission_start: int = -1
+
+
+func _on_money_changed(amount: int) -> void:
+	if missions == null:
+		return
+	var active: Dictionary = missions.active_mission
+	if active.is_empty() or String(active.get("objective", "")) != "earn_money":
+		_money_at_mission_start = -1
+		return
+	if _money_at_mission_start < 0:
+		# Kein Startwert (Mission wurde vor dem Verbinden gestartet): jetzt
+		# merken. Dann zaehlt nur, was ab hier hereinkommt — nie rueckwirkend.
+		_money_at_mission_start = amount
+		return
+	var delta: int = amount - _money_at_mission_start
+	if delta <= 0:
+		return
+	missions.report_event("earn_money", delta)
 
 
 func _on_player_died() -> void:

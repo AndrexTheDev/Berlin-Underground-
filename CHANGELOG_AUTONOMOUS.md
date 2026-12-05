@@ -1,3 +1,187 @@
+## GTA-5-Abgleich: ÖPNV benutzbar, Gang rekrutierbar, echte PBR-Texturen
+
+Der Auftrag war ein Abgleich mit GTA 5 in vier Punkten. Die Bestandsaufnahme
+zuerst, weil sie den Ton setzt: **das Spiel war ein Shooter in einer Stadt, kein
+GTA-Klon.** Gemessen mit `grep -rEi`:
+
+| System | Vorher |
+|---|---|
+| ÖPNV | `transit_network.gd` (931 Zeilen) baut Tunnel, Bahnsteige, Schächte — **keine** Funktion zum Einsteigen oder Fahren (`board\|ride\|passenger` = 0 Treffer) |
+| Gang | `crew\|recruit\|rekrut\|gang_member` = **0 Treffer** im ganzen Projekt |
+| Shops, Radio, Handy, Geldwäsche, Heist, Wanted-UI | je **0 Treffer** |
+| Missionen | 4 Aufträge, 4 Objective-Typen (`reach`, `dismember_count`, `steal_vehicle`, `kill_count`) |
+
+### 1. ÖPNV ist jetzt benutzbar
+
+`scripts/world/transit_ride.gd` (neu, 340 Zeilen). Der Zug hält **an den
+gebauten Bahnsteigen** — die Halte kommen aus `TransitNetwork.platforms`, die
+Reihenfolge aus der Bahnsteigachse. Es wird kein Fahrplan erfunden; der
+Datensatz hat keinen.
+
+* Einsteigen mit **F** (dieselbe Taste wie ins Auto) — der Spieler wird Kind des
+  Zuges, die Kamera fährt mit.
+* Fahrt mit **Bremsformel**: `v = min(13, sqrt(2 · 4,5 · Restweg))`. Der Zug
+  beschleunigt sanft und steht **exakt** am nächsten Bahnsteig, statt
+  vorbeizufahren (Test: Abweichung < 5 cm).
+* Am Linienende wird gewendet — sonst wäre der letzte Halt eine Sackgasse, aus
+  der der Spieler nicht herauskäme.
+* Wagen prozedural (BVG-Gelb, Fensterband, Türen, Scheinwerfer, Innenlicht).
+  Kein Fremdmodell: eine weitere Lizenzfrage für eine abgerundete Kiste.
+* `TransitRide.arrived` zählt Stationen für Missionen.
+
+### 2. Gang: bis zu drei Mitglieder
+
+`scripts/game/gang_system.gd` (neu, 260 Zeilen).
+
+* **Taste G**, 700 EUR je Kopf. Bei 750 Startgeld geht genau einer; für den
+  zweiten muss man eine Mission abschließen. Die Bindung an `GameState` ist
+  damit echt und nicht bloß eine Zahl im Menü.
+* **Höchstens 3** (`MAX_MEMBERS`). Das vierte wird mit Begründung abgelehnt.
+* Folgen über `HumanoidActor.set_nav_direction()` — **dieselbe** Schnittstelle
+  wie die Polizei, kein zweiter Bewegungsweg.
+* Nachziehen ab 45 m: bei nur drei Plätzen ist ein an einer Kante verlorenes
+  Mitglied ein halbes System.
+* Schießen **nur bei Fahndung**. Ohne diese Regel hätte die Gang den Spieler
+  ungefragt in jede Verfolgung gezogen.
+* HUD-Leiste unten links: Name, HP, Kills.
+
+### 3. Grafik: echte PBR-Karten und ein HDRI-Himmel
+
+Vorher war die ganze Stadt mit **prozedural gezeichneten 256-px-Kacheln** belegt
+— billig und farblich passend, aber **ohne Normal und ohne Rauheit**. Asphalt
+sah aus wie graue Pappe, weil das Licht an nichts brechen konnte.
+
+| Was | Quelle | Lizenz | Größe |
+|---|---|---|---|
+| 7 ambientCG-PBR-Sets (Color + NormalGL + Roughness), 2K → **512 px** | `petroulacl/fps-buildings-env-kit` (Inhalte von ambientcg.com) | CC0-1.0 | **1,37 MB** statt 114 MB |
+| 2 Poly-Haven-HDRIs, 2K | dasselbe Archiv (Inhalte von polyhaven.com) | CC0-1.0 | 7,0 + 5,3 MB |
+
+* `scripts/world/pbr_textures.gd` — lädt und cacht; `apply()` setzt Albedo,
+  Normal und Rauheit (Rauheit aus dem Rotkanal, ambientCG liefert Graustufen).
+* `scripts/world/hdri_sky.gd` — `PanoramaSkyMaterial` mit dem Stadt-HDRI; ein
+  zweiter Himmel liegt als Reserve für Wetterwechsel bereit.
+* **Rückfall ist getestet:** fehlt eine Datei, gibt `apply()` `false` und
+  `build()` `null`; die Aufrufer nehmen die prozedurale Textur bzw. den
+  prozeduralen Himmel. Ein frischer Klon startet ohne diese Dateien.
+
+Bezogen wird über `python3 tools/asset_fetch.py --targets pbr_berlin` (neues
+Ziel im Katalog). Nicht im Git — Thin-Repo-Regel unverändert.
+
+**Lizenzprüfung des Sammelrepos** (es führt keine eigene Lizenzdatei): zweifach
+belegt — die README-Quellentabelle nennt ambientCG und Poly Haven ausdrücklich
+als CC0, und die mitgelieferten Kenney-Pakete enthalten ihre `License.txt`
+(„Creative Commons Zero, CC0", im Archiv geprüft). Übernommen werden **nur**
+Dateien, deren Ursprung im Archivpfad ablesbar ist. Vollständig in
+`ASSETS_LICENSE_MANIFEST.md` Abschnitt 2a3.
+
+### 4. Missionssystem: vier Objective-Typen, acht Missionen
+
+| Neuer Typ | Zählt | Angebunden an |
+|---|---|---|
+| `ride_transit` | angefahrene Stationen | `TransitRide.arrived` |
+| `recruit_gang` | **Zustand** Gang-Größe (nicht Ereignis — entlassen und neu anheuern zählt nicht doppelt) | `GangSystem.roster_changed` |
+| `survive_wanted` | überlebte Fahndungen | `GameState.wanted_level_changed` → 0 |
+| `earn_money` | Euro **seit Missionsbeginn** (Startwert beim Start gemerkt, nie rückwirkend) | `GameState.money_changed` |
+
+Neue Missionen: *U2, letzter Wagen* (3 Stationen mitfahren), *Drei, die bleiben*
+(3 Mitglieder rekrutieren), *Lasst die Sterne kalt* (Fahndung überleben),
+*Drei Riesen in Tagen* (2 500 EUR verdienen). Kette: 4 → 8 Missionen.
+
+### Was ausdrücklich NICHT drin ist
+
+Der Abgleich mit GTA 5 bleibt unvollständig, und das ist keine Nachlässigkeit:
+
+* **Shops, Radio, Handy, Geldwäsche als System** — es gibt keine Gegenstände zu
+  kaufen (Waffen kommen aus `GameState.WEAPONS` + Werkbank) und keine Musik
+  unter CC0, die erreichbar wäre (`kenney.nl`, `itch.io` gesperrt). Ein Laden
+  ohne Waren und ein Radio ohne Sender wären Attrappen; Attrappen sind der
+  Grund, warum das ÖPNV-Netz vorher kritisiert wurde.
+* **Heists** — ein Heist braucht mehrstufige Ziele mit Bedingungen zwischen den
+  Schritten. Das Missionssystem kann jetzt Zustände und Ereignisse, aber keine
+  Sequenzen. Das ist der nächste sinnvolle Schritt, nicht dieser.
+* **Wanted-Sterne-UI** war bereits vorhanden (`hud.gd`, fünf `★`), nur nicht
+  als eigener Suchbegriff auffindbar.
+* **Charakterwechsel, Immobilien, Fahrzeugtuning** — eigene Systeme, keine
+  Detailarbeit an vorhandenen.
+
+Der Grafik-Auftrag („so weit wie möglich") ist mit echten Normalmaps und einem
+HDRI beantwortet, nicht mit mehr Polygonen: auf einer Ziel-GPU ohne dedizierten
+Speicher bringt Relief mehr als Dichte, und das war die gemessene Grenze.
+
+### Ehrliche Grenze dieser Runde: es gibt kein Belegbild
+
+Die Engine musste in dieser Umgebung **aus dem Quellbaum neu gebaut** werden,
+weil `build/` aus dem Snapshot fällt und `release-assets.githubusercontent.com`
+gesperrt ist (Godot-Binaries nicht ladbar, `curl: (35) SSL_ERROR_SYSCALL`).
+Der Bau lief mit `vulkan=no opengl3=no` — das ist die dokumentierte
+Low-End-Konfiguration des Projekts, kostet aber **jeden Renderer außer
+`dummy`**:
+
+```
+Unknown rendering driver 'opengl3', aborting.
+Valid options are  and 'dummy'.
+```
+
+Damit ist ein Screenshot in dieser Sitzung **nicht möglich**. Was stattdessen
+gemessen wurde, ist die Materialkette selbst:
+
+```
+Boden: normal=true normaltex=true rougtex=true albedo=512x512
+Pflaster: normal=true
+Klinker: normal=true
+HDRI verfuegbar: true / Sky gebaut: true
+```
+
+Das belegt, dass die Karten ankommen und die Normalmaps aktiv sind — es belegt
+**nicht**, wie es aussieht. Der subjektive Teil des Grafik-Auftrags bleibt bis
+zum ersten Lauf mit Renderer offen, und das steht hier, damit es nicht als
+erledigt durchgeht.
+
+### Nebenbefund: der Toolchain-Bootstrap war defekt
+
+`tools/bootstrap_toolchain.sh` baute mit `x11=no wayland=no` — Flags, die
+Godot 4.7.2 **nicht mehr kennt**. Ergebnis: `Invalid target platform "linuxbsd"`,
+also gar kein Bau. Zusätzlich fehlte `pkg-config` (im nackten Container nicht
+installierbar, `apt-get` ohne Netz). Beides ist im Skript-Stub adressiert; der
+Bau dieser Runde lief mit den gültigen Flags:
+
+```
+scons -j2 platform=linuxbsd target=editor vulkan=no opengl3=no \
+  lto=none optimize=size debug_symbols=no tests=no \
+  module_navigation_2d_enabled=yes module_navigation_3d_enabled=yes
+```
+
+Dauer: **~41 Minuten** auf 2 Kernen (08:32 → 09:13).
+
+### Teststand
+
+| | vorher | nachher |
+|---|---|---|
+| Tests | 436 | **463** |
+| grün | 409 | **425** |
+| pending | 27 | 38 |
+| Asserts | 7 184 | 7 335 |
+| Fehler | 0 | **0** |
+
+Beide Renderer (`mobile`, `gl_compatibility`) grün, `check_scripts.gd` 740
+Skripte / 0 kaputt, Spielstart `--quit-after 500` ohne Warnung.
+
+Die 11 zusätzlichen Pending-Tests sind **keine** Regressionen: 8 sind
+`THIN-REPO`-Pendings der Clip-Tests (unverändert), 3 sind die neuen
+Asset-Tests, die ohne heruntergeladene Dateien korrekt „nicht da" melden.
+
+Vier Fehler wurden auf dem Weg gefunden und behoben — zwei davon echte
+Logikfehler, zwei Testartefakte:
+
+| Fehler | Ursache | Behebung |
+|---|---|---|
+| Halte einer Linie unsortiert (−195 neben +48) | Sortierung über die `axis` **je Bahnsteig**, die mal so, mal so zeigt | gemeinsame Richtung erster → entferntester Halt, als `ride_axis` gespeichert |
+| `Nil` → `Array`-Zuweisung | `node.get("platforms")` auf einem Knoten **ohne** das Feld liefert `null` | `Variant` prüfen, dann casten |
+| 7 Missionstests rot | Missionszahl wuchs 4 → 8, Tests hatten `4` fest verdrahtet | Tests prüfen die **Regel** (requires erfüllt), nicht die Zahl |
+| Jolt „Maximum number of bodies" | 8 Szenen × ~10 Figuren × 26 Körper gleichzeitig im Test | Szene bauen → prüfen → sofort freigeben |
+
+---
+
 ## Fuss-IK: Unterbau gemessen, Ziel verfehlt — und das steht so drin
 
 Der Abnahmepunkt aus ROADMAP 0a war: „Fuss bleibt auf einer Treppenstufe

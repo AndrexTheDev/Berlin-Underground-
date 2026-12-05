@@ -602,7 +602,24 @@ sind echt, vermessen und stehen an ihrem Platz".
    Graeben, 137 statt 5 722 Draw Calls).
 8. ~~**3.2 Tag/Nacht, Wetter, Spielstand**~~ — **erledigt** (drei MIT-Addons,
    Wetter und Spielstand selbst; 138 Draw Calls, Regen +0,21 ms).
-9. **2.3 / 2.4** — Aufräumen und Daten, wenn Kapazität da ist.
+9. ~~**3.3 ÖPNV benutzbar**~~ — **erledigt**: `TransitRide` hält an den
+   gebauten Bahnsteigen, Ein-/Aussteigen mit F, Bremsformel (Abweichung
+   < 5 cm am Halt), Wenden am Linienende, Stationen zählen für Missionen.
+   Vorher war das Netz reine Kulisse (0 Treffer für `board|ride|passenger`).
+10. ~~**3.4 Gang-Rekrutierung**~~ — **erledigt**: bis zu 3 Mitglieder,
+    700 EUR je Kopf, Folgen über `set_nav_direction`, Mitkämpfen nur bei
+    Fahndung, HUD-Leiste. Vorher: 0 Treffer für `crew|recruit|gang_member`.
+11. ~~**3.5 Grafik: PBR + HDRI**~~ — **erledigt**: 7 ambientCG-Sets
+    (Color/Normal/Roughness, 2K → 512 px, 1,37 MB) und 2 Poly-Haven-HDRIs,
+    CC0 über `asset_fetch.py --targets pbr_berlin`. Vorher: nur prozedurale
+    256-px-Kacheln **ohne Normal** — gemessen `normal_enabled=false` auf
+    Boden, Pflaster und Fassade.
+12. **3.6 Missionen: Sequenzen für Heists** — das Missionssystem kann jetzt
+    Ereignisse (`ride_transit`, `survive_wanted`, `earn_money`) und Zustände
+    (`recruit_gang`), aber keine mehrstufigen Ketten mit Bedingungen zwischen
+    den Schritten. Das ist die Voraussetzung für Heists und der nächste
+    sinnvolle Schritt.
+13. **2.3 / 2.4** — Aufräumen und Daten, wenn Kapazität da ist.
 
 Jeder Punkt wird erst begonnen, wenn der vorherige **gemessen** abgenommen ist.
 Ein Feature, das nur im Code steht, zählt nicht.

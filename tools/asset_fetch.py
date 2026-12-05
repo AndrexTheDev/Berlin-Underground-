@@ -93,6 +93,23 @@ CATALOGUE = {
                     "LICENSE"],
         "subdir": "animations",
     },
+    # Sammelarchiv mit ambientCG-PBR und Poly-Haven-HDRIs. Das Repo selbst
+    # fuehrt KEINE eigene Lizenzdatei — die Inhalte stammen aber nachweislich
+    # aus zwei CC0-Quellen (ambientCG: CC0 1.0, Poly Haven: CC0 1.0) und sind
+    # dort unveraendert weiterverteilt. Die Pruefung steht ausfuehrlich in
+    # ASSETS_LICENSE_MANIFEST.md, Abschnitt 2a3; uebernommen werden nur die
+    # Dateien, deren Ursprung sich im Archivpfad ablesen laesst
+    # (`ground-textures/ambientcg/...`, `skyboxes/polyhaven-hdri/...`).
+    "pbr_berlin": {
+        "desc": "ambientCG-PBR-Sets + Poly-Haven-HDRIs (Sammelarchiv) — CC0 1.0",
+        "licence": "CC0-1.0",
+        "attribution": "ambientCG (ambientcg.com), Poly Haven (polyhaven.com) — "
+                       "Archiv: petroulacl/fps-buildings-env-kit",
+        "urls": [
+            "https://codeload.github.com/petroulacl/fps-buildings-env-kit/tar.gz/HEAD",
+        ],
+        "subdir": "textures",
+    },
     "lod2": {
         "desc": "Berlin LoD2 CityGML (3D-Gebaeude) — Datenlizenz Deutschland Zero 2.0",
         "licence": "dl-de-zero-2.0",
@@ -173,6 +190,90 @@ def fetch_archive(url: str, dest_dir: str, members: list[str], timeout: float = 
     return True, "%d Datei(en) aus %d Bytes Archiv" % (gefunden, len(roh))
 
 
+
+# PBR-Sets und HDRIs, die aus dem Sammelarchiv uebernommen werden. Nur diese
+# sieben Materialien und zwei Himmel — der Rest des 318-MB-Archivs (FBX-Modelle,
+# Previews) bleibt ungenutzt.
+PBR_SETS = ["Asphalt021", "Bricks066", "Concrete012", "Grass004", "Ground037",
+            "Metal063", "Road001"]
+PBR_MAPS = ["Color", "NormalGL", "Roughness"]
+SKYBOXES = ["urban_street_01_2k.hdr", "kloppenheim_02_puresky_2k.hdr"]
+# Zielformat: 512 px JPEG, Qualitaet 88. 2K-Originale sind 114 MB zusammen,
+# 512er sind 1,4 MB — auf einer Onboard-GPU der Punkt, an dem die Kachel in
+# Strassengroesse noch Korn zeigt.
+PBR_SIZE = 512
+
+
+def fetch_pbr_berlin(dest_dir: str, timeout: float = 900.0) -> tuple[bool, str]:
+    """Sammelarchiv laden und NUR die CC0-PBR-Karten + HDRIs ablegen.
+
+    Bewusst nicht `fetch_archive()`: das entpackt unveraendert, hier muss
+    zusaetzlich heruntergerechnet werden (2K -> 512). Ohne Pillow wird
+    abgebrochen statt halb geschrieben.
+    """
+    if is_blocked("https://codeload.github.com/petroulacl/fps-buildings-env-kit"):
+        return False, "blocked by licence policy"
+    try:
+        from PIL import Image
+    except ImportError:
+        return False, "Pillow fehlt (pip install Pillow)"
+    import io
+    import tarfile
+    url = "https://codeload.github.com/petroulacl/fps-buildings-env-kit/tar.gz/HEAD"
+    try:
+        req = urllib.request.Request(url, headers={
+            "User-Agent": "berlin-underground-asset-fetch/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            roh = resp.read()
+    except urllib.error.URLError as exc:
+        return False, "network: %s" % exc
+
+    os.makedirs(os.path.join(dest_dir, "textures"), exist_ok=True)
+    os.makedirs(os.path.join(dest_dir, "skyboxes"), exist_ok=True)
+    texture_dir = os.path.join(dest_dir, "textures")
+    sky_dir = os.path.join(dest_dir, "skyboxes")
+    geschrieben = 0
+    try:
+        with tarfile.open(fileobj=io.BytesIO(roh), mode="r:gz") as tar:
+            for member in tar.getmembers():
+                if not member.isfile():
+                    continue
+                base = os.path.basename(member.name)
+                # --- PBR-Karten
+                treffer = None
+                for set_name in PBR_SETS:
+                    for map_name in PBR_MAPS:
+                        if base == "%s_2K-JPG_%s.jpg" % (set_name, map_name):
+                            treffer = (set_name, map_name)
+                            break
+                    if treffer:
+                        break
+                if treffer:
+                    daten = tar.extractfile(member)
+                    if daten is None:
+                        continue
+                    bild = Image.open(io.BytesIO(daten.read())).convert("RGB")
+                    bild = bild.resize((PBR_SIZE, PBR_SIZE), Image.LANCZOS)
+                    ziel = os.path.join(texture_dir, "%s_%s.jpg" % (
+                        treffer[0].lower(), treffer[1].lower()))
+                    bild.save(ziel, "JPEG", quality=88, optimize=True)
+                    geschrieben += 1
+                    continue
+                # --- HDRIs
+                if base in SKYBOXES:
+                    daten = tar.extractfile(member)
+                    if daten is None:
+                        continue
+                    with open(os.path.join(sky_dir, base), "wb") as f:
+                        f.write(daten.read())
+                    geschrieben += 1
+    except tarfile.TarError as exc:
+        return False, "kein tar.gz: %s" % exc
+    if geschrieben == 0:
+        return False, "keine der erwarteten Dateien im Archiv"
+    return True, "%d Datei(en) aus %d Bytes Archiv" % (geschrieben, len(roh))
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--targets", default="")
@@ -193,6 +294,19 @@ def main(argv=None) -> int:
             print("unknown target: %s" % t, file=sys.stderr)
             continue
         unterordner = os.path.join(args.out, str(meta.get("subdir", t)))
+        if t == "pbr_berlin":
+            # Ziel ist `assets/` selbst, nicht `assets/textures`: der Fetcher
+            # legt `textures/` und `skyboxes/` als GESCHWISTER an, weil
+            # `PbrTextures` auf `res://assets/textures` und `HdriSky` auf
+            # `res://assets/skyboxes` zeigen. Mit `args.out` (= assets)
+            # landeten sie eine Ebene zu tief in `assets/assets/...`.
+            ok, info = fetch_pbr_berlin(args.out)
+            entry = {"target": t, "url": meta["urls"][0], "dest": args.out,
+                     "licence": meta["licence"], "attribution": meta["attribution"],
+                     "ok": ok, "info": info}
+            (manifest["entries"] if ok else manifest["skipped"]).append(entry)
+            print(("OK  " if ok else "SKIP") + " %-14s %s" % (t, info))
+            continue
         if meta.get("extract"):
             # Archiv: einmal laden, gezielt entpacken.
             ok, info = False, "kein Versuch"

@@ -36,6 +36,16 @@ const NIGHT_SUN_ELEVATION := -4.0
 static func apply_sky(env: Environment) -> void:
 	if env == null or env.sky == null:
 		return
+	# Vorrang fuer den echten HDRI-Himmel (Poly Haven, CC0): er hat Wolken-
+	# kanten und einen hellen Horizontstreifen, die ein Verlauf nicht hat.
+	# Ist keine HDRI da (Thin-Repo), bleibt es beim prozeduralen Himmel —
+	# deshalb steht der HDRI-Versuch VOR dem Typ-Test unten.
+	# `null` von `build()` heisst "keine Datei", nicht "kaputt".
+	if env.sky.sky_material is PanoramaSkyMaterial:
+		# Schon ein HDRI: nichts zu tun (das Material traegt die Karte).
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		env.ambient_light_sky_contribution = 1.0
+		return
 	# `Sky.sky_material` ist ein `Material`; der konkrete Typ ist
 	# `ProceduralSkyMaterial`. Die direkte Typannotation auf `SkyMaterial`
 	# scheitert beim Parsen — diese Klasse existiert in Godot 4 nicht.

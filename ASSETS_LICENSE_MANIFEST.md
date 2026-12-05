@@ -196,6 +196,58 @@ Inhalt (`encoding: none`) — der Umweg war `git/blobs/<sha>` (base64).
 
 ---
 
+## 2a3. PBR-Texturen und HDRI-Himmel — **über `asset_fetch.py` bezogen**
+
+**Stand 2026-12-01.** Diese Runde brachte erstmals echte Bild-Assets ins Spiel:
+7 ambientCG-PBR-Sets (Albedo + NormalGL + Roughness) und 2 Poly-Haven-HDRIs.
+Sie liegen unter `assets/textures/` und `assets/skyboxes/` — **nicht** im Git
+(`.gitignore` → `/assets/**`), sondern werden reproduzierbar geholt:
+
+```bash
+build/toolchain/py/venv/bin/pip install Pillow     # einmalig
+build/toolchain/py/venv/bin/python tools/asset_fetch.py --targets pbr_berlin
+```
+
+### Woher und unter welcher Lizenz
+
+Beides sind **CC0-1.0**-Werke. Bezogen werden sie über ein Sammelarchiv auf
+GitHub, weil `ambientcg.com`, `polyhaven.com` und `kenney.nl` aus der Sandbox
+nicht erreichbar sind (TLS-Abbruch, HTTP 000).
+
+| Frage | Antwort |
+|---|---|
+| Archiv | `https://codeload.github.com/petroulacl/fps-buildings-env-kit/tar.gz/HEAD` (318 MB) |
+| Eigene Lizenzdatei des Sammelrepos? | **Nein** — die GitHub-API meldet keine SPDX-ID |
+| Ist die Lizenz trotzdem belegt? | **Ja, zweifach:** (1) `README.md` des Repos führt eine Quellen-Tabelle, die ambientCG und Poly Haven ausdrücklich als **CC0** nennt; (2) die mitgelieferten Kenney-Pakete enthalten ihre `License.txt` („Creative Commons Zero, CC0", geprüft im Archiv). |
+| Was wird übernommen? | **Nur** Dateien, deren Ursprung im Archivpfad ablesbar ist: `ground-textures/ambientcg/<Set>_2K-JPG/*` und `skyboxes/polyhaven-hdri/*`. Alles andere (FBX-Modelle, Previews, Militär-Pakete) bleibt ungenutzt. |
+| Bearbeitung | 2K → **512 px** JPEG (Qualität 88), HDRIs unverändert. Verkleinern ist bei CC0 ausdrücklich erlaubt (keine Attribution nötig, keine Share-Alike). |
+
+### Was konkret übernommen wurde
+
+| Datei | Herkunft | Lizenz | Größe |
+|---|---|---|---|
+| `assets/textures/{asphalt021,bricks066,concrete012,grass004,ground037,metal063,road001}_{color,normalgl,roughness}.jpg` (21 Dateien) | ambientCG über o. g. Archiv | CC0-1.0 | 1,37 MB zusammen |
+| `assets/skyboxes/urban_street_01_2k.hdr` | Poly Haven (via Archiv) | CC0-1.0 | 7,0 MB |
+| `assets/skyboxes/kloppenheim_02_puresky_2k.hdr` | Poly Haven (via Archiv) | CC0-1.0 | 5,3 MB |
+
+### Wo sie im Spiel landen
+
+| Set | Verwendung | Datei |
+|---|---|---|
+| `asphalt021` | Straßenbelag der Chunks (Albedo + Normal + Rauheit) | `scripts/world/chunk_generator.gd` → `_ground_material()` |
+| `bricks066` | Kopfsteinpflaster der Innenblock-Nebenstraßen **und** Klinkerfassaden | ebd. → `_side_street_material()`, `_facade_material()` |
+| `concrete012` | Putz-/Plattenbau-Fassaden | ebd. → `_facade_material()` |
+| `urban_street_01` | HDRI-Himmel (Stadtkante am Horizont) | `scripts/main.gd` → `HdriSky.apply_to()` |
+| `kloppenheim_02` | Reserve-Himmel (freier Himmel, für Wetterwechsel) | `HdriSky.ALT_HDRI` |
+
+**Rückfall ohne Assets:** `PbrTextures.apply()` gibt `false` zurück, wenn die
+Datei fehlt, und `HdriSky.build()` gibt `null` zurück. Beide Aufrufer fallen
+dann auf die prozeduralen Texturen bzw. den prozeduralen Himmel zurück — das
+Spiel startet in einem frischen Klon **ohne** diese Dateien fehlerfrei, es sieht
+nur flacher aus. `tests/test_pbr_textures.gd` prüft beide Wege.
+
+---
+
 ## 2b. Eingebundene Drittanbieter-Addons (Stand 2026-12-02)
 
 Alle vier sind **MIT** und wurden gegen die GitHub-API und die LICENSE-Datei

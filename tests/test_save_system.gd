@@ -162,8 +162,17 @@ func test_abgeschlossene_missionen_ueberleben_das_laden() -> void:
 	assert_true(sys.is_completed("alex_first_look"), "Mission abgeschlossen")
 	assert_eq(String(GameState.missions.get("alex_first_look", "")), "completed",
 		"GameState kennt den Abschluss")
-	assert_eq(sys.available_missions().size(), 2,
-		"nach alex_first_look sind genau zwei Auftraege offen")
+	# Nach `alex_first_look` sind die Auftraege offen, deren `requires`
+	# erfuellt ist — das ist seit der Missionserweiterung (8 statt 4) eine
+	# andere Zahl. Der Test prueft die REGEL, nicht die Zahl: mindestens
+	# einer, und alle ohne offene Vorbedingung.
+	var offen: Array = sys.available_missions()
+	assert_gt(offen.size(), 0, "nach alex_first_look sind Auftraege offen")
+	for m: Variant in offen:
+		var reqs: Array = (m as Dictionary).get("requires", [])
+		for r: Variant in reqs:
+			assert_has(sys.completed, String(r),
+				"offener Auftrag '%s' hat nur erfuellte Vorbedingungen" % (m as Dictionary)["id"])
 	assert_true(SaveSystem.save_game("gut_mission"))
 	# Frisches System simulieren: Zustand weg, dann laden.
 	sys.load_missions()
@@ -174,7 +183,7 @@ func test_abgeschlossene_missionen_ueberleben_das_laden() -> void:
 	sys.restore_from_game_state()
 	assert_true(sys.is_completed("alex_first_look"),
 		"nach dem Laden ist die Mission wieder abgeschlossen")
-	assert_eq(sys.available_missions().size(), 2,
+	assert_eq(sys.available_missions().size(), offen.size(),
 		"und nicht wieder anwaehlbar (keine doppelte Belohnung)")
 	assert_false(sys.start_mission("alex_first_look"),
 		"eine bezahlte Mission laesst sich nicht erneut starten")

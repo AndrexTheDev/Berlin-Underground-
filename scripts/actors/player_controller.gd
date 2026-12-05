@@ -32,6 +32,9 @@ var workbench: Workbench = null
 ## Position des Sichtmodells vor der Kamera (rechts unten im Bild).
 const VIEW_MODEL_OFFSET := Vector3(0.22, -0.20, -0.42)
 var current_vehicle: Node3D = null
+## Das U-Bahn-System (`TransitRide`), gesetzt von `main.gd`. Ohne diese Referenz
+## konnte der Spieler nicht einsteigen — das Netz war reine Kulisse.
+var transit_ride: Node3D = null
 ## Ego-Ansicht (Taste V). Standard ist die dritte Person; der Umschalter ist
 ## rein optional und aendert NUR das Kamera-Rig, nicht die Blickachsen.
 var first_person: bool = false
@@ -522,6 +525,12 @@ func _try_enter_vehicle() -> void:
 		var node: Object = hit.get("collider")
 		if node != null and node.has_method("enter_driver"):
 			enter_vehicle(node as Node3D)
+			return
+	# Kein Auto in Reichweite — vielleicht steht der Spieler auf einem
+	# U-Bahn-Bahnsteig. Ohne diesen Zweig war das ganze Netz Kulisse: man lief
+	# die Treppe hinunter und stand vor einem Bahnsteig ohne Zug.
+	if transit_ride != null and transit_ride.has_method("board"):
+		if bool(transit_ride.call("board", self)):
 			return
 
 

@@ -20,7 +20,7 @@ func before_each() -> void:
 
 # --- Daten ------------------------------------------------------------------
 func test_jede_mission_hat_eine_szene() -> void:
-	assert_eq(_missions.size(), 4, "vier Missionen")
+	assert_gte(_missions.size(), 4, "mindestens vier Missionen (sind %d)" % _missions.size())
 	for m: Dictionary in _missions:
 		assert_true(m.has("scene"), "Mission '%s' hat einen scene-Block" % m.get("id", "?"))
 		var scene: Dictionary = m.get("scene", {})
@@ -108,6 +108,11 @@ func test_figuren_stehen_im_zielradius() -> void:
 			assert_lte(d, radius + 0.01,
 				"Figur von '%s' steht im Zielradius (%.1f <= %.1f)"
 					% [m.get("id", "?"), d, radius])
+		# Szene SOFORT freigeben. Mit acht Missionen (vorher vier) sammelten
+		# sich sonst ~80 Figuren mit je ~26 Physikkoerpern an, und Jolt meldete
+		# "Maximum number of bodies" — ein Testartefakt, kein Spielfehler.
+		parent.remove_child(root)
+		root.free()
 
 
 func test_hoechstzahl_figuren_wird_nicht_ueberschritten() -> void:
@@ -141,16 +146,23 @@ func test_materialien_werden_geteilt() -> void:
 	var parent := Node3D.new()
 	add_child_autofree(parent)
 	MissionSceneBuilder.reset_materials()
-	for m: Dictionary in _missions:
-		MissionSceneBuilder.build(m, parent)
+	# Eine Mission bauen, zaehlen, SOFORT freigeben. Acht Szenen gleichzeitig
+	# sind ~80 Figuren mit je ~26 Physikkoerpern — mehr als der Jolt-Raum
+	# verkraftet (gemessen: "Maximum number of bodies", 21 352 Folgemeldungen).
+	# Die Material-IDs bleiben gueltig, weil `MissionSceneBuilder` seine
+	# Materialien statisch haelt und nicht mit den Knoten freigibt.
 	var materialien: Dictionary = {}
 	var meshes: int = 0
-	for n: Node in parent.get_children():
-		for mesh: Node in _meshes(n):
-			meshes += 1
-			var inst: MeshInstance3D = mesh as MeshInstance3D
-			if inst.material_override != null:
-				materialien[inst.material_override.get_instance_id()] = true
+	for m: Dictionary in _missions:
+		var root: Node3D = MissionSceneBuilder.build(m, parent)
+		for n: Node in [root]:
+			for mesh: Node in _meshes(n):
+				meshes += 1
+				var inst: MeshInstance3D = mesh as MeshInstance3D
+				if inst.material_override != null:
+					materialien[inst.material_override.get_instance_id()] = true
+		parent.remove_child(root)
+		root.free()
 	assert_gt(meshes, 20, "genug Meshes fuer die Aussage (%d)" % meshes)
 	assert_lt(materialien.size(), 12,
 		"alle Szenen teilen wenige Materialien (%d fuer %d Meshes)"

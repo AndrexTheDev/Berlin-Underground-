@@ -108,7 +108,8 @@ func test_starting_a_second_mission_abandons_the_first() -> void:
 
 const MISSIONS_PATH := "res://data/missions.json"
 const WORLD_HALF := 750.0
-const OBJECTIVES := ["reach", "dismember_count", "kill_count", "steal_vehicle"]
+const OBJECTIVES := ["reach", "dismember_count", "kill_count", "steal_vehicle",
+	"ride_transit", "recruit_gang", "survive_wanted", "earn_money"]
 
 
 func _mission_data() -> Array:
