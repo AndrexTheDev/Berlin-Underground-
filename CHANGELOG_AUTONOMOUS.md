@@ -1,3 +1,82 @@
+## Die Clubs sind jetzt begehbar — und nicht mehr leer
+
+Die Nachtleben-Runde davor hatte die Raeume gebaut, aber nichts darin: zehn
+Clubs, 4 638 m2 Grundflaeche, kein Mensch und keine Theke. Diese Runde fuellt
+sie.
+
+### 1. Warum keine `HumanoidActor`
+
+Der naheliegende Weg waere gewesen, `HumanoidActor` zu instanziieren — dieselbe
+Figur wie Polizei und Passanten. Gemessen spricht das dagegen: jede Figur baut
+einen `Skeleton3D`, ~20 `PhysicalBone3D` mit eigenem CollisionShape, eine
+Hitbox-Area pro Knochen und einen Baum aus Knochen-Meshes. Das ist genau der
+Grund, warum `mission_scene_builder.gd` seine Figuren auf `MAX_ACTORS` deckelt.
+Bei 10 Clubs x 16 Gaesten waeren das ~3 200 Physikkoerper — Jolt liegt bei
+10 240, die Stadt braucht den Rest.
+
+`NightlifeCrowd.ActorStub` ist deshalb bewusst schlank: ein `CharacterBody3D`
+auf **Layer 3 (Charakterkapseln)** — dieselbe Ebene wie `HumanoidActor`, der
+Schusspfad im Spiel aendert sich nicht — mit zwei Kapseln und einem
+Cylinder als Koerper. Kein Skelett, keine Gelenke. Die Tanzbewegung ist eine
+Transform-Animation auf dem Wurzelknoten (Wippen + Drehen, zeitversetzt um eine
+Zufallsphase), was ohne Skelett genau das hergibt, was ein voller Raum braucht.
+
+### 2. Tresen, die man benutzt
+
+Zehn Tresen, einer je Club, im hinteren Drittel des Saals. Korpus, Platte und
+zwei Flaschen als Silhouette. Der `on_interact`-Handler sitzt am **StaticBody**
+— dasselbe Muster wie die Werkbank, weil der Interaktions-Ray den Koerper
+trifft und nicht die Wurzel.
+
+`E` am Tresen kostet 6 EUR und macht leicht angeheitert. Der Preis ist
+ortsunabhaengig, **weil die Daten keine Getraenkepreise enthalten** — eine Zahl,
+die ueberall gilt, ist ehrlicher als zehn erfundene.
+
+### 3. Angeheitert sein, ohne ein erfundenes Promille-System
+
+`PlayerController.add_buzz()` (0,25 pro Drink, Abbau 0,02/s, also ~12 s pro
+Getraenk). Drei Wirkungen, alle sichtbar und alle umkehrbar:
+
+* die Kamera rollt um die Blickachse (±2,4 Grad) — das ist der Unterschied
+  zwischen „Kamera schwankt" und „Welt dreht sich",
+* die Maus reagiert bis zu 45 % traeger,
+* der Spieler laeuft bis zu 25 % langsamer.
+
+Kein Promille-Wert, keine Sichtverzerrung, keine Gesundheitsfolgen: das Projekt
+hat keins davon, und ein Wert, den niemand pruefen kann, waere eine Attrappe.
+
+### 4. Die Menschen kommen mit der Nacht
+
+Die Belegung haengt an `GameState.night_factor()` und an den echten
+Oeffnungstagen. Gemessen: **Samstag 00:00 = 82 Menschen in neun offenen Clubs,
+Mittag = 0.** Neuberechnung alle 5 s, nicht pro Frame.
+
+Drei Fehler, die dabei auffielen und alle gemessen sind:
+
+| Fehler | Wirkung | Fix |
+|---|---|---|
+| `open_days` nur in `placed` normalisiert | die Rohdaten in `interiors_of()` behielten `[5.0, 6.0]`, `Array.has(5)` fand nichts → Club „zu", Raum leer | Normalisierung beim **Laden** |
+| `for i in 0` laeuft in GDScript **einmal** | ein Mensch stand im geschlossenen Watergate (`count = 0` → 1 Gast) | `if count <= 0: return` |
+| `setup(null)` rief `builder.call()` | Absturz, sobald `NightlifeBuilder.enabled = false` | Null-Pruefung in `setup` und `_apply_crowd` |
+
+Der zweite Fall ist der lehrreichste: in Python ist `range(0)` leer, in
+GDScript iteriert `for i in 0` einmal. Der Test hat ihn gefunden, nicht das Auge.
+
+Ein vierter war ein Testfehler, kein Spiel-Fehler: Tresen und Gaeste trugen
+beide `venue_id`, also hielt der Test den Tresen im Watergate fuer einen Gast.
+Jetzt gibt es zusaetzlich `is_counter`.
+
+### 5. HUD
+
+Die Club-Zeile zeigt Name und Musikrichtung; **nur wenn man im Gebaeude steht**
+kommt `[E] Getraenk` dazu. Ein Clubname ueber der Strasse soll nicht eine Theke
+versprechen, die 12 m weiter hinten steht.
+
+**Tests**: 500 gesamt, 462 bestanden, 0 rot, 38 pending, 7 531 Asserts. Neu:
+`tests/test_nightlife_crowd.gd` (12 Tests — Tresen erreichbar, Gaeste nur nachts,
+niemand in der Wand, Geschlossene bleiben leer, Buzz baut ab, `setup(null)`
+stuerzt nicht). Start fehlerfrei.
+
 ## Echtes Berliner Nachtleben: 17 begehbare Orte, sieben Partymeilen
 
 Der Auftrag: das reale Berliner Nachtleben in die Stadt holen — die grossen

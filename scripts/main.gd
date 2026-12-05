@@ -39,6 +39,14 @@ var gang: GangSystem = null
 ## Berlins echtes Nachtleben: Clubs als begehbare Gebaeude, Partymeilen als
 ## Strassenzuege. Daten aus `data/nightlife.json` (echte Adressen, 1:6 verdichtet).
 var nightlife: NightlifeBuilder = null
+## Tresen und tanzende Menschen in den Clubs (`NightlifeCrowd`). Getrennt vom
+## Builder, weil die Menschen mit der Tageszeit kommen und gehen, die
+## Grundrisse aber nur einmal entstehen.
+var crowd: NightlifeCrowd = null
+## Preis fuer ein Getraenk an der Theke (EUR). Ortsunabhaengig, weil die Daten
+## keine Getraenkepreise enthalten — eine Zahl, die ueberall gilt, ist ehrlicher
+## als zehn erfundene.
+const BAR_DRINK_PRICE: int = 6
 ## Tag/Nacht-Zyklus (Sky3D) oder null, wenn das Addon fehlt/abgeschaltet ist.
 var sky: Node = null
 var weather: WeatherSystem = null
@@ -427,6 +435,38 @@ func _on_workbench_used(_by: Node3D) -> void:
 		pass
 
 
+## E am Tresen: ein Getraenk kaufen. Der Preis kommt aus den Daten des Ortes
+## (`entry_eur` ist der Eintritt, ein Getraenk ist bewusst billiger und
+## ortsunabhaengig) — erfunden waere eine Preisliste je Club, die es in den
+## Daten nicht gibt.
+##
+## Was der Kauf bewirkt: Geld weg, HUD-Meldung, und der Spieler wird leicht
+## angeheitert (`PlayerController.add_buzz`). Kein erfundenes Betrunken-System:
+## die Gangart "drunk" gibt es im Animationskatalog, aber einen
+## Promille-Wert mit Sichtverzerrung hat das Projekt nicht.
+func _on_bar_used(by: Node3D) -> void:
+	if by == null or not is_instance_valid(by):
+		return
+	var venue: Dictionary = by.get_meta(&"venue", {})
+	var name_str: String = String(venue.get("name", "Bar"))
+	if GameState.money < BAR_DRINK_PRICE:
+		if hud != null:
+			hud.show_toast("Kein Geld fuer ein Getraenk (%d EUR)" % BAR_DRINK_PRICE)
+		return
+	GameState.add_money(-BAR_DRINK_PRICE)
+	if player != null and player.has_method("add_buzz"):
+		player.call("add_buzz", 0.25)
+	if hud != null:
+		hud.show_toast("%s - Prost (%d EUR)" % [name_str.left(40), BAR_DRINK_PRICE])
+
+
+## Der Club meldet beim ersten Betreten, was dort laeuft. Kein Dialogbaum,
+## nur eine Zeile — die Musikrichtung steht in den Daten.
+func _on_nightlife_interacted(_venue: Dictionary, kind: String) -> void:
+	if hud != null and not kind.is_empty():
+		hud.show_toast(kind)
+
+
 func _build_player() -> void:
 	player = PlayerController.new()
 	player.name = "Player"
@@ -503,6 +543,18 @@ func _build_systems() -> void:
 	nightlife.setup(player)
 	nightlife.build()
 
+	# Belebung NACH `build()`: sie braucht die fertigen Innenraeume.
+	crowd = NightlifeCrowd.new()
+	crowd.name = "NightlifeCrowd"
+	add_child(crowd)
+	crowd.setup(nightlife)
+	crowd.nightlife_interacted.connect(_on_nightlife_interacted)
+	# Tresen sind interaktiv (E = bestellen). Das Meta muss am STATICBODY
+	# haengen: der Interaktions-Ray trifft den Koerper, nicht die Wurzel.
+	for id: String in crowd.counters.keys():
+		var counter: Node = crowd.counters[id]
+		counter.set_meta(&"on_interact", Callable(self, "_on_bar_used"))
+
 	traffic = TrafficManager.new()
 	traffic.name = "Traffic"
 	add_child(traffic)
@@ -570,6 +622,11 @@ func _process(delta: float) -> void:
 		gang.tick(delta)
 	if nightlife != null:
 		nightlife.tick(delta)
+	if crowd != null:
+		# Menschen nachfuellen, wenn sich die Tageszeit aendert. `tick()` selbst
+		# prueft nur alle paar Sekunden — jeden Frame alle Clubs zu zaehlen waere
+		# bei 10 Clubs x 16 Gaestenmessbar.
+		crowd.tick(delta)
 	# Atmosphaere: Nebel, Lichtfarbe und Glow folgen der Tageszeit. 2x pro
 	# Sekunde reicht — ein langsamer Tageslauf braucht keine Framegenauigkeit,
 	# und jede Neuberechnung setzt Materialeigenschaften neu.

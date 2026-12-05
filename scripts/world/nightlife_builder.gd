@@ -64,6 +64,12 @@ var venues: Array[Dictionary] = []
 var clubs: int = 0
 var bars: int = 0
 var interiors: int = 0
+## Grundriss je Club: id -> {space: InteriorSpace, center: Vector3, venue: Dictionary}.
+## Gefuellt von `_build_interior()`, gelesen von `NightlifeCrowd` (Tresen und
+## Gaeste) und von den Tests. Ohne diese Registry muesste der Crowd-Builder die
+## Grundrisse ein zweites Mal ausrechnen — und die beiden Zahlen koennten
+## auseinanderlaufen.
+var _interiors: Dictionary = {}
 ## Fertige Club-Positionen für HUD/Missionssystem:
 ## {id, name, district, pos: Vector3, inside: bool}
 var placed: Array[Dictionary] = []
@@ -119,6 +125,7 @@ func _reset() -> void:
 	venues.clear()
 	placed.clear()
 	_interior_origins.clear()
+	_interiors.clear()
 	current_venue = {}
 	clubs = 0
 	bars = 0
@@ -144,7 +151,14 @@ func _load_data() -> bool:
 		return false
 	for v: Variant in (parsed as Dictionary).get("venues", []):
 		if v is Dictionary:
-			venues.append(v)
+			var venue: Dictionary = v
+			# `open_days` hier normalisieren, nicht erst beim Eintrag in
+			# `placed`: auch `interiors_of()` und `NightlifeCrowd` lesen die
+			# Rohdaten, und JSON macht aus `[5, 6]` die Floats `[5.0, 6.0]`.
+			# Gemessen: genau daran waren die Clubs um Mitternacht "zu" und
+			# blieben leer, obwohl 16 von 17 offen sein mussten.
+			venue["open_days"] = _int_list(venue.get("open_days", []))
+			venues.append(venue)
 	var scale: float = float((parsed as Dictionary).get("scale", 6.0))
 	# Die Skala steht in den Daten, damit `tools/build_nightlife.py` sie ändern
 	# kann, ohne dass hier etwas nachgezogen werden muss. Sie wird nur für die
@@ -293,7 +307,9 @@ func _build_entrance_light(body: StaticBody3D, size: Vector3,
 ## Innenraum: Böden, Wände, Decken als Meshes UND Kollision, dazu die Lichter.
 func _build_interior(body: StaticBody3D, space: InteriorSpace,
 		venue: Dictionary, origin: Vector3) -> void:
-	_interior_origins[String(venue.get("id", ""))] = origin
+	var _vid: String = String(venue.get("id", ""))
+	_interior_origins[_vid] = origin
+	_interiors[_vid] = {"space": space, "center": origin, "venue": venue}
 	var wall_mat := _interior_material()
 	for entry: Dictionary in space.boxes():
 		var mn: Vector3 = entry["min"]
@@ -487,6 +503,16 @@ func count_open() -> int:
 
 
 ## Wahr, wenn der Spieler gerade in einem Club steht.
+## Alle gebauten Innenraeume: id -> {space, center, venue}.
+func interiors_of() -> Dictionary:
+	return _interiors
+
+
+## Grundriss-Daten eines Clubs ({} wenn unbekannt). Fuer `NightlifeCrowd`.
+func interior_of(id: String) -> Dictionary:
+	return _interiors.get(id, {})
+
+
 func is_inside() -> bool:
 	return not current_venue.is_empty()
 

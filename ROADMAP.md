@@ -460,9 +460,15 @@ Erst nach drei Korrekturen: **747 = 747 Gebaeude, 0 abweichende Chunks**.
 `tests/test_nightlife_bake_sync.gd` ruft das Python-Modul direkt auf und haelt
 die Zahl dauerhaft.
 
-Offen bleibt: keine Tuer-Mechanik, kein Getraenke-/Geld-Zyklus in den Clubs,
-keine Musikrichtung als Hoerprobe. Die Raeume sind begehbar, aber noch leer —
-Moebel und Menschen fehlen.
+Belebung (nachgezogen): Tresen mit `E`, 6 EUR pro Getraenk und ein
+angeheiterter Spieler (`add_buzz`, Kamera-Roll + traegere Maus + langsamer),
+sowie Menschen, die mit der Nacht kommen — Samstag 00:00: 82 in neun offenen
+Clubs, mittags null. Sie sind bewusst **keine** `HumanoidActor` (Skelett +
+20 Physikbodies je Figur waeren ~3 200 Koerper), sondern schlanke
+`CharacterBody3D` auf derselben Kollisionsebene — schiessbar wie alles andere.
+
+Offen bleibt: keine Tuer-Mechanik (bewusst: die Auswahlregel ist unbekannt),
+keine echte Musik/Hoerprobe, keine Sitzmoeglichkeiten oder Garderobe.
 
 ### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur — ERLEDIGT
 

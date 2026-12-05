@@ -310,8 +310,14 @@ func _update_club_text() -> void:
 	if here.is_empty():
 		_club_label.text = ""
 		return
-	_club_label.text = "%s  ·  %s" % [
-		String(here.get("name", "")), String(here.get("music", "")).left(60)]
+	# Der Name, die Musikrichtung und - wenn man drin steht - der Tresen. Der
+	# Tresen-Hinweis haengt an `is_inside()`: ein Clubname ueber der Strasse
+	# soll nicht "E = bestellen" versprechen, wo keine Theke steht.
+	var zusatz: String = ""
+	if bool(nightlife.call("is_inside")):
+		zusatz = "   [E] Getraenk"
+	_club_label.text = "%s  ·  %s%s" % [
+		String(here.get("name", "")), String(here.get("music", "")).left(48), zusatz]
 
 
 ## OePNV-Zeile: im Zug den naechsten Halt, am Bahnsteig die Einladung

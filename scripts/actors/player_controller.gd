@@ -39,6 +39,22 @@ var transit_ride: Node3D = null
 ## rein optional und aendert NUR das Kamera-Rig, nicht die Blickachsen.
 var first_person: bool = false
 
+## Wie angeheitert der Spieler ist (0 = nuechtern, 1 = Vollrausch). Steigt mit
+## jedem Getraenke-Kauf an der Theke und baut sich ab. Bewusst KEIN
+## Promille-System mit Gesundheitsfolgen: das Projekt hat keins, und ein
+## erfundener Wert waere eine Mechanik, die niemand pruefen kann.
+## Wirkung (alle drei sichtbar, alle drei umkehrbar):
+##   * der Sichtschwenk bekommt eine leichte Wellenbewegung (Kamera-Roll),
+##   * die Maus reagiert traeger,
+##   * die Kapsel laeuft etwas langsamer.
+var buzz: float = 0.0
+## Abbau je Sekunde. 0,25 pro Drink, 0,02/s -> ein Drink haelt ~12 s.
+const BUZZ_DECAY: float = 0.02
+const BUZZ_PER_DRINK: float = 0.25
+
+var _base_sensitivity: float = 0.0
+var _buzz_phase: float = 0.0
+
 ## Kamera-Abstand in der dritten Person (negativ = vor dem Pivot, siehe
 ## `_build_camera`). In der Ego-Ansicht sitzt die Kamera im Kopf: 0.0.
 const THIRD_PERSON_SPRING: float = -3.4
@@ -284,6 +300,31 @@ func _build_rays() -> void:
 	camera.add_child(_interact_ray)
 
 
+## Ein Getraenk. Geklemmt, damit zehn Drinks nicht in einem Dauer-Schwenk enden.
+func add_buzz(amount: float) -> void:
+	buzz = clampf(buzz + amount, 0.0, 1.0)
+
+
+## Der Abbau und die Sichtbewegung laufen im `_physics_process`, damit sie nicht
+## von der Framerate abhaengen.
+func _tick_buzz(delta: float) -> void:
+	if buzz > 0.0:
+		buzz = maxf(0.0, buzz - BUZZ_DECAY * delta)
+	if _base_sensitivity <= 0.0:
+		_base_sensitivity = mouse_sensitivity
+	# Traeger reagieren: bei Vollrausch 55 % der normalen Empfindlichkeit.
+	mouse_sensitivity = _base_sensitivity * (1.0 - 0.45 * buzz)
+	if camera != null:
+		if buzz > 0.01:
+			_buzz_phase += delta * (2.2 + buzz * 1.6)
+			# Roll um die Blickachse: das ist der Unterschied zwischen "Kamera
+			# schwankt" und "Welt dreht sich". Maximal 2,4 Grad — mehr wird
+			# schlecht lesbar.
+			camera.rotation.z = sin(_buzz_phase) * deg_to_rad(2.4) * buzz
+		elif absf(camera.rotation.z) > 0.0005:
+			camera.rotation.z = 0.0
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if current_vehicle != null:
 		return
@@ -326,6 +367,9 @@ var _step_accum: float = 0.0
 
 
 func _physics_process(delta: float) -> void:
+	# Auch im Fahrzeug abbauen: sonst bliebe man nach zwei Drinks fuer immer
+	# angeheitert, wenn man direkt danach einsteigt.
+	_tick_buzz(delta)
 	if current_vehicle != null:
 		return
 	if not is_on_floor():
@@ -357,6 +401,10 @@ func _physics_process(delta: float) -> void:
 	elif input_dir.length() > 0.6:
 		target_speed = run_speed
 	target_speed *= ride_speed
+	# Angeheitert laeuft man langsamer (bis 25 % bei Vollrausch). Der Sprint
+	# bleibt schneller als der Schritt — sonst waere der Rueckweg aus dem Club
+	# eine Strafe statt einer Folge.
+	target_speed *= (1.0 - 0.25 * buzz)
 
 	# Hängt ein Fahrzeug am Board (Skateboard-Skit), gehört die horizontale
 	# Geschwindigkeit dem SkateboardSystem: es regelt sie per Feder auf den
