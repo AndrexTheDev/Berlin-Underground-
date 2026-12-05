@@ -30,8 +30,8 @@ import sys
 import zlib
 
 # --- WorldBuilder constants (must stay in sync with scripts/world/world_builder.gd)
-CHUNK_SIZE = 150.0
-GRID_DIM = 10
+CHUNK_SIZE = 250.0
+GRID_DIM = 174   # 174 * 250 m = 43,5 km (Ost-West), wie WorldBuilder.GRID_DIM
 STREET_WIDTH = 14.0
 PARCEL_GAP = 1.6      # Mindestabstand zweier Gebaeude in einer Parzelle (m)
 SIDEWALK_WIDTH = 4.0
@@ -55,26 +55,154 @@ WORLD_HALF = CHUNK_SIZE * GRID_DIM * 0.5
 SKYLINE_SEED = 0xBEEF12
 
 
+# --------------------------------------------------------------------------
+# Echte Berliner Geografie — SPIEGEL von `StreetGrid`, `BerlinGeo` und den
+# Vorhersagen in `world_builder.gd`. Beide Seiten muessen bitgleich rechnen,
+# sonst driften Bake und Laufzeit (das war schon einmal so: 719 vs 744).
+# --------------------------------------------------------------------------
+BLOCK_SIZE = 110.0
+MINOR_WIDTH = 11.0
+SIDEWALK_W = 4.0
+
+MAJOR_NS = [
+    (-1860.0, -2400.0, 900.0, 17.0), (-1180.0, -3000.0, 1400.0, 15.0),
+    (-760.0, -3600.0, 2200.0, 16.0), (-900.0, 1400.0, 9000.0, 18.0),
+    (-260.0, -4200.0, 1600.0, 14.0), (-160.0, -4600.0, 2400.0, 15.0),
+    (-2400.0, -3000.0, 2600.0, 15.0), (-3400.0, -5200.0, 2800.0, 16.0),
+    (-5200.0, -6000.0, 4000.0, 16.0), (-7000.0, -7000.0, 5000.0, 15.0),
+    (620.0, -2800.0, 3000.0, 16.0), (1180.0, -2200.0, 2400.0, 15.0),
+    (1900.0, -2000.0, 4000.0, 16.0), (2700.0, 1800.0, 6000.0, 15.0),
+    (3300.0, -1800.0, 3000.0, 14.0), (1100.0, 2600.0, 9000.0, 16.0),
+    (1900.0, 2000.0, 8000.0, 15.0), (2600.0, 2200.0, 10000.0, 18.0),
+    (3400.0, 2600.0, 11000.0, 16.0), (900.0, 3400.0, 7000.0, 14.0),
+    (-9500.0, -8000.0, 6000.0, 15.0), (-11500.0, -9000.0, 8000.0, 15.0),
+    (-1500.0, -9000.0, -3000.0, 16.0), (900.0, -9000.0, -2000.0, 15.0),
+    (-1400.0, 4000.0, 11000.0, 16.0), (-3400.0, 3000.0, 9000.0, 15.0),
+]
+MAJOR_EW = [
+    (-1620.0, -5000.0, 200.0, 20.0), (-2900.0, -2000.0, 1200.0, 15.0),
+    (-3550.0, -1600.0, 1400.0, 15.0), (-4300.0, -1900.0, 1600.0, 16.0),
+    (-1200.0, -4000.0, 2400.0, 14.0), (-600.0, -3000.0, 2200.0, 14.0),
+    (-2400.0, 0.0, 4200.0, 24.0), (-1050.0, 300.0, 4200.0, 15.0),
+    (-30.0, -2600.0, 2600.0, 15.0), (620.0, 300.0, 3200.0, 14.0),
+    (1560.0, -1200.0, 3000.0, 15.0), (2360.0, -2200.0, 3600.0, 15.0),
+    (3260.0, -3000.0, 3200.0, 16.0), (-5200.0, -2500.0, 2200.0, 16.0),
+    (-7000.0, -3000.0, 2000.0, 15.0), (4200.0, -3200.0, 3000.0, 15.0),
+    (5500.0, -3000.0, 2600.0, 16.0), (7000.0, -2600.0, 2400.0, 15.0),
+    (-4400.0, -7000.0, -2500.0, 16.0), (-1900.0, -7000.0, -4000.0, 16.0),
+    (-800.0, -6000.0, -4200.0, 15.0), (-3400.0, 3000.0, 12000.0, 18.0),
+    (900.0, 3400.0, 11000.0, 15.0),
+]
+
+LAKES = [
+    (-16600.0, 9500.0, 2400.0, 900.0, 20.0), (-14200.0, 7200.0, 1500.0, 700.0, -15.0),
+    (-9800.0, 3000.0, 1600.0, 800.0, 35.0), (-12000.0, -1800.0, 900.0, 500.0, 0.0),
+    (16200.0, 10200.0, 2600.0, 1200.0, 10.0), (14200.0, 8200.0, 700.0, 500.0, 0.0),
+    (-1100.0, -12500.0, 700.0, 400.0, 25.0), (2300.0, 17600.0, 1100.0, 600.0, 0.0),
+]
+FORESTS = [
+    (-15000.0, 11000.0, 3800.0), (-17500.0, 6000.0, 2600.0), (15500.0, 14000.0, 3000.0),
+    (12500.0, 16000.0, 1800.0), (-4000.0, -14000.0, 2200.0), (2000.0, -15000.0, 2000.0),
+    (-12000.0, 14500.0, 2400.0), (9000.0, 19000.0, 1600.0),
+]
+SPREE = [(11000, 8600), (8200, 7000), (6200, 5200), (4600, 3900), (3600, 3100),
+         (2600, 2300), (1500, 1200), (700, 300), (200, -400), (-400, -1200),
+         (-1300, -1800), (-2600, -2100), (-4200, -1900), (-6000, -1500),
+         (-8200, -1100), (-10500, -800), (-13000, 600), (-15500, 2500)]
+SPREE_WIDTH = 110.0
+BORDER = [(-13922, -16751), (-4304, -17085), (3824, -14859), (9921, -13189),
+          (13985, -8736), (19403, -3170), (20758, 2396), (18726, 7962),
+          (18049, 13528), (16017, 17981), (11275, 20207), (5856, 21320),
+          (2470, 16867), (-917, 14084), (-5658, 13528), (-11077, 14084),
+          (-15818, 15754), (-19882, 13528), (-21915, 7962), (-22592, 2396),
+          (-21237, -2057), (-17850, -5397), (-16496, -8736), (-15818, -13189)]
+# Die 12 Parks (Mitte + Groesse), gespiegelt aus `WorldBuilder.PARK_RECTS`.
+PARK_RECTS = [
+    (-4297.0, 782.0, 1804.0, 1164.0), (-714.0, 5402.0, 1903.0, 1866.0),
+    (3757.0, 3453.0, 1090.0, 807.0), (1318.0, -721.0, 756.0, 688.0),
+    (1522.0, 2785.0, 383.0, 365.0), (-307.0, 4233.0, 671.0, 745.0),
+    (-781.0, -1946.0, 324.0, 432.0), (-2204.0, 3732.0, 302.0, 431.0),
+    (-2542.0, 2507.0, 645.0, 403.0), (-8842.0, -2836.0, 1114.0, 1311.0),
+    (3113.0, 1227.0, 177.0, 169.0), (-1052.0, -76.0, 195.0, 103.0),
+]
+
+
+def _inside_city(x: float, z: float) -> bool:
+    inside = False
+    n = len(BORDER)
+    j = n - 1
+    for i in range(n):
+        ax, az = BORDER[i]
+        bx, bz = BORDER[j]
+        if ((az > z) != (bz > z)) and (x < (bx - ax) * (z - az) / (bz - az) + ax):
+            inside = not inside
+        j = i
+    return inside
+
+
+def _street_list():
+    out = []
+    for x, a, b, w in MAJOR_NS:
+        out.append(("ns", x, a, b, w, True))
+    for z, a, b, w in MAJOR_EW:
+        out.append(("ew", z, a, b, w, True))
+    # Nebenstrassen: 110-m-Raster, das die Hauptachsen respektiert.
+    for i in range(int(-20000 // BLOCK_SIZE), int(20000 // BLOCK_SIZE) + 1):
+        x = i * BLOCK_SIZE
+        if not any(a == "ns" and abs(at - x) < MINOR_WIDTH for a, at, *_ in out):
+            out.append(("ns", x, -20000.0, 20000.0, MINOR_WIDTH, False))
+    for j in range(int(-20000 // BLOCK_SIZE), int(20000 // BLOCK_SIZE) + 1):
+        z = j * BLOCK_SIZE
+        if not any(a == "ew" and abs(at - z) < MINOR_WIDTH for a, at, *_ in out):
+            out.append(("ew", z, -20000.0, 20000.0, MINOR_WIDTH, False))
+    return out
+
+
+STREETS = _street_list()
+
+
+def street_at(x: float, z: float):
+    for axis, at, a, b, w, major in STREETS:
+        if axis == "ns":
+            if abs(x - at) <= w * 0.5 and a <= z <= b:
+                return (axis, at, a, b, w, major)
+        else:
+            if abs(z - at) <= w * 0.5 and a <= x <= b:
+                return (axis, at, a, b, w, major)
+    return None
+
+
 def is_street_x(x: float) -> bool:
-    local = (x + WORLD_HALF) % CHUNK_SIZE
-    return local < STREET_WIDTH * 0.5 or local > CHUNK_SIZE - STREET_WIDTH * 0.5
+    return any(axis == "ns" and abs(x - at) <= w * 0.5
+               for axis, at, a, b, w, major in STREETS)
 
 
 def is_street_z(z: float) -> bool:
-    local = (z + WORLD_HALF) % CHUNK_SIZE
-    return local < STREET_WIDTH * 0.5 or local > CHUNK_SIZE - STREET_WIDTH * 0.5
-
-
-def river_center_z(x: float) -> float:
-    return RIVER_Z_CENTER + math.sin(x * 0.0018) * 34.0
+    return any(axis == "ew" and abs(z - at) <= w * 0.5
+               for axis, at, a, b, w, major in STREETS)
 
 
 def is_river(x: float, z: float) -> bool:
-    return abs(z - river_center_z(x)) < RIVER_WIDTH * 0.5
+    return distance_to_spree(x, z) < SPREE_WIDTH * 0.5
 
 
 def is_street(x: float, z: float) -> bool:
-    return is_street_x(x) or is_street_z(z)
+    return street_at(x, z) is not None
+
+
+def is_major_street(x: float, z: float) -> bool:
+    """Nur die Hauptachsen (major=True): die breiten Fahrbahnen, die quer durch
+    das 110-m-Blockraster laufen. Spiegelt
+    `StreetGrid.street_at(..., include_minor = false)`."""
+    st = street_at(x, z)
+    return st is not None and bool(st[5])
+
+
+def is_major_street(x: float, z: float) -> bool:
+    """Nur die breiten Fahrbahnen (Hauptachsen). Spiegelt
+    `StreetGrid.street_at(..., include_minor = false)`."""
+    st = street_at(x, z)
+    return st is not None and bool(st[5])
 
 
 def is_on_bridge(x: float, z: float) -> bool:
@@ -82,26 +210,18 @@ def is_on_bridge(x: float, z: float) -> bool:
 
 
 def street_distance_x(x: float) -> float:
-    local = (x + WORLD_HALF) % CHUNK_SIZE
-    return min(local, CHUNK_SIZE - local)
+    return min((abs(x - at) for axis, at, a, b, w, major in STREETS if axis == "ns"),
+               default=1e9)
 
 
 def street_distance_z(z: float) -> float:
-    local = (z + WORLD_HALF) % CHUNK_SIZE
-    return min(local, CHUNK_SIZE - local)
+    return min((abs(z - at) for axis, at, a, b, w, major in STREETS if axis == "ew"),
+               default=1e9)
 
 
 def is_bridge_deck(x: float, z: float) -> bool:
-    """Deckflaeche der Bruecke: so breit wie Fahrbahn + Kappe + Ueberstand.
-
-    Bewusst breiter als `is_street()`: sonst faellt man an der Fuge zwischen
-    Deck und Buergersteig in den Fluss (das war der gemeldete 12-m-Sturz an
-    der Kreuzung).
-    """
-    return (
-        is_river(x, z)
-        and min(street_distance_x(x), street_distance_z(z)) <= BRIDGE_HALF_WIDTH
-    )
+    return (is_river(x, z)
+            and min(street_distance_x(x), street_distance_z(z)) <= BRIDGE_HALF_WIDTH)
 
 
 def is_river_only(x: float, z: float) -> bool:
@@ -111,22 +231,102 @@ def is_river_only(x: float, z: float) -> bool:
 def is_sidewalk(x: float, z: float) -> bool:
     if is_street(x, z):
         return False
-    lx = (x + WORLD_HALF) % CHUNK_SIZE
-    lz = (z + WORLD_HALF) % CHUNK_SIZE
-    return (
-        lx < STREET_WIDTH * 0.5 + SIDEWALK_WIDTH
-        or lx > CHUNK_SIZE - STREET_WIDTH * 0.5 - SIDEWALK_WIDTH
-        or lz < STREET_WIDTH * 0.5 + SIDEWALK_WIDTH
-        or lz > CHUNK_SIZE - STREET_WIDTH * 0.5 - SIDEWALK_WIDTH
-    )
+    for axis, at, a, b, w, major in STREETS:
+        half = w * 0.5 + SIDEWALK_W
+        if axis == "ns":
+            if abs(x - at) <= half and a - half <= z <= b + half:
+                return True
+        else:
+            if abs(z - at) <= half and a - half <= x <= b + half:
+                return True
+    return False
 
 
 def is_plaza(x: float, z: float) -> bool:
+    # Der Alexanderplatz ist bei 1:1 ein Platz von 92 m Radius, kein
+    # "Stadtzentrum". Frueher lag er auf dem Spawn, jetzt ist er der Spawn.
     return math.hypot(x, z) < PLAZA_RADIUS
 
 
+def is_water(x: float, z: float) -> bool:
+    if is_river(x, z):
+        return True
+    for cx, cz, rx, rz, rot in LAKES:
+        r = math.radians(rot)
+        dx, dz = x - cx, z - cz
+        lx = dx * math.cos(r) + dz * math.sin(r)
+        lz = -dx * math.sin(r) + dz * math.cos(r)
+        if (lx * lx) / (rx * rx) + (lz * lz) / (rz * rz) <= 1.0:
+            return True
+    return False
+
+
+def is_forest(x: float, z: float) -> bool:
+    for cx, cz, r in FORESTS:
+        d = math.hypot(x - cx, z - cz)
+        if d == 0:
+            return True
+        winkel = math.atan2(z - cz, x - cx)
+        rausch = 1.0 + 0.22 * math.sin(winkel * 3.0) + 0.12 * math.cos(winkel * 5.0 + 1.3)
+        if d < r * rausch:
+            return True
+    return False
+
+
+def distance_to_spree(x: float, z: float) -> float:
+    best = 1e18
+    px, pz = x, z
+    for i in range(len(SPREE) - 1):
+        ax, az = SPREE[i]
+        bx, bz = SPREE[i + 1]
+        abx, abz = bx - ax, bz - az
+        l2 = abx * abx + abz * abz
+        if l2 < 1e-6:
+            best = min(best, math.hypot(px - ax, pz - az))
+            continue
+        t = max(0.0, min(1.0, ((px - ax) * abx + (pz - az) * abz) / l2))
+        qx, qz = ax + abx * t, az + abz * t
+        best = min(best, math.hypot(px - qx, pz - qz))
+    return best
+
+
+def is_park_at(x: float, z: float) -> bool:
+    for cx, cz, sx, sz in PARK_RECTS:
+        if abs(x - cx) <= sx * 0.5 and abs(z - cz) <= sz * 0.5:
+            return True
+    return False
+
+
 def is_park(cx: int, cy: int) -> bool:
-    return (cx == 1 and cy == 7) or (cx == 7 and cy == 2)
+    mid = chunk_to_world(cx, cy)
+    return is_park_at(mid[0], mid[1])
+
+
+def is_valid_chunk(cx: int, cy: int) -> bool:
+    """Spiegelt WorldBuilder.is_valid_chunk(): mindestens zwei Ecken und die
+    Mitte muessen in Berlin liegen. Ohne diesen Filter wuerde der Bake auch
+    Brandenburg bebauen — und der Gleichheitstest gegen die Laufzeit
+    verglich zwei verschiedene Chunkmengen (30202 gegen 586)."""
+    ox, oz = chunk_to_world(cx, cy)
+    h = CHUNK_SIZE * 0.5
+    treffer = 0
+    for x, z in [(ox - h, oz - h), (ox + h, oz - h), (ox - h, oz + h), (ox + h, oz + h)]:
+        if _inside_city(x, z):
+            treffer += 1
+    return treffer >= 2 and _inside_city(ox, oz)
+
+
+def _block_is_buildable(cx: float, cz: float, size: float) -> bool:
+    h = size * 0.5 - 2.0
+    pts = [(cx, cz), (cx - h, cz - h), (cx + h, cz - h), (cx - h, cz + h), (cx + h, cz + h)]
+    for x, z in pts:
+        if not _inside_city(x, z):
+            return False
+        if is_river(x, z) or is_water(x, z):
+            return False
+        if is_forest(x, z) or is_park_at(x, z):
+            return False
+    return True
 
 
 # --------------------------------------------------------------------------
@@ -213,15 +413,56 @@ def is_nightlife_reserved(x: float, z: float) -> bool:
 
 
 def can_build_at(x: float, z: float) -> bool:
+    if not _inside_city(x, z):
+        return False
     if is_street(x, z) or is_sidewalk(x, z):
         return False
     if is_river_only(x, z):
         return False
     if is_plaza(x, z):
         return False
+    if is_water(x, z) or is_forest(x, z):
+        return False
+    if is_park_at(x, z):
+        return False
     if is_nightlife_reserved(x, z):
         return False
     return True
+
+
+def footprint_is_free(x: float, z: float, width: float, depth: float) -> bool:
+    """Spiegelt WorldBuilder.footprint_is_free(): passt der Grundriss, ohne
+    eine Hauptfahrbahn zu ueberdecken? `can_build_at()` prueft nur den
+    Mittelpunkt — ein 48-m-Haus kann damit quer ueber die Karl-Marx-Allee
+    stehen (gemessen 248 Haeuser, 24,3 m Ueberstand)."""
+    # Je Achse die eigene Kante (identisch zu WorldBuilder.footprint_is_free).
+    hx = width * 0.5
+    hz = depth * 0.5
+    for px, pz in [(x - hx, z - hz), (x + hx, z - hz), (x - hx, z + hz),
+                   (x + hx, z + hz), (x - hx, z), (x + hx, z),
+                   (x, z - hz), (x, z + hz)]:
+        if not _inside_city(px, pz):
+            return False
+        if is_river(px, pz) or is_water(px, pz):
+            return False
+        if is_forest(px, pz) or is_park_at(px, pz):
+            return False
+        if is_major_street(px, pz):
+            return False
+    return True
+
+
+def world_to_chunk(x: float, z: float):
+    """Spiegelt WorldBuilder.world_to_chunk(): `int(round(v / CHUNK_SIZE))`.
+
+    `round()` in GDScript ist ein echtes Runden auf die naechste ganze Zahl
+    (0,5 -> 1), `int()` schneidet danach zur Null hin ab. Pythons `round()`
+    rundet dagegen kaufmaennisch auf die GERADE Zahl — ein Haus auf der
+    Chunkkante landete damit in einem anderen Chunk als in Godot (gemessen
+    203 abweichende Chunks). `math.floor(v + 0.5)` bildet GDScript exakt nach.
+    """
+    return (int(math.floor(x / CHUNK_SIZE + 0.5)),
+            int(math.floor(z / CHUNK_SIZE + 0.5)))
 
 
 def chunk_to_world(cx: int, cy: int):
@@ -233,10 +474,12 @@ def chunk_to_world(cx: int, cy: int):
     und Strassennetz rechneten um eine halbe Chunkbreite auseinander, und 46 von
     74 Gebaeuden standen in der Fahrbahn (bis 6,8 m Ueberstand).
     """
-    return (
-        (cx - GRID_DIM * 0.5) * CHUNK_SIZE + CHUNK_SIZE * 0.5,
-        (cy - GRID_DIM * 0.5) * CHUNK_SIZE + CHUNK_SIZE * 0.5,
-    )
+    # Bei 1:1 gilt dieselbe Konvention wie `WorldBuilder.chunk_to_world()`:
+    # die Chunk-Mitte liegt bei cx * CHUNK_SIZE, der Alexanderplatz also in
+    # Chunk (0,0). Vorher lag hier ein Versatz um GRID_DIM/2 — fuer das alte
+    # 10x10-Raster richtig, fuer 174 Chunks waere der ganze Bake 21 km neben
+    # der Stadt gelandet.
+    return (cx * CHUNK_SIZE, cy * CHUNK_SIZE)
 
 
 def to_chunk_local(wx: float, wz: float, cx: int, cy: int):
@@ -417,6 +660,8 @@ def floors_for(style: str, rng: Rng) -> int:
 
 
 def get_parcels(cx: int, cy: int):
+    if not is_valid_chunk(cx, cy):
+        return []
     if is_park(cx, cy):
         return []
     rng = Rng(chunk_seed(cx, cy))
@@ -424,14 +669,35 @@ def get_parcels(cx: int, cy: int):
     inner = CHUNK_SIZE - (STREET_WIDTH + SIDEWALK_WIDTH * 2.0)
     # Kantenlaenge des Baublocks (der Steg zaehlt nicht zum Bauland),
     # Rasterabstand = Block + Steg. Identisch zu WorldBuilder.get_parcels().
-    lot = (inner - SIDE_STREET_WIDTH * (LOTS_PER_AXIS - 1)) / float(LOTS_PER_AXIS)
-    step = lot + SIDE_STREET_WIDTH
+    # Bei 1:1 kommen die Blocks aus `StreetGrid.BLOCK_SIZE`, nicht mehr aus dem
+    # 150-m-Chunk. Ein 250-m-Chunk enthaelt 2,27 Blocks je Achse.
+    # Die Bloecke haengen am GLOBALEN Strassenraster, nicht am Chunk: Block k
+    # liegt bei (k + 0.5) * BLOCK_SIZE. Vorher waren sie um den Chunkmittel-
+    # punkt zentriert und fielen in jedem 8. Chunk genau auf eine Neben-
+    # strasse — dann verwarf can_build_at() jedes Haus (45 leere Chunks).
+    # Abzug fuer den 4-m-Buergersteig auf beiden Seiten jeder Strasse —
+    # sonst reicht die Bebauung bis an die Fahrbahnkante (gemessen 3,8 m
+    # Ueberstand, Graffiti-Anker 1,26 m in der Fassade). Identisch zu
+    # WorldBuilder.get_parcels().
+    lot = BLOCK_SIZE - MINOR_WIDTH - SIDEWALK_WIDTH * 2.0
+    step = BLOCK_SIZE
+    b_half = CHUNK_SIZE * 0.5
+    kx0 = int(math.ceil((ox - b_half) / step - 0.5))
+    kx1 = int(math.floor((ox + b_half) / step - 0.5))
+    kz0 = int(math.ceil((oz - b_half) / step - 0.5))
+    kz1 = int(math.floor((oz + b_half) / step - 0.5))
     out = []
-    for ix in range(LOTS_PER_AXIS):
-        for iz in range(LOTS_PER_AXIS):
-            lx = ox + (ix + 0.5 - LOTS_PER_AXIS * 0.5) * step
-            lz = oz + (iz + 0.5 - LOTS_PER_AXIS * 0.5) * step
-            if not can_build_at(lx, lz):
+    for ix in range(kx0, kx1 + 1):
+        for iz in range(kz0, kz1 + 1):
+            lx = (ix + 0.5) * step
+            lz = (iz + 0.5) * step
+            if not _block_is_buildable(lx, lz, lot):
+                continue
+            # Reservierte Bloecke (Clubs, Bars) werden VOR dem ersten
+            # Zufallsaufruf uebersprungen — wie in WorldBuilder.get_parcels().
+            # Fehlte hier, und die Zufallsfolge lief auseinander: 3 abweichende
+            # Chunks mit 50192 gegen 50195 Haeusern.
+            if is_nightlife_reserved(lx, lz):
                 continue
             style = pick_style(rng, lx, lz)
             # Random calls must stay in the same order as WorldBuilder.get_parcels()
@@ -467,6 +733,13 @@ def get_parcels(cx: int, cy: int):
                 # der rohe Versatz kann neben dem Club liegen, das geklemmte
                 # Haus aber darin.
                 if not can_build_at(bx, bz):
+                    continue
+                # Ein Block kann ueber die Chunkgrenze reichen; jedes Haus
+                # gehoert dem Chunk seines Mittelpunkts (sonst bauen beide
+                # Nachbarn dasselbe Haus — identisch zu WorldBuilder).
+                if world_to_chunk(bx, bz) != (cx, cy):
+                    continue
+                if not footprint_is_free(bx, bz, width, depth):
                     continue
                 floors = floors_for(style, rng)
                 out.append(

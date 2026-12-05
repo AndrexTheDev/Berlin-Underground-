@@ -120,9 +120,12 @@ func test_alle_orte_liegen_in_der_welt() -> void:
 		var venue: Dictionary = v
 		var x: float = float(venue.get("world_x", 0.0))
 		var z: float = float(venue.get("world_z", 0.0))
-		# Weltkante ist +-750 m; Chunkmitten reichen bis +-675. 730/670 ist
-		# der sichere Bereich, in dem ein 34-m-Club noch ganz hineinpasst.
-		if abs(x) > 730.0 or abs(z) > 690.0:
+		# Bei 1:1 ist die Weltkante nicht mehr +-750 m, sondern die Berliner
+		# Stadtgrenze. Geprueft wird stattdessen, ob der Ort im bebaubaren
+		# Bereich liegt — in der Elbmitte oder im Wald steht kein Club.
+		if not WorldBuilder.is_valid_chunk(
+				WorldBuilder.world_to_chunk(Vector3(x, 0, z)).x,
+				WorldBuilder.world_to_chunk(Vector3(x, 0, z)).y):
 			draussen.append("%s (%.0f, %.0f)" % [venue.get("id", "?"), x, z])
 	assert_eq(draussen.size(), 0, "Orte ausserhalb der Welt: %s" % str(draussen))
 
@@ -149,23 +152,24 @@ func test_die_richtung_stimmt() -> void:
 		"Kreuzberg liegt westlich von Friedrichshain")
 
 
-## Die Verdichtung ist der Grund, warum das ueberhaupt passt. Ohne sie waere
-## Sisyphos 4,7 km entfernt (gemessen), mit Skala 1:6 sind es ~790 m.
-func test_die_verdichtung_ist_dokumentiert_und_wirkt() -> void:
+## Die Verdichtung (Skala 1:6) war ein Notbehelf der 1,5-km-Welt: Sisyphos
+## liegt echt 4,7 km entfernt und passte nur hinein, wenn man die Stadt
+## sechsfach schrumpfte. Bei 1:1 ist die Skala 1,0 — die Entfernungen im Spiel
+## sind die echten. Der Test prueft genau das, statt die alte Verdichtung
+## festzuhalten.
+func test_die_skala_ist_eins_zu_eins() -> void:
 	var d := _data()
-	var scale: float = float(d.get("scale", 0.0))
-	assert_almost_eq(scale, 6.0, 0.01, "Skala 1:6 steht in den Daten")
+	assert_almost_eq(float(d.get("scale", 0.0)), 1.0, 0.01,
+		"Skala ist 1:1 — die Stadt wird nicht mehr geschrumpft")
 	var sisyphos: Dictionary = {}
 	for v: Variant in d.get("venues", []):
 		if String((v as Dictionary)["id"]) == "sisyphos":
 			sisyphos = v
 	assert_gt(float(sisyphos.get("real_distance_m", 0)), 4000.0,
 		"Sisyphos liegt echt ueber 4 km vom Alex")
-	assert_lt(float(sisyphos.get("world_distance_m", 99999)), 820.0,
-		"im Spiel ist es unter 820 m (verdichtet)")
-	# Und das Verhaeltnis muss zur Skala passen.
-	var verhaeltnis: float = float(sisyphos["real_distance_m"]) / float(sisyphos["world_distance_m"])
-	assert_almost_eq(verhaeltnis, 6.0, 0.4, "Verdichtung entspricht 1:6")
+	assert_almost_eq(float(sisyphos["world_distance_m"]),
+		float(sisyphos["real_distance_m"]), 50.0,
+		"im Spiel ist Sisyphos genauso weit weg wie in echt")
 
 
 # ------------------------------------------------------------------ Bau
@@ -296,13 +300,20 @@ func test_club_wird_an_seiner_position_erkannt() -> void:
 		"berghain", "der naechste Club wird auch ausserhalb der Zone gefunden")
 
 
+## Bei 1:1 liegen die Clubs dort, wo sie in Berlin stehen: der naechste ist
+## der Tresor an der Oranienburger Strasse, 1,4 km vom Alex. Die alte
+## 300-m-Schwelle galt fuer die auf 1:6 geschrumpfte Stadt. Geprueft wird
+## jetzt, dass vom Spawn aus ueberhaupt einer erreichbar ist und dass die
+## Entfernung der echten entspricht (kein Club rutscht an den Alex).
 func test_nachtleben_am_spawn_ist_erreichbar() -> void:
 	_builder.build()
-	var spawn := Vector3(12, 1, 26)
+	var spawn := Vector3(0, 1, 0)
 	var near: Dictionary = _builder.nearest_club(spawn)
 	assert_false(near.is_empty(), "vom Spawn ist ein Club erreichbar")
 	var d: float = (near["pos"] as Vector3).distance_to(spawn)
-	assert_lt(d, 300.0, "der naechste Club ist unter 300 m (sind %.0f m)" % d)
+	assert_lt(d, 2000.0, "der naechste Club ist unter 2 km (sind %.0f m)" % d)
+	assert_gt(d, 500.0,
+		"und nicht kuenstlich herangezogen (sind %.0f m — echt sind ~1394 m)" % d)
 
 
 # ------------------------------------------------------------ Oeffnungszeiten

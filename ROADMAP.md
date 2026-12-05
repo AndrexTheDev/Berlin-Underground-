@@ -8,6 +8,28 @@ Stand: 2026-12-01. Erledigtes steht im `CHANGELOG_AUTONOMOUS.md`.
 
 ---
 
+## 0a. Ganz Berlin 1:1 — FERTIG
+
+Die Welt ist **43,4 x 38,4 km** gross, Massstab 1:1, Ursprung Alexanderplatz,
+`CHUNK_SIZE = 250`, `GRID_DIM = 174`, Sichtfenster 9 x 9 (2,25 km).
+
+**Gemessen:** 766 Strassenachsen (49 Hauptachsen mit echten Koordinaten),
+5 762 gueltige Chunks, **50 605 Gebaeude** in Godot **und** Python (0
+abweichende Chunks), Berghain 2 326 m wie in echt, Görlitzer Park 2 097
+Faelle/Jahr (Risiko 1,0), Tiergarten 0,063 bei Nacht, 12 Parks mit 973 ha.
+
+**Offen — mit Abnahmekriterium:**
+
+| Punkt | Fertig, wenn |
+|---|---|
+| GLB-Bakes fuer alle Chunks | `tools/build_chunks.py --out worlds/chunks` laeuft ueber 5 762 Chunks; die 38 pending-Tests im Streamer werden gruen |
+| `elevation()` | Kreuzberg liefert 66 m statt 32 m (Grundhoehe wird nicht ueberschrieben) |
+| `district_at()` | Marzahn und Lichtenberg werden unterschieden |
+| `PARK_RECTS` generieren | Rechtecke kommen aus `data/parks.json` statt handgespiegelt in `world_builder.gd`/`build_chunks.py` |
+| Reste des alten Flussmodells | `RIVER_Z_CENTER`, `RIVER_MEANDER`, `chunk_center_of()` sind nach der Migration von `chunk_generator`, `chunk_collision` und `hud.gd` geloescht |
+
+---
+
 ## 0b. Berliner Strassenbild & Atmosphaere — FUNKTIONAL FERTIG
 
 Ampelmännchen, BSR-Muelleimer, Poller, Kopfsteinpflaster, Graffiti,

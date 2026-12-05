@@ -146,6 +146,29 @@ func _collect_sidewalk_props(origin: Vector3, world: WorldBuilder,
 		var wz: float = origin.z + rng.randf_range(-half, half)
 		if not world.is_sidewalk(wx, wz):
 			continue
+		if world.inside_building(wx, wz):
+			continue
+		# Der Gehweg ist nur 4 m breit, das Gebaeude steht direkt dahinter.
+		# Ein Muell auf der wandnahen Kante steckt in der Fassade (gemessen:
+		# 1 von 180 Moebeln). Also in die fahrbahn-nahe Haelfte des Gehwegs
+		# ruecken — dort stehen sie in Berlin auch.
+		var naechste: Vector2 = StreetGrid.nearest_street_point(wx, wz,
+			WorldBuilder.streets())
+		var richtung := Vector2(wx - naechste.x, wz - naechste.y)
+		var abstand: float = richtung.length()
+		if abstand > 0.01:
+			richtung = richtung.normalized()
+			# 1 m nach innen, aber NIE auf die Fahrbahn: der Gehweg ist nur
+			# 4 m breit, und ein Muell auf der Fahrbahn ist ein Hindernis
+			# (gemessen: 4 von 22 Moebeln standen auf der Strasse, weil die
+			# Verschiebung die Fahrbahnkante ueberschritt).
+			var st2: StreetGrid.Street = world._nearest_street(wx, wz)
+			var min_abstand: float = (st2.width * 0.5 if st2 != null else 7.0) + 0.8
+			var ziel: float = maxf(min_abstand, abstand - 1.0)
+			wx = naechste.x + richtung.x * ziel
+			wz = naechste.y + richtung.y * ziel
+		if world.inside_building(wx, wz):
+			continue
 		var lx: float = wx - origin.x
 		var lz: float = wz - origin.z
 		var roll: float = rng.randf()
@@ -261,6 +284,8 @@ func _build_graffiti(origin: Vector3, world: WorldBuilder,
 		# Nur an Stellen, die man von der Strasse aus sieht: Gehweg, nicht
 		# mitten im Block.
 		if not world.is_sidewalk(wx, wz) or world.is_street(wx, wz):
+			continue
+		if world.inside_building(wx, wz):
 			continue
 		var wand: Dictionary = WorldBuilder.facade_point_near(wx, wz, 9.0)
 		if not bool(wand.get("found", false)):

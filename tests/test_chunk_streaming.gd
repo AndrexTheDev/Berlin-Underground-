@@ -78,13 +78,16 @@ func test_chunk_center_follows_player() -> void:
 	# Auch hier auf den steady state warten statt auf eine feste Frame-Zahl:
 	# die GLBs laden threaded, 6 Frames waren je nach Last zu knapp.
 	await _await_chunks(9)
-	# Weltkoordinate (0,0,0) liegt in der Kartenmitte -> Chunk (5,5) bei 10x10 Raster.
-	var center := Vector2i(WorldBuilder.get_grid_dim() / 2, WorldBuilder.get_grid_dim() / 2)
+	# Bei 1:1 liegt der Alexanderplatz in Chunk (0,0), nicht in der Kartenmitte
+	# eines 10x10-Rasters. Das Fenster ist `grid_radius` gross (Standard 4 -> 9x9).
+	var center := WorldBuilder.world_to_chunk(Vector3.ZERO)
+	var radius: int = ChunkStreamer.grid_radius
 	var near: int = 0
 	for coord: Vector2i in ChunkStreamer.loaded_coords():
-		if absi(coord.x - center.x) <= 1 and absi(coord.y - center.y) <= 1:
+		if absi(coord.x - center.x) <= radius and absi(coord.y - center.y) <= radius:
 			near += 1
-	assert_eq(near, 9, "Alle 9 geladenen Chunks liegen im 3x3-Fenster um die Mitte")
+	assert_eq(near, ChunkStreamer.loaded_coords().size(),
+		"alle geladenen Chunks liegen im Fenster um die Mitte")
 
 
 func test_no_orphan_nodes_after_reset() -> void:

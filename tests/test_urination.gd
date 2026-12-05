@@ -140,8 +140,10 @@ func test_wanted_is_rate_limited_within_the_cooldown() -> void:
 
 func test_park_is_not_a_public_offense() -> void:
 	var u: UrinationSystem = _system()
-	# Park-Chunk (1, 7), Mitte: Layer 0 der Karte, bewusst begruent.
-	var park: Vector3 = WorldBuilder.chunk_to_world(1, 7)
+	# Ein echter Park aus `data/parks.json` — bei 1:1 sind die Parkflaechen
+	# echte Polygone, keine zwei 150-m-Chunks mehr. Der Görli liegt bei
+	# (1522, 2785); (1, 7) ist laengst eine Wohnstrasse.
+	var park: Vector3 = Vector3(1522.0, 0.0, 2785.0)
 	assert_true(WorldBuilder.is_park_at(park.x, park.z), "Vorbedingung: das ist der Park")
 	_player.global_position = Vector3(park.x, 0.05, park.z)
 	await get_tree().physics_frame
@@ -154,10 +156,15 @@ func test_park_is_not_a_public_offense() -> void:
 
 func test_outside_the_city_is_not_a_public_offense() -> void:
 	var u: UrinationSystem = _system()
-	_player.global_position = Vector3(745.0, 0.05, 745.0)
+	# Ausserhalb der Stadt heisst bei 1:1 ausserhalb der Berliner Grenze, nicht
+	# "jenseits der 750-m-Kante der alten 1,5-km-Welt". Brandenburg noerdlich
+	# von Berlin (z = -30 000) ist weit draussen und trotzdem im Raster.
+	var draussen := Vector2(0.0, -30000.0)
+	_player.global_position = Vector3(draussen.x, 0.05, draussen.y)
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	assert_true(WorldBuilder.is_outside_city(745.0, 745.0), "Vorbedingung: ausserhalb")
+	assert_false(BerlinGeo.inside_city(draussen.x, draussen.y),
+		"Vorbedingung: ausserhalb der Stadtgrenze")
 	u.try_start()
 	await _run_beam()
 	assert_eq(GameState.wanted_level, 0, "Ohne Zeugen draussen keine Fahndung")

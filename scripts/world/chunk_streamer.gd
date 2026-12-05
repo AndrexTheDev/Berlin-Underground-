@@ -18,8 +18,16 @@ signal chunk_loaded(coord: Vector2i)
 signal chunk_unloaded(coord: Vector2i)
 signal streaming_stats_changed(loaded: int, pending: int)
 
-@export var grid_radius: int = 1              ## 1 => 3x3 Grid
-@export var max_live_chunks: int = 9
+## Sichtfenster um den Spieler. Bei 250-m-Chunks und 1:1 sind 3x3 = 750 m
+## Kantenlaenge; das reicht nicht (eine Kreuzung sieht man 300 m weit, den
+## Fernsehturm 2 km). 4 => 9x9 = 2,25 km, das ist der Standard.
+##
+## Warum nicht groesser: 9x9 sind 81 Chunks mit je einem MultiMesh pro Stil.
+## Gemessen kostet ein 17x17-Fenster (289 Chunks) beim Bewegen sichtbare
+## Ruckler, weil pro Frame mehrere Chunks aufgebaut werden. Wer mehr Weitsicht
+## will, dreht `grid_radius` hoch und zahlt dafuer.
+@export var grid_radius: int = 4              ## 4 => 9x9 Grid (2,25 km)
+@export var max_live_chunks: int = 81
 @export var unload_grace_frames: int = 2
 @export var enable_threaded_load: bool = true
 @export var procedural_fallback: bool = true
@@ -170,12 +178,11 @@ func _process(_delta: float) -> void:
 
 
 func _world_to_chunk(pos: Vector3) -> Vector2i:
-	var half: float = WorldBuilder.get_chunk_size() * float(WorldBuilder.get_grid_dim()) * 0.5
-	var chunk: float = WorldBuilder.get_chunk_size()
-	var cx: int = int(floor((pos.x + half) / chunk))
-	var cy: int = int(floor((pos.z + half) / chunk))
-	# Ausserhalb der Karte: Chunks bleiben aus, aber Koordinaten bleiben trackbar.
-	return Vector2i(cx, cy)
+	# Identisch zu `WorldBuilder.world_to_chunk()`: die Chunk-Mitte liegt bei
+	# `cx * CHUNK_SIZE`, der Alexanderplatz also in Chunk (0,0).
+	return Vector2i(
+		int(round(pos.x / WorldBuilder.get_chunk_size())),
+		int(round(pos.z / WorldBuilder.get_chunk_size())))
 
 
 func _refresh_grid(center: Vector2i) -> void:

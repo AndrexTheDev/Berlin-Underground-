@@ -108,9 +108,11 @@ func test_fassadensuche_findet_die_wand() -> void:
 		var innen: float = _wandabstand(punkt.x - normale.x, punkt.z - normale.z, parcels)
 		if not (aussen >= 0.5 and innen < 0.5):
 			falsche_normale += 1
-	# Gemessen: 99 von 300 Zufallspunkten haben eine Wand in 12 m (ein Drittel —
-	# der Rest liegt auf Strassen, Plaetzen, im Fluss oder im Blockinneren).
-	assert_gt(gefunden, 80, "die Suche findet Waende (%d von 300 Punkten)" % gefunden)
+	# Bei 1:1 sind die Bloecke 110 m gross und die Haeuser fuellen nur den
+	# inneren Teil (die Gehwege sind jetzt freigehalten), also liegt ein
+	# groesserer Anteil der Zufallspunkte im Blockinneren oder auf der
+	# Fahrbahn. Gemessen: 51 von 300 Punkten haben eine Wand in 12 m.
+	assert_gt(gefunden, 40, "die Suche findet Waende (%d von 300 Punkten)" % gefunden)
 	assert_eq(falsche_normale, 0,
 		"%d Normalen zeigen ins Gebaeude statt nach aussen" % falsche_normale)
 

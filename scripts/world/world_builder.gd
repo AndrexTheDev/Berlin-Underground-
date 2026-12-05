@@ -1,19 +1,35 @@
 extends Node
-## WorldBuilder — deterministische Stadtgeometrie fuer Berlin-Mitte.
+## WorldBuilder — deterministische Stadtgeometrie fuer GANZ Berlin.
 ##
 ## Dieses Autoload kennt das *Stadtlayout*, aber baut keine Nodes. Es ist die
 ## einzige Quelle der Wahrheit fuer:
-##   * Strassenraster (4-spurige Hauptstrassen alle 150 m + Nebenstrassen)
+##   * das echte Strassennetz (`StreetGrid`: Ring, Radialen, grosse Achsen)
+##   * Stadtgrenze, Seen, Waelder, Hoehen (`BerlinGeo`)
 ##   * Spree-Verlauf + Bruecken
-##   * Alexanderplatz-Freiraum und Fernsehturm
 ##   * Gebaeudeparzellen pro Chunk
 ##   * Spawn-Punkte, Strassenrouten fuer Verkehr & Polizei
 ##
-## Vorteil: Chunk-Generator, Verkehrs-KI und Missionssystem teilen sich dieselbe
-## prozedurale Geometrie statt dreimal OSM-Daten zu parsen.
+## Massstab **1:1**. Die Welt war vorher 1,5 x 1,5 km (10 x 10 Chunks à 150 m)
+## — ein Ausschnitt, der nichts von Berlin zeigt. Jetzt sind es 43 x 38 km
+## (891 km2) mit der echten Stadtgrenze, und der Alexanderplatz liegt da, wo er
+## wirklich liegt (Ursprung = 0,0).
+##
+## Warum 1:1 und nicht weiter verdichtet: die Clubs standen bei 1:6, weil sie
+## sonst nicht in die 1,5-km-Welt passten. Bei 1:1 mit echtem Strassennetz
+## stimmen die Abstaende wieder — der Berghain ist 2,3 km vom Alex entfernt,
+## wie in der Wirklichkeit. `data/nightlife.json` traegt die echten
+## Koordinaten bereits (`scale` wird auf 1.0 gesetzt).
+##
+## Streaming: 891 km2 sind bei 250-m-Chunks ~15 000 Chunks. Geladen wird immer
+## nur ein 7x7-Fenster (1,75 km Kantenlaenge) um den Spieler; der Rest existiert
+## nicht. `is_valid_chunk()` prueft gegen die ECHTE Stadtgrenze, nicht gegen
+## ein Rechteck — sonst haette die Karte 43 x 38 km Brandenburg mit drin.
 
-const CHUNK_SIZE: float = 150.0
-const GRID_DIM: int = 10                    # 10 x 10 Chunks = 1.5 x 1.5 km
+const CHUNK_SIZE: float = 250.0
+## Kein Raster mehr: die Welt ist so gross wie Berlin. `GRID_DIM` bleibt als
+## Kompatibilitaetswert fuer Werkzeuge erhalten, die noch in Chunk-Indizes
+## rechnen; die gueltigen Grenzen kommen aus `BerlinGeo.inside_city()`.
+const GRID_DIM: int = 174                   # 174 * 250 m = 43,5 km (Ost-West)
 const WORLD_HALF: float = CHUNK_SIZE * GRID_DIM * 0.5
 const STREET_WIDTH: float = 14.0            # Hauptstrasse inkl. Parkstreifen
 const SIDEWALK_WIDTH: float = 4.0
@@ -84,22 +100,36 @@ func chunk_count() -> int:
 ## Die Strassen (10x10-Raster, Achsen alle 150 m) sind von der Verschiebung
 ## unberuehrt — nur die Chunk-Mitten wandern um 75 m, damit sie in die
 ## Blockmitten zwischen den Strassen fallen.
+## Mittelpunkt eines Chunks. Konvention: Chunk (0,0) liegt um den Ursprung
+## (Alexanderplatz) — die Chunk-Mitte liegt bei `cx * CHUNK_SIZE`. Das ist die
+## Umkehrung von `world_to_chunk()`, und der Alexanderplatz liegt damit genau
+## in der Mitte des Startchunks, nicht an seinem Rand.
 func chunk_to_world(cx: int, cy: int) -> Vector3:
-	return Vector3(
-		(float(cx) - float(GRID_DIM) * 0.5) * CHUNK_SIZE + CHUNK_SIZE * 0.5,
-		0.0,
-		(float(cy) - float(GRID_DIM) * 0.5) * CHUNK_SIZE + CHUNK_SIZE * 0.5
-	)
+	return Vector3(float(cx) * CHUNK_SIZE, 0.0, float(cy) * CHUNK_SIZE)
 
 
 func world_to_chunk(pos: Vector3) -> Vector2i:
-	var cx: int = int(floor((pos.x + WORLD_HALF) / CHUNK_SIZE))
-	var cy: int = int(floor((pos.z + WORLD_HALF) / CHUNK_SIZE))
-	return Vector2i(clampi(cx, 0, GRID_DIM - 1), clampi(cy, 0, GRID_DIM - 1))
+	# GANZZAHLIGE Division, nicht `floor((p + half) / size)`: bei 174 Chunks ist
+	# WORLD_HALF = 21750 = 87 * 250, also liegt der Alexanderplatz (0,0) genau
+	# auf einer Chunk-GRENZE. Mit `floor` landet er in Chunk (87,87), dessen
+	# Mitte 125 m daneben liegt — der Spawn waere an den Rand des Startchunks
+	# gerutscht. `int()` schneidet zur Null hin, damit 0 in Chunk 0 liegt.
+	return Vector2i(int(round(pos.x / CHUNK_SIZE)), int(round(pos.z / CHUNK_SIZE)))
 
 
+## Ist der Chunk bebaubar/begehbar? Prueft die ECHTE Stadtgrenze gegen die vier
+## Eckpunkte und die Mitte. Ein Chunk, der halb in Brandenburg liegt, wird
+## verworfen — sonst haette die Karte einen 43 x 38 km grossen Streifen Feld
+## mit Haeusern darauf.
 func is_valid_chunk(cx: int, cy: int) -> bool:
-	return cx >= 0 and cy >= 0 and cx < GRID_DIM and cy < GRID_DIM
+	var c: Vector3 = chunk_to_world(cx, cy)
+	var h: float = CHUNK_SIZE * 0.5
+	var treffer: int = 0
+	for p: Vector2 in [Vector2(c.x - h, c.z - h), Vector2(c.x + h, c.z - h),
+			Vector2(c.x - h, c.z + h), Vector2(c.x + h, c.z + h)]:
+		if BerlinGeo.inside_city(p.x, p.y):
+			treffer += 1
+	return treffer >= 2 and BerlinGeo.inside_city(c.x, c.z)
 
 
 ## Wasseroberflaeche des Flusses. Die Kollision liegt hier — nicht bei y = 0.
@@ -129,24 +159,83 @@ const BRIDGE_DECK_EXTRA: float = 1.5
 const RIVER_MEANDER: float = 34.0
 
 
-## Fluss fließt als Band in West-Ost-Richtung mit leichter Kruemmung.
-func river_center_z(x: float) -> float:
-	return RIVER_Z_CENTER + sin(x * 0.0018) * RIVER_MEANDER
-
-
+## Fluss: die ECHTE Spree aus `BerlinGeo.SPREE`, nicht eine sin-Kurve.
+##
+## Vorher war der Fluss `RIVER_Z_CENTER + sin(x * 0.0018) * 34` — ein Band bei
+## z = -390 mit Wellen. In Berlin fliesst die Spree von Koepenick im Suedosten
+## ueber Treptow, Mitte und Moabit nach Spandau; bei 1:1 ist das der Unterschied
+## zwischen „ein Fluss" und „der Fluss, an dem die Stadt liegt".
 func is_river(x: float, z: float) -> bool:
-	return absf(z - river_center_z(x)) < RIVER_WIDTH * 0.5
+	return BerlinGeo.distance_to_spree(x, z) < BerlinGeo.SPREE_WIDTH * 0.5
 
 
-## Abstand zur naechsten Hauptstrassen-Mittellinie, jeweils in X und Z.
+## Naechster Punkt auf der Spree (Ufer, Bruecken).
+func river_nearest(x: float, z: float) -> Vector2:
+	return BerlinGeo.nearest_spree_point(x, z)
+
+
+## z-Wert der Spree-Mitte bei gegebenem x. Bleibt als API erhalten, weil Ufer-
+## Promenaden, Bruecken und `Atmosphere` sie nutzen. Bei 1:1 ist die Spree aber
+## keine Funktion von x mehr (sie maandert und fliesst teilweise nach Norden),
+## deshalb die Naeherung: naechster Spree-Punkt zum Punkt (x, bisheriges z).
+## Wer den echten Verlauf braucht, nimmt `BerlinGeo.distance_to_spree()`.
+func river_center_z(x: float) -> float:
+	# Den Spree-Verlauf bei diesem x suchen: das Segment, das x kreuzt, und
+	# dort interpolieren. Vorher (`nearest_spree_point(x, 0)`) war das falsch:
+	# die Spree liegt bei x = 0 nicht bei z = -230, sondern bei z = -667, und
+	# `Atmosphere` hat die Flusszone deshalb nie getroffen (gemessen: 0 statt 1).
+	return BerlinGeo.spree_z_at_x(x)
+
+
+## Abstand eines Punktes zum Spree-Ufer (m). Ersetzt `abs(z - river_center_z(x))`
+## an allen Stellen, die „liegt im Wasser" pruefen wollen.
+func river_distance(x: float, z: float) -> float:
+	return BerlinGeo.distance_to_spree(x, z)
+
+
+## Das Strassennetz. Einmal gebaut, danach geteilt — `StreetGrid.majors()`
+## erzeugt 47 Achsen, das ist billig, aber es soll nicht pro Abfrage passieren.
+static var _grid: Array = []
+static var _grid_built: bool = false
+
+
+## Alle Strassen (Haupt- und Nebenachsen) als `StreetGrid.Street`.
+func streets() -> Array:
+	if not _grid_built:
+		_grid_built = true
+		_grid = StreetGrid.majors()
+		for s: StreetGrid.Street in StreetGrid.minors(_grid):
+			_grid.append(s)
+	return _grid
+
+
+## Nur die Hauptachsen (Asphalt, Markierung, Ampeln).
+func major_streets() -> Array:
+	if not _grid_built:
+		streets()
+	var out: Array = []
+	for s: StreetGrid.Street in _grid:
+		if s.major:
+			out.append(s)
+	return out
+
+
+## Abstand zur naechsten Hauptstrasse in X bzw. Z (fuer Verkehr und Optik).
+## `INF` heisst: hier ist keine Strasse in dieser Richtung.
 func street_distance_x(x: float) -> float:
-	var local: float = fposmod(x + WORLD_HALF, CHUNK_SIZE)
-	return minf(local, CHUNK_SIZE - local)
+	var best: float = INF
+	for s: StreetGrid.Street in streets():
+		if s.axis == "ns":
+			best = minf(best, absf(x - s.at))
+	return best
 
 
 func street_distance_z(z: float) -> float:
-	var local: float = fposmod(z + WORLD_HALF, CHUNK_SIZE)
-	return minf(local, CHUNK_SIZE - local)
+	var best: float = INF
+	for s: StreetGrid.Street in streets():
+		if s.axis == "ew":
+			best = minf(best, absf(z - s.at))
+	return best
 
 
 ## Breite (quer) und Laenge (laengs) des Brueckendecks an einer Stelle.
@@ -196,43 +285,50 @@ func is_on_bridge(x: float, z: float) -> bool:
 ## die Flussbreite plus Ueberstand auf beide Ufer. Das Deck ist damit breiter
 ## als die Strasse — sonst faellt man an der Fuge zum Buergersteig ins Wasser.
 func bridge_decks(origin: Vector2, size: float) -> Array[Rect2]:
+	# Bruecken entstehen dort, wo eine ECHTE Hauptachse den Fluss quert.
+	# Vorher lagen sie auf dem 250-m-Chunkraster ("jede 250 m eine Bruecke"),
+	# das mit dem Strassennetz nichts zu tun hatte: gemessen lag der Testpunkt
+	# auf keinem Deck, und Fussgaenger fanden 0 von 40 Zielen auf einer Bruecke.
 	var out: Array[Rect2] = []
 	var hw: float = bridge_half_width()
-	var half_river: float = RIVER_WIDTH * 0.5
 	var area := Rect2(origin, Vector2(size, size))
-	# Das Deck endet genau am Ufer (also dort, wo das Wasser aufhoert) — der
-	# Buergersteig liegt 0,18 m hoeher, das Deck 1,42 m darueber. Ein Deck, das
-	# weiter aufs Land reicht, ist ein Wall mitten in der Stadt; eines, das
-	# kuendigt, hinterlaesst eine Kante ueber dem Wasser.
-	var over: float = 0.0
-	# Nord-Sued-Strassen: Deck laeuft ueber die ganze Flussbreite in Z.
-	for line: float in street_lines(origin.x - hw, origin.x + size + hw):
-		var cz: float = river_center_z(line)
-		var deck := Rect2(line - hw, cz - half_river - over,
-			hw * 2.0, (half_river + over) * 2.0)
-		if deck.intersects(area):
-			out.append(deck)
-	# Ost-West-Strassen: nur dort, wo die Strasse tatsaechlich Wasser quert.
-	# Die Amplituden-Spanne (RIVER_MEANDER) wird in 2-m-Schritten abgetastet.
-	# WICHTIG: nicht nur die eigene Kachel — der Fluss kann weit ausserhalb
-	# liegen, muss aber hier als Deck ankommen (sonst fehlt die Kollision an
-	# der Uferkante, gemessen: 20 m hoher Treffer eines Gebaeudes statt Deck).
-	for line: float in street_lines(origin.y - hw, origin.y + size + hw):
+	var span: float = size + 400.0
+	for st: StreetGrid.Street in streets():
+		if not st.major:
+			continue
+		# Der Fluss wird in 2-m-Schritten abgetastet: `is_river()` misst den
+		# echten Abstand zur Spree (sie maandert), nicht mehr `|z - f(x)|`.
 		var run_start: float = NAN
-		var run_end: float = NAN
-		var x: float = origin.x - half_river - RIVER_MEANDER - over
-		var x_end: float = origin.x + size + half_river + RIVER_MEANDER + over
-		while x <= x_end:
-			var over_water: bool = absf(line - river_center_z(x)) < half_river
-			if over_water and is_nan(run_start):
-				run_start = x
-			elif not over_water and not is_nan(run_start):
-				run_end = x
-				out.append(Rect2(run_start, line - hw, run_end - run_start, hw * 2.0))
-				run_start = NAN
-			x += 2.0
-		if not is_nan(run_start):
-			out.append(Rect2(run_start, line - hw, x_end - run_start, hw * 2.0))
+		if st.axis == "ns":
+			if absf(st.at - (origin.x + size * 0.5)) > size * 0.5 + hw:
+				continue
+			var z: float = maxf(st.from, area.position.y - span)
+			var z_end: float = minf(st.to, area.end.y + span)
+			while z <= z_end:
+				var wet: bool = is_river(st.at, z)
+				if wet and is_nan(run_start):
+					run_start = z
+				elif not wet and not is_nan(run_start):
+					out.append(Rect2(st.at - hw, run_start, hw * 2.0, z - run_start))
+					run_start = NAN
+				z += 2.0
+			if not is_nan(run_start):
+				out.append(Rect2(st.at - hw, run_start, hw * 2.0, z_end - run_start))
+		else:
+			if absf(st.at - (origin.y + size * 0.5)) > size * 0.5 + hw:
+				continue
+			var x: float = maxf(st.from, area.position.x - span)
+			var x_end: float = minf(st.to, area.end.x + span)
+			while x <= x_end:
+				var wet2: bool = is_river(x, st.at)
+				if wet2 and is_nan(run_start):
+					run_start = x
+				elif not wet2 and not is_nan(run_start):
+					out.append(Rect2(run_start, st.at - hw, x - run_start, hw * 2.0))
+					run_start = NAN
+				x += 2.0
+			if not is_nan(run_start):
+				out.append(Rect2(run_start, st.at - hw, x_end - run_start, hw * 2.0))
 	# Nur die Rechtecke zurueckgeben, die den Bereich wirklich treffen.
 	var kept: Array[Rect2] = []
 	for r: Rect2 in out:
@@ -241,23 +337,30 @@ func bridge_decks(origin: Vector2, size: float) -> Array[Rect2]:
 	return kept
 
 
-## Hauptstrassen verlaufen auf den Chunk-Kanten.
+## Liegt x auf einer Nord-Sued-Strasse? Nutzt das echte Netz.
 func is_street_x(x: float) -> bool:
-	var local: float = fposmod(x + WORLD_HALF, CHUNK_SIZE)
-	return local < STREET_WIDTH * 0.5 or local > CHUNK_SIZE - STREET_WIDTH * 0.5
+	for st: StreetGrid.Street in streets():
+		if st.axis == "ns" and absf(x - st.at) <= st.width * 0.5:
+			return true
+	return false
 
 
 func is_street_z(z: float) -> bool:
-	var local: float = fposmod(z + WORLD_HALF, CHUNK_SIZE)
-	return local < STREET_WIDTH * 0.5 or local > CHUNK_SIZE - STREET_WIDTH * 0.5
+	for st: StreetGrid.Street in streets():
+		if st.axis == "ew" and absf(z - st.at) <= st.width * 0.5:
+			return true
+	return false
 
 
 func is_river_only(x: float, z: float) -> bool:
 	return is_river(x, z) and not is_on_bridge(x, z)
 
 
+## Liegt (x, z) auf irgendeiner Strasse? Prueft die Ausdehnung der Achse mit —
+## `is_street_x()` allein wuerde eine Nord-Sued-Strasse auch dort melden, wo sie
+## gar nicht gebaut ist.
 func is_street(x: float, z: float) -> bool:
-	return is_street_x(x) or is_street_z(z)
+	return StreetGrid.street_at(x, z, streets(), true) != null
 
 
 ## Ist das eine **Nebenstrasse**? Es gibt jetzt zwei Sorten:
@@ -272,25 +375,21 @@ func is_side_street(x: float, z: float) -> bool:
 	return is_inner_street(x, z)
 
 
-## Liegt (x, z) auf einer der beiden Innenblock-Nebenstrassen?
-##
-## Die Achsen liegen bei `±SIDE_STREET_OFFSET` relativ zur Chunkmitte, also
-## zwischen den vier Baubloecken. Auf Hauptstrassen (Chunkkante) ist das
-## Ergebnis immer `false` — dort gilt Asphalt.
+## Liegt (x, z) auf einer NEBENstrasse (Wohnstrasse, kein Asphalt)?
+## Die frueheren 7-m-Innenblock-Gassen sind im echten Netz aufgegangen: das
+## 110-m-Raster aus `StreetGrid.minors()` erzeugt sie, und `major` unterscheidet
+## sie von den Hauptachsen.
 func is_inner_street(x: float, z: float) -> bool:
-	var hw: float = SIDE_STREET_WIDTH * 0.5
-	return absf(inner_street_distance_x(x)) <= hw or absf(inner_street_distance_z(z)) <= hw
+	var st: StreetGrid.Street = StreetGrid.street_at(x, z, streets(), true)
+	return st != null and not st.major
 
 
-## Abstand zur naechsten Innenblock-Achse in x (0 = auf der Achse).
 func inner_street_distance_x(x: float) -> float:
-	var origin: float = chunk_center_of(x)
-	return absf(x - origin)
+	return street_distance_x(x)
 
 
 func inner_street_distance_z(z: float) -> float:
-	var origin: float = chunk_center_of(z)
-	return absf(z - origin)
+	return street_distance_z(z)
 
 
 ## Chunkmitte (in einer Achse) zu einer Weltkoordinate. `chunk_to_world()` legt
@@ -309,31 +408,72 @@ func inner_street_y() -> float:
 	return 0.0
 
 
+## Buergersteig: ein Streifen neben JEDER Strasse (Haupt- und Nebenstrasse).
+## Vorher war das ein 4-m-Saum am 150-m-Chunkrand — also nur dort, wo das
+## Raster zufaellig eine Strasse hatte.
 func is_sidewalk(x: float, z: float) -> bool:
+	# Zuerst: liegt der Punkt auf der Fahrbahn? Dann ist es kein Buergersteig.
+	# Ohne diese Zeile war ein Punkt auf der Strasse gleichzeitig Strasse und
+	# Buergersteig (der Saum umfasst die Fahrbahn), und Gehweg-Material lag auf
+	# dem Asphalt.
 	if is_street(x, z):
 		return false
-	var lx: float = fposmod(x + WORLD_HALF, CHUNK_SIZE)
-	var lz: float = fposmod(z + WORLD_HALF, CHUNK_SIZE)
-	var near_street: bool = lx < STREET_WIDTH * 0.5 + SIDEWALK_WIDTH \
-		or lx > CHUNK_SIZE - STREET_WIDTH * 0.5 - SIDEWALK_WIDTH \
-		or lz < STREET_WIDTH * 0.5 + SIDEWALK_WIDTH \
-		or lz > CHUNK_SIZE - STREET_WIDTH * 0.5 - SIDEWALK_WIDTH
-	return near_street
+	for st: StreetGrid.Street in streets():
+		var half: float = st.width * 0.5 + SIDEWALK_WIDTH
+		if st.axis == "ns":
+			if absf(x - st.at) <= half and z >= st.from - half and z <= st.to + half:
+				return true
+		else:
+			if absf(z - st.at) <= half and x >= st.from - half and x <= st.to + half:
+				return true
+	return false
 
 
 func is_plaza(x: float, z: float) -> bool:
 	return Vector2(x - PLAZA_CENTER.x, z - PLAZA_CENTER.z).length() < PLAZA_RADIUS
 
 
+## Parks sind jetzt ECHTE Flaechen (`data/parks.json`, 12 Parks, 973 Hektar).
+## Die alte Fassung markierte zwei 150-m-Chunks als Park — zwei leere Rechtecke,
+## die mit Berlin nichts zu tun hatten.
+##
+## `is_park()` fragt: liegt der Chunk-Mittelpunkt in einem Park? Das ist die
+## richtige Granularitaet fuer den Chunk-Generator (er baut keine Haeuser in
+## einem Park-Chunk). `is_park_at()` prueft die exakte Position und ist fuer
+## Spawns und Kollision zustaendig.
+const PARK_RECTS: Array = [
+	# Aus data/parks.json gespiegelt: Mitte + Groesse. Absichtlich hier und
+	# nicht zur Laufzeit geladen, weil dieser Wert im `can_build_at()`-Pfad
+	# steht und pro Parzelle aufgerufen wird.
+	# {cx, cz, sx, sz}
+	{"cx": -4297.0, "cz": 782.0, "sx": 1804.0, "sz": 1164.0},
+	{"cx": -714.0, "cz": 5402.0, "sx": 1903.0, "sz": 1866.0},
+	{"cx": 3757.0, "cz": 3453.0, "sx": 1090.0, "sz": 807.0},
+	{"cx": 1318.0, "cz": -721.0, "sx": 756.0, "sz": 688.0},
+	{"cx": 1522.0, "cz": 2785.0, "sx": 383.0, "sz": 365.0},
+	{"cx": -307.0, "cz": 4233.0, "sx": 671.0, "sz": 745.0},
+	{"cx": -781.0, "cz": -1946.0, "sx": 324.0, "sz": 432.0},
+	{"cx": -2204.0, "cz": 3732.0, "sx": 302.0, "sz": 431.0},
+	{"cx": -2542.0, "cz": 2507.0, "sx": 645.0, "sz": 403.0},
+	{"cx": -8842.0, "cz": -2836.0, "sx": 1114.0, "sz": 1311.0},
+	{"cx": 3113.0, "cz": 1227.0, "sx": 177.0, "sz": 169.0},
+	{"cx": -1052.0, "cz": -76.0, "sx": 195.0, "sz": 103.0},
+]
+
+
+## Liegt der Chunk-Mittelpunkt in einem echten Park?
 func is_park(cx: int, cy: int) -> bool:
-	# Zwei gruene Lungen im Startsektor (bewusst asymmetrisch).
-	return (cx == 1 and cy == 7) or (cx == 7 and cy == 2)
+	var mid: Vector3 = chunk_to_world(cx, cy)
+	return is_park_at(mid.x, mid.z)
 
 
-## Liegt eine Weltposition im Park? (Chunk-Raster, nicht Parzelle.)
+## Liegt die EXAKTE Position in einem Park?
 func is_park_at(x: float, z: float) -> bool:
-	var c: Vector2i = world_to_chunk(Vector3(x, 0.0, z))
-	return is_park(c.x, c.y)
+	for p: Dictionary in PARK_RECTS:
+		if absf(x - float(p["cx"])) <= float(p["sx"]) * 0.5 \
+				and absf(z - float(p["cz"])) <= float(p["sz"]) * 0.5:
+			return true
+	return false
 
 
 ## Darf an dieser Position ein Gebaeude stehen?
@@ -353,10 +493,26 @@ static var _reserved: Array[Rect2] = []
 
 ## Reserviert ein Rechteck (Weltkoordinaten x/z) gegen Bebauung. `margin` wird
 ## dazugerechnet, damit die Fassade nicht in der Nachbarparzelle klebt.
+## Ergebnis-Cache fuer `get_parcels()`. Ein Durchlauf ueber alle 5762
+## gueltigen Chunks kostet ~2 Minuten (jedes Haus prueft die Grundflaeche
+## gegen das Strassennetz). Tests und HUD fragen dieselben Chunks mehrfach ab
+## — ohne Cache lief die Suite in den Timeout.
+##
+## Der Cache wird bei jeder Aenderung an den Reservierungen (Clubs, Barzeilen)
+## verworfen. Er ist KEIN Ersatz fuer Determinismus: die Funktion rechnet
+## weiterhin aus Seed und Geografie, sie merkt sich nur das Ergebnis.
+var _parcel_cache: Dictionary = {}
+
+
+func _parcels_invalidate() -> void:
+	_parcel_cache.clear()
+
+
 func reserve_area(center_x: float, center_z: float, half_x: float,
 		half_z: float, margin: float = 2.0) -> void:
 	_reserved.append(Rect2(center_x - half_x - margin, center_z - half_z - margin,
 		(half_x + margin) * 2.0, (half_z + margin) * 2.0))
+	_parcels_invalidate()
 
 
 ## Ist die Flaeche fuer prozedurale Bebauung gesperrt?
@@ -436,6 +592,7 @@ func is_reserved_rect(cx: float, cz: float, half_x: float, half_z: float) -> boo
 func clear_reserved() -> void:
 	_reserved.clear()
 	clear_club_footprints()
+	_parcels_invalidate()
 
 
 ## Anzahl der Reservierungen (Tests).
@@ -443,27 +600,115 @@ func reserved_count() -> int:
 	return _reserved.size()
 
 
+## Steht an (x, z) ein Haus? Prueft die Parzellen des Chunks, in dem der Punkt
+## liegt. Fuer Moebel und Graffiti: die duerfen nicht in einer Fassade stecken.
+func inside_building(x: float, z: float) -> bool:
+	var coord: Vector2i = world_to_chunk(Vector3(x, 0.0, z))
+	for p: Dictionary in get_parcels(coord.x, coord.y):
+		var c: Vector3 = p["center"]
+		var size: Vector2 = p["size"]
+		if absf(x - c.x) < size.x * 0.5 and absf(z - c.z) < size.y * 0.5:
+			return true
+	return false
+
+
+## Passt ein Haus der Breite `width` an (x, z), ohne in eine FAHRBAHN zu ragen?
+##
+## `can_build_at()` prueft nur den Mittelpunkt. Bei 1:1 reicht das nicht: das
+## Nebenstrassennetz ist 11 m breit und die Blocks 110 m, aber die Hauptachsen
+## (14-18 m) laufen QUER durch das Blockraster. Ein 48 m breites Haus mit
+## Mittelpunkt im Block kann die Karl-Marx-Allee ueberdecken — gemessen 248
+## solche Haeuser im Sichtfenster, schlimmster Ueberstand 24,3 m.
+func footprint_is_free(x: float, z: float, width: float, depth: float) -> bool:
+	# Je Achse die EIGENE Kante. Mit `max(width, depth)` fuer beide Achsen
+	# wurde ein 29 x 71 m langes Haus als 71 x 71 geprueft und verworfen —
+	# ganze Blocks blieben leer (gemessen: Chunk (11,10) mit 0 Haeusern,
+	# obwohl 45 von 81 Rasterpunkten bebaubar waren).
+	var hx: float = width * 0.5
+	var hz: float = depth * 0.5
+	# Die vier Ecken und die vier Kantenmitten. Reicht, weil Strassen achsen-
+	# parallel sind und das Rechteck achsen-parallel steht (yaw = 0).
+	for p: Vector2 in [Vector2(x - hx, z - hz), Vector2(x + hx, z - hz),
+			Vector2(x - hx, z + hz), Vector2(x + hx, z + hz),
+			Vector2(x - hx, z), Vector2(x + hx, z),
+			Vector2(x, z - hz), Vector2(x, z + hz)]:
+		if not BerlinGeo.inside_city(p.x, p.y):
+			return false
+		if is_river(p.x, p.y) or BerlinGeo.is_water(p.x, p.y):
+			return false
+		if BerlinGeo.is_forest(p.x, p.y) or is_park_at(p.x, p.y):
+			return false
+		# Hauptachsen sind die breiten Fahrbahnen; Nebenstrassen (11 m) bilden
+		# die Blockkanten und sind bereits durch die Blockgeometrie frei.
+		var st: StreetGrid.Street = StreetGrid.street_at(p.x, p.y, streets(), false)
+		if st != null:
+			return false
+	return true
+
+
 func can_build_at(x: float, z: float) -> bool:
+	# Bei 1:1 muss zuerst die Stadtgrenze geprueft werden: ausserhalb Berlins
+	# (Brandenburg) steht kein Haus, sondern Feld.
+	if not BerlinGeo.inside_city(x, z):
+		return false
 	if is_street(x, z) or is_sidewalk(x, z) or is_inner_street(x, z):
 		return false
 	if is_river_only(x, z):
 		return false
 	if is_plaza(x, z):
 		return false
+	# Seen und Waelder sind keine Baugruende. Vorher gab es nur den Fluss.
+	if BerlinGeo.is_water(x, z) or BerlinGeo.is_forest(x, z):
+		return false
+	if is_park_at(x, z):
+		return false
 	if is_reserved(x, z):
 		return false
 	return true
 
 
-## Liegt eine Position ausserhalb der begehbaren Stadt (10x10-Chunks)?
+## Liegt eine Position ausserhalb der begehbaren Stadt?
+##
+## Frueher war das die Kante der 1,5-km-Welt (WORLD_HALF = 750). Bei 1:1 ist
+## WORLD_HALF 21 750 m — die Funktion haette also fast 20 km Feld um Berlin
+## herum als "Stadt" gemeldet (gemessen: Urinieren in Brandenburg galt als
+## oeffentlich, und Gehwegpunkte wurden in die Pampa gesetzt). Geprueft wird
+## jetzt die echte Berliner Grenze.
 func is_outside_city(x: float, z: float) -> bool:
-	return x < -WORLD_HALF + 8.0 or x > WORLD_HALF - 8.0 \
-		or z < -WORLD_HALF + 8.0 or z > WORLD_HALF - 8.0
+	return not BerlinGeo.inside_city(x, z)
+
+
+## Liegt der Block (Mittelpunkt + Kantenlaenge) in bebaubarem Gebiet? Prueft
+## die vier Ecken und die Mitte, aber NICHT auf Strassen — der Block liegt
+## zwischen ihnen. Wasser, Wald, Park und Stadtgrenze gelten.
+func _block_is_buildable(cx: float, cz: float, size: float) -> bool:
+	var h: float = size * 0.5 - 2.0
+	for p: Vector2 in [Vector2(cx, cz), Vector2(cx - h, cz - h),
+			Vector2(cx + h, cz - h), Vector2(cx - h, cz + h),
+			Vector2(cx + h, cz + h)]:
+		if not BerlinGeo.inside_city(p.x, p.y):
+			return false
+		if is_river(p.x, p.y) or BerlinGeo.is_water(p.x, p.y):
+			return false
+		if BerlinGeo.is_forest(p.x, p.y) or is_park_at(p.x, p.y):
+			return false
+	return true
 
 
 ## Parzellen eines Chunks: 2x2 Blockraster, dezimiert je nach Bebauungsdichte.
 ## Rueckgabe: Array[Dictionary] mit {center: Vector3, size: Vector2, floors: int, style: StringName}
 func get_parcels(cx: int, cy: int) -> Array[Dictionary]:
+	var key: Vector2i = Vector2i(cx, cy)
+	var treffer: Variant = _parcel_cache.get(key)
+	if treffer != null:
+		return treffer
+	var gebaut: Array[Dictionary] = _build_parcels(cx, cy)
+	_parcel_cache[key] = gebaut
+	return gebaut
+
+
+## Die eigentliche Rechnung (unveraendert deterministisch aus Seed + Geografie).
+func _build_parcels(cx: int, cy: int) -> Array[Dictionary]:
 	var parcels: Array[Dictionary] = []
 	if not is_valid_chunk(cx, cy):
 		return parcels
@@ -486,11 +731,42 @@ func get_parcels(cx: int, cy: int) -> Array[Dictionary]:
 	# Chunkmitte, und der Steg liegt genau auf der Achse aus
 	# `is_inner_street()`.
 	var step: float = lot_size + SIDE_STREET_WIDTH
-	for ix in half_lots:
-		for iz in half_lots:
-			var lx: float = origin.x + (float(ix) + 0.5 - float(half_lots) * 0.5) * step
-			var lz: float = origin.z + (float(iz) + 0.5 - float(half_lots) * 0.5) * step
-			if not can_build_at(lx, lz):
+	# BEI 1:1 liegen die Blocks nicht mehr in einem 150-m-Chunk, sondern
+	# zwischen dem echten Strassennetz. Die Blockgroesse kommt deshalb aus
+	# `StreetGrid.BLOCK_SIZE` (110 m), und ein 250-m-Chunk enthaelt je Achse
+	# 250/110 = 2,27 Blocks. `half_lots` wird zurueckgerechnet, damit die
+	# Parzellen zwischen den echten Achsen liegen statt auf ihnen.
+	# Die Bloecke MUESSEN am globalen Strassenraster haengen, nicht am Chunk.
+	# Vorher lagen sie bei `origin +- 55`, das Nebenstrassennetz aber bei
+	# Vielfachen von 110 — je nach Chunk fiel der Blockmittelpunkt damit genau
+	# auf eine Fahrbahn, `can_build_at()` verwarf jedes Haus und der Chunk
+	# blieb leer (gemessen 45 solcher Chunks). Jetzt liegt der Block `k` bei
+	# `(k + 0.5) * BLOCK_SIZE`, unabhaengig davon, in welchem Chunk er liegt:
+	# die Bauflaeche ist damit luecken- und nahtlos ueber Chunkgrenzen hinweg.
+	# Zwischen Fahrbahn und Fassade liegt ein 4-m-Buergersteig — auf BEIDEN
+	# Seiten jeder Strasse. Ohne diesen Abzug reichte die Bebauung bis an die
+	# Fahrbahnkante: gemessen stand ein Haus 3,8 m ueber dem Gehweg, und die
+	# Graffiti-Anker lagen 1,26 m IN der Fassade (der Strich steckte im Haus).
+	lot_size = StreetGrid.BLOCK_SIZE - StreetGrid.MINOR_WIDTH \
+		- SIDEWALK_WIDTH * 2.0
+	step = StreetGrid.BLOCK_SIZE
+	var b_half: float = CHUNK_SIZE * 0.5
+	var kx0: int = int(ceil((origin.x - b_half) / step - 0.5))
+	var kx1: int = int(floor((origin.x + b_half) / step - 0.5))
+	var kz0: int = int(ceil((origin.z - b_half) / step - 0.5))
+	var kz1: int = int(floor((origin.z + b_half) / step - 0.5))
+	half_lots = kx1 - kx0 + 1
+	for ix in range(kx0, kx1 + 1):
+		for iz in range(kz0, kz1 + 1):
+			var lx: float = (float(ix) + 0.5) * step
+			var lz: float = (float(iz) + 0.5) * step
+			# Der Lot-Mittelpunkt liegt bei 110-m-Blocks fast immer auf einer
+			# Strasse (das Raster liegt genau auf den Achsen). `can_build_at()`
+			# dort abzufragen wuerde JEDEN Block verwerfen — gemessen 0
+			# Gebaeude in 49 Chunks um den Alex. Geprueft wird deshalb, ob der
+			# Block ueberhaupt im bebaubaren Gebiet liegt; die einzelnen Haeuser
+			# werden spaeter mit ihrem echten Mittelpunkt geprueft.
+			if not _block_is_buildable(lx, lz, lot_size):
 				continue
 			# Reservierte Lots (Clubs, Partymeilen) werden UEBERSPRUNGEN, bevor
 			# Zufall gezogen wird — genau in der Reihenfolge von
@@ -541,6 +817,16 @@ func get_parcels(cx: int, cy: int) -> Array[Dictionary]:
 				# Club liegen, das geklemmte Haus aber darin. Python macht die
 				# Pruefung an derselben Stelle der Zufallsfolge.
 				if not can_build_at(bx, bz):
+					continue
+				# Der Block kann ueber die Chunkgrenze reichen. Jedes Haus
+				# gehoert genau dem Chunk, in dem sein Mittelpunkt liegt —
+				# sonst bauen beide Nachbarn dasselbe Haus (doppelte
+				# Geometrie, Z-Fighting an jeder zweiten Chunkkante).
+				if world_to_chunk(Vector3(bx, 0.0, bz)) != Vector2i(cx, cy):
+					continue
+				# Und die Grundflaeche muss frei sein — ein Mittelpunkt im Block
+				# sagt nichts ueber die 48-m-Fassade an der Hauptstrasse.
+				if not footprint_is_free(bx, bz, width, depth):
 					continue
 				var floors: int = _floors_for(style, rng)
 				parcels.append({
@@ -610,8 +896,15 @@ func build_road_waypoints() -> Dictionary:
 ## wenn sie ein paar Meter entfernt liegt (oder, mit `offset_along`, ein Stueck
 ## die Strasse entlang).
 func nearest_street_point(pos: Vector3, offset_along: float = 0.0) -> Vector3:
-	var snap_x: float = roundf((pos.x + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
-	var snap_z: float = roundf((pos.z + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
+	# Die alte 10x10-Welt hatte Strassen genau auf den Chunkkanten; das ging
+	# nur, weil `CHUNK_SIZE` (=150) und der Strassenabstand dasselbe waren.
+	# Bei 1:1 ist das Hauptnetz 110 m weit und die Chunkkanten liegen bei
+	# Vielfachen von 250 — ein Snap auf die Chunkkante landete gemessen 250 m
+	# neben der Fahrbahn ("alex_first_look liegt 250 m abseits"). Jetzt wird
+	# auf die echte naechste Achse gesnappt.
+	var echte_achse: Vector2 = StreetGrid.nearest_street_point(pos.x, pos.z, streets())
+	var snap_x: float = echte_achse.x
+	var snap_z: float = echte_achse.y
 	var dx: float = absf(pos.x - snap_x)
 	var dz: float = absf(pos.z - snap_z)
 	# Liegt die Position bereits auf der Strassenmitte, ist der naechste
@@ -644,15 +937,18 @@ func street_point_near(pos: Vector3, min_offset: float = 6.0, max_offset: float 
 		sign_x = 1.0 if rng.randf() < 0.5 else -1.0
 		sign_z = 1.0 if rng.randf() < 0.5 else -1.0
 	# Achse waehlen: die, auf der die Position schon auf der Strasse liegt,
-	# sonst die naehere. So bleibt der Punkt auf dem Strassennetz.
-	var snap_x: float = roundf((pos.x + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
-	var snap_z: float = roundf((pos.z + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
+	# sonst die naehere. Das muss die ECHTE naechste Achse sein — der Snap auf
+	# `k*CHUNK_SIZE` setzte Wanderziele auf ein 250-m-Raster, das seit 1:1
+	# keine Strasse mehr ist (gemessen: Ziele mitten im Block).
+	var treffer: StreetGrid.Street = _nearest_street(pos.x, pos.z)
+	var achse: Vector2 = StreetGrid.nearest_street_point(pos.x, pos.z, streets())
+	var snap_x: float = achse.x
+	var snap_z: float = achse.y
 	var dx: float = absf(pos.x - snap_x)
 	var dz: float = absf(pos.z - snap_z)
 	var p: Vector3
-	if dx <= dz:
-		# Position liegt (naeherungsweise) auf einer Nord-Sued-Strasse: die
-		# Strasse entlang laufen heisst z verschieben.
+	if treffer == null or treffer.axis == "ns":
+		# Nord-Sued-Strasse: die Strasse entlang laufen heisst z verschieben.
 		p = Vector3(snap_x, 0.0, pos.z + step * sign_z)
 	else:
 		p = Vector3(pos.x + step * sign_x, 0.0, snap_z)
@@ -733,46 +1029,105 @@ func facade_point_near(x: float, z: float, max_dist: float = 12.0) -> Dictionary
 ##
 ## `seite` -1/+1 waehlt die Seite; 0 wuerfelt mit `rng`. Rueckgabe liegt immer
 ## auf einer Gehwegkante, nie auf der Fahrbahn (nachgemessen mit is_sidewalk).
+## Naechste Strasse als Objekt (fuer Breite und Achse). `nearest_street_point`
+## liefert nur den Punkt, nicht die Breite.
+func _nearest_street(x: float, z: float) -> StreetGrid.Street:
+	var best: StreetGrid.Street = null
+	var best_d: float = INF
+	for s: StreetGrid.Street in streets():
+		if s.axis == "ns":
+			if z < s.from - 50.0 or z > s.to + 50.0:
+				continue
+			var d: float = absf(x - s.at)
+			if d < best_d:
+				best_d = d
+				best = s
+		else:
+			if x < s.from - 50.0 or x > s.to + 50.0:
+				continue
+			var d2: float = absf(z - s.at)
+			if d2 < best_d:
+				best_d = d2
+				best = s
+	return best
+
+
 func sidewalk_point_near(pos: Vector3, seite: int = 0,
 		rng: RandomNumberGenerator = null) -> Vector3:
-	var offset: float = STREET_WIDTH * 0.5 + SIDEWALK_WIDTH * 0.5
-	# Naechste Strassenachse bestimmen (wie street_point_near).
-	var snap_x: float = roundf((pos.x + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
-	var snap_z: float = roundf((pos.z + WORLD_HALF) / CHUNK_SIZE) * CHUNK_SIZE - WORLD_HALF
-	var dx: float = absf(pos.x - snap_x)
-	var dz: float = absf(pos.z - snap_z)
+	# Die Gehwegkante liegt IMMER halbe Fahrbahnbreite + halber Gehweg neben
+	# der Achse — und die Breite haengt an der Strasse (Hauptachsen 14-18 m,
+	# Nebenstrassen 11 m). Ein fester Offset von 9 m setzte den Gehweg an
+	# Nebenstrassen mitten in den Block.
+	# Die Achse kommt aus dem ECHTEN Netz; das alte 250-m-Chunkraster ist seit
+	# 1:1 keine Strasse mehr (gemessen: 91 von 200 Punkten lagen im Block).
+	# Bezugspunkt ist die Projektion auf DIESELBE Strasse, deren Breite den
+	# Offset bestimmt. Vorher kam der Bezug aus `nearest_street_point()`, das
+	# eine ANDERE Strasse liefern kann (die naechste mit gueltiger Ausdehnung)
+	# — dann sass der Gehweg 9,5 m neben der falschen Achse und landete im
+	# Block (gemessen 2 von 200).
+	var treffer: StreetGrid.Street = _nearest_street(pos.x, pos.z)
+	if treffer == null:
+		treffer = _nearest_street(0.0, 0.0)
+	var offset: float = treffer.width * 0.5 + SIDEWALK_WIDTH * 0.5
+	var achse_ns: bool = treffer.axis == "ns"
+	var basis: Vector3
+	if achse_ns:
+		basis = Vector3(treffer.at, 0.0, clampf(pos.z, treffer.from, treffer.to))
+	else:
+		basis = Vector3(clampf(pos.x, treffer.from, treffer.to), 0.0, treffer.at)
 	if seite == 0:
 		seite = 1 if (rng == null or rng.randf() < 0.5) else -1
 	var p: Vector3
-	if dx <= dz:
-		p = Vector3(snap_x + offset * float(seite), 0.0, pos.z)
+	# Der Versatz geht SENKRECHT zur Achse: bei einer Nord-Sued-Strasse
+	# (x = const) liegt der Gehweg links/rechts in x. Die alte Bedingung
+	# ("Achse des groesseren Abstands") schob ihn in z und damit in den Block.
+	if achse_ns:
+		p = Vector3(basis.x + offset * float(seite), 0.0, basis.z)
 	else:
-		p = Vector3(pos.x, 0.0, snap_z + offset * float(seite))
+		p = Vector3(basis.x, 0.0, basis.z + offset * float(seite))
 	var limit: float = WORLD_HALF - CHUNK_SIZE
 	p.x = clampf(p.x, -limit, limit)
 	p.z = clampf(p.z, -limit, limit)
-	# Sicherheitsnetz: wenn die Kante durch eine Bruecke/Fluss-Sonderform keine
-	# Gehwegflaeche ist, bleibt der Punkt auf der Strasse — lieber auf der
-	# Fahrbahn als im Wasser.
-	# Wasser ist KEIN Gehweg, auch wenn `is_sidewalk()` dort `true` meldet: die
-	# Funktion prueft nur den Abstand zum Strassenraster, nicht den Fluss. Ein
-	# Passantenziel im Fluss stand dann gemessen auf y = -1,2 m Treibsand.
+	# Sicherheitsnetz: an Kreuzungen ist eine Gehwegseite oft von der
+	# Querstrasse belegt (`is_sidewalk()` gibt dort false, weil die Fahrbahn
+	# Vorrang hat) oder der Punkt liegt im Fluss. Dann die Gegenseite, dann die
+	# Strassenmitte — aber nie ein Punkt ohne Gehweg/Strasse.
 	if not is_sidewalk(p.x, p.z) or is_river_only(p.x, p.z):
-		var ausweich: Vector3 = street_point_near(p, 4.0, 10.0)
-		# Am Flussufer kann auch der Ausweichpunkt noch im Wasser liegen (der
-		# Fluss maandert). Gemessen: 1 von 300 Punkten. Dann senkrecht zur
-		# Uferlinie weiter nach aussen, bis Land kommt.
-		if is_river_only(ausweich.x, ausweich.z):
-			var uferseite: float = 1.0 if ausweich.z >= river_center_z(ausweich.x) else -1.0
-			for schritt in range(1, 9):
-				var z_out: float = river_center_z(ausweich.x) \
-					+ uferseite * (RIVER_WIDTH * 0.5 + 6.0 + float(schritt) * 8.0)
-				var kandidat := Vector3(ausweich.x, 0.0, z_out)
-				if not is_river_only(kandidat.x, kandidat.z) and not is_outside_city(kandidat.x, kandidat.z):
-					ausweich = kandidat
-					break
-		ausweich.y = ground_height(ausweich.x, ausweich.z)
-		return ausweich
+		var kandidaten: Array[Vector3] = []
+		if achse_ns:
+			kandidaten.append(Vector3(basis.x - offset * float(seite), 0.0, basis.z))
+		else:
+			kandidaten.append(Vector3(basis.x, 0.0, basis.z - offset * float(seite)))
+		kandidaten.append(basis)
+		for k: Vector3 in kandidaten:
+			if (is_sidewalk(k.x, k.z) or is_street(k.x, k.z)) \
+					and not is_river_only(k.x, k.z) \
+					and not is_outside_city(k.x, k.z):
+				k.y = ground_height(k.x, k.z)
+				return k
+		# Am Ufer steht der naechste Gehweg manchmal komplett im Wasser (die
+		# Spree maandert, und die Achse kann den Fluss queren). Dann vom
+		# Flussmittelpunkt weg nach aussen tasten, bis Land kommt — gemessen
+		# 19 von 300 Punkten, alle am Ufer.
+		var fluss_z: float = river_center_z(basis.x)
+		var seite_ufer: float = 1.0 if basis.z >= fluss_z else -1.0
+		for schritt in range(1, 13):
+			var k_z: float = fluss_z + seite_ufer \
+				* (RIVER_WIDTH * 0.5 + 8.0 + float(schritt) * 10.0)
+			var st2: StreetGrid.Street = _nearest_street(basis.x, k_z)
+			if st2 == null:
+				continue
+			var t2: Vector3
+			if st2.axis == "ns":
+				t2 = Vector3(st2.at + (st2.width * 0.5 + SIDEWALK_WIDTH * 0.5)
+					* float(seite), 0.0, k_z)
+			else:
+				t2 = Vector3(basis.x, 0.0, st2.at + (st2.width * 0.5
+					+ SIDEWALK_WIDTH * 0.5) * float(seite))
+			if not is_river_only(t2.x, t2.z) and not is_outside_city(t2.x, t2.z):
+				if is_sidewalk(t2.x, t2.z) or is_street(t2.x, t2.z):
+					t2.y = ground_height(t2.x, t2.z)
+					return t2
 	p.y = ground_height(p.x, p.z)
 	return p
 

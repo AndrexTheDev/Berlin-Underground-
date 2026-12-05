@@ -42,20 +42,40 @@ func setup(p: Node3D) -> void:
 
 
 func _build_routes() -> void:
-	# Routen entlang der Hauptstrassen (Chunk-Kanten) — geschlossene Schleifen.
-	var half: float = WorldBuilder.get_chunk_size() * float(WorldBuilder.get_grid_dim()) * 0.5
-	var step: float = WorldBuilder.get_chunk_size()
-	var count: int = int((half * 2.0) / step)
-	for i in range(0, count, 2):
-		var z: float = -half + float(i) * step
-		var east: PackedVector3Array = PackedVector3Array()
-		var west: PackedVector3Array = PackedVector3Array()
-		for j in count + 1:
-			var x: float = -half + float(j) * step
-			east.append(Vector3(x, 0.4, z + 3.4))
-			west.append(Vector3(-x, 0.4, z - 3.4))
-		_route_cache.append(east)
-		_route_cache.append(west)
+	# Routen entlang der ECHTEN Hauptachsen. Frueher lagen sie auf den
+	# Chunkkanten eines 150-m-Rasters; bei 1:1 sind die Chunkkanten
+	# Vielfache von 250 und die Hauptachsen liegen bei x/z = -1860, -30,
+	# 1318 … — Routen und Strassen waren zwei verschiedene Welten. Ein
+	# Fahrzeug auf einer Chunkkante stand im Block, nicht auf der Fahrbahn.
+	for st: StreetGrid.Street in StreetGrid.majors():
+		_route_cache.append(_route_for(st))
+		_route_cache.append(_route_for_back(st))
+
+
+## Eine Fahrspur entlang einer Hauptachse — rechts der Mitte, damit der
+## Gegenverkehr (zweite Route derselben Achse) nicht frontal kollidiert.
+func _route_for(st: StreetGrid.Street) -> PackedVector3Array:
+	const SPUR: float = 3.4
+	const SCHRITT: float = 250.0
+	var pts: PackedVector3Array = PackedVector3Array()
+	var a: float = st.from
+	var b: float = st.to
+	while a < b:
+		if st.axis == "ns":
+			pts.append(Vector3(st.at + SPUR, 0.4, a))
+		else:
+			pts.append(Vector3(a, 0.4, st.at + SPUR))
+		a += SCHRITT
+	if pts.size() < 2:
+		return pts
+	pts.append(pts[0])
+	return pts
+
+
+func _route_for_back(st: StreetGrid.Street) -> PackedVector3Array:
+	var pts: PackedVector3Array = _route_for(st)
+	pts.reverse()
+	return pts
 
 
 func _process(delta: float) -> void:

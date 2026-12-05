@@ -22,7 +22,10 @@ func test_streets_and_sidewalks_are_exclusive() -> void:
 func test_river_and_bridges() -> void:
 	var z: float = WorldBuilder.river_center_z(0.0)
 	assert_true(WorldBuilder.is_river(0.0, z), "Flussmitte erkannt")
-	var bridge_x: float = -WorldBuilder.get_chunk_size() * 2.0
+	# Die Bruecke liegt dort, wo eine echte Nord-Sued-Achse die Spree quert
+	# (Rosenthaler Str., x = -160). Frueher war -2*CHUNK_SIZE eine Chunkkante
+	# und damit automatisch Strasse; bei 1:1 haengt das Deck am Strassennetz.
+	var bridge_x: float = -160.0
 	assert_true(WorldBuilder.is_on_bridge(bridge_x, WorldBuilder.river_center_z(bridge_x)),
 		"An Hauptstrassenkreuzungen liegt eine Bruecke")
 	assert_false(WorldBuilder.is_river_only(bridge_x, WorldBuilder.river_center_z(bridge_x)),
@@ -30,12 +33,19 @@ func test_river_and_bridges() -> void:
 
 
 func test_parcel_count_budget() -> void:
+	# Bei 1:1 ist das Raster 174 x 174 = 30 276 Chunks — ueber alle zu laufen
+	# waere eine Minute Rechenzeit. Geprueft wird das SICHTFENSTER um den
+	# Spieler (das ist der Bereich, der im Spiel gleichzeitig existiert).
+	var radius: int = 3
 	var total: int = 0
-	for cx in WorldBuilder.get_grid_dim():
-		for cy in WorldBuilder.get_grid_dim():
+	for cx in range(-radius, radius + 1):
+		for cy in range(-radius, radius + 1):
 			total += WorldBuilder.get_parcels(cx, cy).size()
-	assert_gt(total, 100, "Stadt hat Substanz (> 100 Gebaeude im Startsektor)")
-	assert_lt(total, 2500, "Gebaeudezahl bleibt low-end-tauglich (MultiMesh)")
+	assert_gt(total, 100, "Stadt hat Substanz (> 100 Gebaeude im Startfenster)")
+	# 49 Chunks x max. 12 Lots x 3 Haeuser = 1764. Der Wert ist bewusst
+	# grosszuegig: er soll ausrechnen, ob das MultiMesh-Budget reisst, nicht
+	# die genaue Zahl festnageln.
+	assert_lt(total, 2500, "Gebaeudezahl im Startfenster bleibt low-end-tauglich")
 
 
 func test_player_spawn_is_walkable() -> void:

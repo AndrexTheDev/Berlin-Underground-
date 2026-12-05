@@ -179,16 +179,34 @@ func test_pedestrian_can_cross_the_bridge() -> void:
 	# Fahrbahn fehlte (angeblich 12 m Fall). Gemessen war die Kollision flach
 	# und die Bruecken selbst fehlten ganz. Seit 2.2 ist das Deck auf
 	# Strassenhoehe begehbar — der Umweg am Ufer ist entfernt.
-	var river_z: float = WorldBuilder.river_center_z(-150.0)
-	var bridge_spot := Vector3(-150.0, 0.0, river_z)
+	# Die Bruecke liegt dort, wo eine ECHTE Nord-Sued-Achse den Fluss quert.
+	# Frueher war -150 eine Chunkkante und damit automatisch eine Strasse; bei
+	# 1:1 liegt die naechste Achse bei x = -160 (Rosenthaler Str.), und ein
+	# Punkt 10 m daneben ist kein Deck mehr.
+	var river_z: float = WorldBuilder.river_center_z(-160.0)
+	var bridge_spot := Vector3(-160.0, 0.0, river_z)
 	assert_true(WorldBuilder.is_on_bridge(bridge_spot.x, bridge_spot.z),
 		"Testpunkt liegt wirklich auf einer Bruecke")
+	# Ein Fussgaenger muss die Bruecke DER LAENGE NACH ueberqueren koennen: die
+	# Fahrbahn ist hier durchgehend Deck, und kein Punkt auf der Achse liegt im
+	# offenen Wasser. (Vorher wurde mit `street_point_near` gewuerfelt, das
+	# bewusst 6-16 m seitlich ausweicht — bei einem 14 m breiten Deck landet
+	# damit fast jedes Ziel neben der Bruecke, egal ob das Deck existiert.)
 	var on_bridge: int = 0
+	var im_wasser: int = 0
+	var z: float = river_z - 80.0
+	while z <= river_z + 80.0:
+		if WorldBuilder.is_on_bridge(-160.0, z):
+			on_bridge += 1
+			if WorldBuilder.is_river_only(-160.0, z):
+				im_wasser += 1
+		z += 4.0
+	assert_gt(on_bridge, 10,
+		"die Bruecke deckt die ganze Flussbreite ab (%d Punkte auf dem Deck)" % on_bridge)
+	assert_eq(im_wasser, 0, "auf dem Deck steht niemand im Wasser")
+	# Und die Ziele, die ein Fussgaenger auf der Achse bekommt, liegen nie im
+	# offenen Fluss.
 	for i in 40:
 		var target: Vector3 = WorldBuilder.street_point_near(bridge_spot, 6.0, 18.0)
-		if WorldBuilder.is_on_bridge(target.x, target.z):
-			on_bridge += 1
 		assert_false(WorldBuilder.is_river_only(target.x, target.z),
 			"Fussgaengerziel liegt nie im offenen Fluss (%s)" % str(target))
-	assert_gt(on_bridge, 0,
-		"Fussgaenger duerfen die Bruecke als Ziel nutzen (%d von 40)" % on_bridge)

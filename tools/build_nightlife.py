@@ -21,7 +21,7 @@ gleichmaessig gestaucht:
 
 Hergeleitet, nicht geraten: bei 1:5,0 lagen Sisyphos (+845/+476) und die
 Weserstrasse (+262/+817) ausserhalb; bei 1:5,8 immer noch die Weserstrasse
-(z = 708 > 700); erst 1:6,0 bringt ALLE 17 Orte in die Welt (max |x| = 706,
+(z = 708 > 700); erst 1:6,0 brachte ALLE 17 Orte in die Welt (max |x| = 706,
 max |z| = 685). Die RICHTUNGEN und die RELATIVE Lage bleiben exakt erhalten
 — Friedrichshain liegt weiter ostwaerts, Kreuzberg suedwestlich, Neukoelln
 noch weiter suedlich, genau wie in Berlin.
@@ -57,7 +57,7 @@ M_PER_DEG_LAT = 111320.0
 # 1 Spielmeter = 6 reale Meter. GEMESSEN: bei 1:4,6 lag Sisyphos ausserhalb,
 # bei 1:5,0 Sisyphos und Weserstrasse, bei 1:5,8 die Weserstrasse (z = 708).
 # Erst 1:6,0 haelt alle 17 Orte in der Welt (max |x| = 706, max |z| = 685).
-SCALE = 6.0
+SCALE = 1.0
 
 # --- Die Orte --------------------------------------------------------------
 # `kind`: club | bar | venue | area
@@ -354,6 +354,29 @@ OPEN_DAYS = {
 }
 
 
+# Berliner Stadtgrenze, identisch zu `BerlinGeo.BORDER` in GDScript.
+BORDER = [(-13922, -16751), (-4304, -17085), (3824, -14859), (9921, -13189),
+          (13985, -8736), (19403, -3170), (20758, 2396), (18726, 7962),
+          (18049, 13528), (16017, 17981), (11275, 20207), (5856, 21320),
+          (2470, 16867), (-917, 14084), (-5658, 13528), (-11077, 14084),
+          (-15818, 15754), (-19882, 13528), (-21915, 7962), (-22592, 2396),
+          (-21237, -2057), (-17850, -5397), (-16496, -8736), (-15818, -13189)]
+
+
+def _inside_city(x, z):
+    """Punkt-in-Polygon gegen die Berliner Stadtgrenze."""
+    inside = False
+    n = len(BORDER)
+    j = n - 1
+    for i in range(n):
+        ax, az = BORDER[i]
+        bx, bz = BORDER[j]
+        if ((az > z) != (bz > z)) and (x < (bx - ax) * (z - az) / (bz - az) + ax):
+            inside = not inside
+        j = i
+    return inside
+
+
 def club_size(venue):
     """Grundflaeche eines Clubs aus seiner Kapazitaet — EINE Quelle fuer beide
     Sprachen.
@@ -386,12 +409,15 @@ def main(argv=None) -> int:
     # Kontrolle: liegt alles in der Welt?
     draussen = []
     for v in doc["venues"]:
-        if abs(v["world_x"]) > 720 or abs(v["world_z"]) > 700:
+        # Bei 1:1 ist die Welt so gross wie Berlin; gepruft wird gegen die
+        # ECHTE Stadtgrenze (dieselben 24 Stuetzpunkte wie `BerlinGeo.BORDER`),
+        # nicht gegen eine Kante. Ein Club in Potsdam waere ein Fehler.
+        if not _inside_city(v["world_x"], v["world_z"]):
             draussen.append("%s (%.0f, %.0f)" % (v["id"], v["world_x"], v["world_z"]))
     if draussen:
         print("AUSSERHALB DER WELT: %s" % ", ".join(draussen))
         return 1
-    print("alle Orte innerhalb der 1,5-km-Welt")
+    print("alle Orte liegen in Berlin")
     return 0
 
 

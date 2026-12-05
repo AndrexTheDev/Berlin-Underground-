@@ -43,6 +43,9 @@ var nightlife: NightlifeBuilder = null
 ## Builder, weil die Menschen mit der Tageszeit kommen und gehen, die
 ## Grundrisse aber nur einmal entstehen.
 var crowd: NightlifeCrowd = null
+## Berlins echte Parks (`ParkBuilder`): 12 Flaechen mit Terrain, Vegetation,
+## Wegen und Kriminalitaetszonen aus `data/parks.json`.
+var parks: ParkBuilder = null
 ## Preis fuer ein Getraenk an der Theke (EUR). Ortsunabhaengig, weil die Daten
 ## keine Getraenkepreise enthalten — eine Zahl, die ueberall gilt, ist ehrlicher
 ## als zehn erfundene.
@@ -543,6 +546,16 @@ func _build_systems() -> void:
 	nightlife.setup(player)
 	nightlife.build()
 
+	# Parks VOR dem Nachtleben bauen: sie sind Flaechen, keine Gebaeude, und
+	# `WorldBuilder.can_build_at()` kennt sie bereits (PARK_RECTS). Der Builder
+	# baut nur die Optik (Terrain, Baeume, Wege).
+	parks = ParkBuilder.new()
+	parks.name = "Parks"
+	parks.enabled = false          # sonst baut `_ready()` schon einmal
+	add_child(parks)
+	parks.setup(player)
+	parks.build()
+
 	# Belebung NACH `build()`: sie braucht die fertigen Innenraeume.
 	crowd = NightlifeCrowd.new()
 	crowd.name = "NightlifeCrowd"
@@ -622,6 +635,8 @@ func _process(delta: float) -> void:
 		gang.tick(delta)
 	if nightlife != null:
 		nightlife.tick(delta)
+	if parks != null:
+		parks.tick(delta)
 	if crowd != null:
 		# Menschen nachfuellen, wenn sich die Tageszeit aendert. `tick()` selbst
 		# prueft nur alle paar Sekunden — jeden Frame alle Clubs zu zaehlen waere
@@ -779,13 +794,23 @@ func _on_chunk_loaded(coord: Vector2i) -> void:
 	# z. B., wenn Chunks ueber den prozeduralen Pfad kommen (dort heissen die
 	# Bodies anders) oder wenn die Kollision fehlt.
 	if footprints.is_empty():
-		push_warning("Chunk %s: keine Gebaeude-Grundflaechen fuer Prop-Platzierung" % chunk_node.name)
+		# Nur eine Warnung, wenn der Chunk ueberhaupt bebaubar ist: bei 1:1
+		# liegen ganze Chunks in Seen oder Waeldern, dort gibt es korrekt keine
+		# Gebaeude. Vorher warnte das Spiel fuer jeden Wasser-Chunk.
+		if WorldBuilder.can_build_at(origin.x, origin.z):
+			push_warning("Chunk %s: keine Gebaeude-Grundflaechen fuer Prop-Platzierung" % chunk_node.name)
 	var attempts: int = 0
 	var max_attempts: int = count * 8
 	while spawned < count and attempts < max_attempts:
 		attempts += 1
 		var kind: Dictionary = PROP_KINDS[rng.randi() % PROP_KINDS.size()]
-		var pos: Vector3 = origin + Vector3(rng.randf_range(-70.0, 70.0), 0.0, rng.randf_range(-70.0, 70.0))
+		# Streuung ueber den ganzen Chunk (bei 1:1 sind das 250 m, nicht 150).
+		# Vorher waren es +-70 m — bei 150-m-Chunks gerade richtig, bei 250 m
+		# bleiben damit die Raender jedes Chunks prop-frei und man sieht die
+		# Chunk-Grenzen als leere Streifen.
+		var spread: float = WorldBuilder.get_chunk_size() * 0.46
+		var pos: Vector3 = origin + Vector3(
+			rng.randf_range(-spread, spread), 0.0, rng.randf_range(-spread, spread))
 		if WorldBuilder.is_river_only(pos.x, pos.z):
 			continue
 		# Nicht in einen U-Bahn-Zugang stellen: der Graben ist offen, ein Prop

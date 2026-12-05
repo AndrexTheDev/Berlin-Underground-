@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "setting": "Berlin-Mitte, Startsektor Alexanderplatz (1.5 km x 1.5 km)",
+  "setting": "Berlin, Massstab 1:1 (43,4 km x 38,4 km), Ursprung Alexanderplatz",
   "missions": [
     {
       "id": "alex_first_look",
@@ -113,7 +113,7 @@
       "target_pos": [
         150,
         1,
-        150
+        -30
       ],
       "target_radius": 24.0,
       "reward_eur": 640,

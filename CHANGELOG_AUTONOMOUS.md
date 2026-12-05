@@ -1,3 +1,92 @@
+## Ganz Berlin, Massstab 1:1
+
+Die Welt war 1,5 x 1,5 km: 10 x 10 Chunks a 150 m, Strassen auf einem
+Schachbrett, das es in Berlin nirgends gibt. Auf die Frage „die ganze Stadt,
+realistischer Massstab" gibt es nur eine ehrliche Antwort — 1:1, 43,4 x 38,4 km,
+und alles, was daran haengt, mitziehen.
+
+### 1. Die Chunk-Konvention
+
+Der alte Code hatte zwei verschiedene Ideen davon, wo ein Chunk liegt:
+`chunk_to_world()` rechnete mit `GRID_DIM*0.5`-Versatz, `world_to_chunk()`
+schnitt ab, und `chunk_streamer` rundierte nochmal anders. Ergebnis: eine
+Stichprobe von 900 Chunks traf **14 %** gueltiges Stadtgebiet — Potsdam war
+drin, Marzahn nicht.
+
+Jetzt gilt eine Konvention, ueberall:
+
+    chunk_to_world(cx, cy) = (cx*250, 0, cy*250)
+    world_to_chunk(p)      = (round(p.x/250), round(p.z/250))
+
+Chunk (0,0) ist der Alexanderplatz und damit der Ursprung. Dieselbe Probe
+trifft **527 von 900** (59 %), Potsdam ist draussen, Marzahn und Mueggelsee
+sind drin. `CHUNK_SIZE=250`, `GRID_DIM=174`, Sichtfenster 9 x 9 = 2,25 km
+(17 x 17 ruckelt).
+
+### 2. Echte Geografie statt Raster
+
+`scripts/world/berlin_geo.gd` (neu) haelt, was Berlin ausmacht, als Konstanten:
+Stadtgrenze, 8 Seen, 6 Waldgebiete, den Spree-Verlauf mit Maandern, Hoehen,
+Bezirke und Bebauungsdichte. `scripts/world/street_grid.gd` (neu) haelt das
+Stransennetz: **766 Achsen** (49 Hauptachsen mit echten Koordinaten und Breiten,
+dazu ein 110-m-Nebennetz).
+
+Damit hoeren vier alte Fehler auf, die alle dieselbe Ursache hatten — die
+Strassen waren ein Raster, die Stadt ist keine:
+
+* Der Berghain lag 351 m entfernt (Skala 1:6), echt sind 2 326 m. Jetzt stimmt
+  beides: `real_distance_m` = 2 326 m, `world_distance_m` = 2 326 m.
+* Die Spree war eine Funktion von x. Sie maandert aber. `spree_z_at_x()` nimmt
+  jetzt das MITTLERE der kreuzenden Segmente — vorher kam das Nordufer heraus
+  (z = −400 statt −667), und die Flusszone wurde nie erkannt.
+* Bruecken lagen auf jeder zweiten Chunkkante. Jetzt liegen sie dort, wo eine
+  echte Hauptachse den Fluss quert (`bridge_decks()` testet in 2-m-Schritten
+  gegen `is_river()`), und Fussgaenger koennen sie der Laenge nach ueberqueren.
+* Verkehrsrouten lagen auf Chunkkanten, also im Block. Jetzt fahren die
+  Fahrzeuge auf den echten Hauptachsen — eine Spur rechts der Mitte, Hin- und
+  Rueckrichtung als zwei Routen.
+
+### 3. Bebauung: Blocks am globalen Raster
+
+Der subtilste Fehler dieser Runde. Die Baubloecke waren um den Chunkmittelpunkt
+zentriert, das Nebenstrassennetz liegt aber auf Vielfachen von 110 m. In jedem
+achten Chunk fiel der Blockmittelpunkt damit genau auf eine Fahrbahn, und die
+Bebauungspruefung verwarf jedes Haus: **45 leere Chunks mit Bauland**.
+
+Die Bloecke haengen jetzt am GLOBALEN Raster (Block k bei `(k+0.5)*110`), und
+weil ein Block ueber die Chunkgrenze reichen kann, gehoert jedes Haus genau dem
+Chunk, in dem sein Mittelpunkt liegt (sonst bauen beide Nachbarn dasselbe Haus).
+
+Zweiter Fehler derselben Art: `can_build_at()` prueft nur den Mittelpunkt. Bei
+110-m-Blocks und 14-18 m breiten Hauptachsen heisst das, dass eine 48-m-Fassade
+quer ueber die Karl-Marx-Allee stehen kann — gemessen **248 Haeuser, 24,3 m
+Ueberstand**. Neu: `footprint_is_free()` prueft acht Punkte des Grundrisses
+gegen Hauptfahrbahnen, Wasser, Wald, Park und Stadtgrenze.
+
+Beides ist in `tools/build_chunks.py` gespiegelt. Bake und Laufzeit sind
+**chunkgenau identisch: 50 605 = 50 605 Gebaeude, 0 abweichende Chunks** ueber
+alle 5 762 gueltigen Chunks. Unterwegs musste der Python-Port dreierlei
+nachziehen: `is_valid_chunk()`, das Ueberspringen reservierter Bloecke VOR dem
+ersten Zufallsaufruf (die RNG-Folge driftete sonst), und GDScripts
+`int(round())` statt Pythons kaufmaennischem Runden.
+
+### 4. Testumbau
+
+Die alte Suite hat Zahlen aus der 10-x-10-Welt festgehalten (747 Gebaeude,
+„genau zwei Park-Chunks", 3-x-3-Sichtfenster, 820 m maximale Clubdistanz) und
+war bei 1:1 deshalb rot, ohne dass etwas kaputt war. Diese Zahlen sind durch
+Eigenschaften ersetzt, die auch nach der naechsten Geoaenderung gelten:
+Bake-Gleichheit, „jeder leere Chunk hat einen Grund", „kein Haus in der
+Fahrbahn", „die Skala ist 1:1".
+
+Ausserdem war die Suite nicht mehr lauffaehig: `_alle_chunks()` wurde in einer
+Schleife ueber 5 762 Chunks jedes Mal neu gebaut (O(n²)), der Lauf brach nach
+1 700 s ab. Und GUT ignorierte `-gtest`, solange `.gutconfig.json` geladen war
+— Einzeltests liefen also immer als Vollsuite. Richtig ist `-gconfig=`.
+
+**Stand: 515 Tests, 477 gruen, 0 rot, 38 pending** (die pendings sind fehlende
+GLB-Bakes, wie vorher). `check_scripts`: 748 Skripte, 0 kaputt.
+
 ## Die Clubs sind jetzt begehbar — und nicht mehr leer
 
 Die Nachtleben-Runde davor hatte die Raeume gebaut, aber nichts darin: zehn

@@ -58,13 +58,16 @@ func test_beide_seiten_sind_erreichbar() -> void:
 
 
 func test_abstand_zur_fahrbahnmitte() -> void:
-	# Die Kante muss STREET_WIDTH/2 + SIDEWALK_WIDTH/2 von der Achse entfernt
-	# sein — sonst steht der Buerger halb auf der Strasse.
+	# Die Kante muss halbe FAHRBAHNBREITE + halber Gehweg von der Achse entfernt
+	# sein — sonst steht der Buerger halb auf der Strasse. Bei 1:1 haengt die
+	# Breite an der Strasse: Hauptachsen 14-18 m, Nebenstrassen 11 m. Ein fester
+	# 9-m-Wert (14/2 + 4/2) setzte den Gehweg an Nebenstrassen in den Block.
 	var p: Vector3 = WorldBuilder.sidewalk_point_near(Vector3(12.0, 0, 26.0), 1, null)
-	var erwartet: float = WorldBuilder.STREET_WIDTH * 0.5 + WorldBuilder.SIDEWALK_WIDTH * 0.5
-	var achse: float = 0.0
-	assert_almost_eq(absf(p.x - achse), erwartet, 0.001,
-		"Gehwegkante liegt %.1f m neben der Strassenmitte" % erwartet)
+	var st: StreetGrid.Street = WorldBuilder._nearest_street(12.0, 26.0)
+	var erwartet: float = st.width * 0.5 + WorldBuilder.SIDEWALK_WIDTH * 0.5
+	var achse: float = st.at
+	assert_almost_eq(absf(p.x - achse), erwartet, 0.01,
+		"Gehwegkante liegt %.1f m neben der Achse bei x = %.0f" % [erwartet, achse])
 
 
 func test_anteil_gehweg_bei_gewichtetem_wandern() -> void:

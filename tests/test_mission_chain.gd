@@ -107,7 +107,6 @@ func test_starting_a_second_mission_abandons_the_first() -> void:
 # unerreichbar — beides faellt in keinem Mechanik-Test auf.
 
 const MISSIONS_PATH := "res://data/missions.json"
-const WORLD_HALF := 750.0
 const OBJECTIVES := ["reach", "dismember_count", "kill_count", "steal_vehicle",
 	"ride_transit", "recruit_gang", "survive_wanted", "earn_money"]
 
@@ -143,18 +142,21 @@ func test_jede_mission_hat_vollstaendige_felder() -> void:
 
 
 func test_missionen_liegen_in_der_spielwelt() -> void:
+	# Frueher war die Welt 1500 m breit, und der Test verglich gegen eine harte
+	# Kante von 750 m. Bei 1:1 ist die Grenze die Stadtgrenze — geprueft wird,
+	# ob das Ziel in einem gueltigen Chunk liegt (nicht im Wald, nicht im See).
 	var draussen: Array[String] = []
 	for m: Variant in _mission_data():
 		var mission: Dictionary = m
 		var target: Array = mission["target_pos"]
 		var x: float = float(target[0])
 		var z: float = float(target[2])
-		var radius: float = float(mission["target_radius"])
-		if absf(x) + radius > WORLD_HALF or absf(z) + radius > WORLD_HALF:
-			draussen.append("%s bei (%.0f, %.0f) r=%.0f"
-				% [mission["id"], x, z, radius])
+		var c: Vector2i = WorldBuilder.world_to_chunk(Vector3(x, 0.0, z))
+		if not WorldBuilder.is_valid_chunk(c.x, c.y):
+			draussen.append("%s bei (%.0f, %.0f) in Chunk %s"
+				% [mission["id"], x, z, str(c)])
 	assert_eq(draussen.size(), 0,
-		"Ziele ausserhalb der 1500-m-Welt: %s" % str(draussen))
+		"Ziele ausserhalb der Stadt: %s" % str(draussen))
 
 
 func test_missionskette_ist_durchspielbar() -> void:
@@ -258,33 +260,25 @@ func test_abgeschlossene_mission_ist_nicht_wiederholbar() -> void:
 
 
 func test_ziele_liegen_nicht_abseits_der_fahrbahn() -> void:
-	# `taxi_wars` zeigte auf (150, 1, 50) — 25 m neben der naechsten Strasse,
-	# und die Taxis fahren dort nie hin. Beim Reparieren die Route nachgerechnet
-	# statt geraten: `TrafficManager._build_routes()` laeuft ueber
-	# `range(0, count, 2)`, die Routen liegen also auf JEDER ZWEITEN
-	# Chunk-Kante (z = -750, -450, -150, 150, 450). Ein Ziel bei z = 75 haette
-	# wieder 75 m daneben gelegen — der erste Fix war falsch, dieser Test hat
-	# ihn widerlegt.
+	# Frueher lagen die Routen auf jeder zweiten Chunkkante eines 150-m-Rasters
+	# und der Test rechnete dieses Raster nach. Bei 1:1 fahren die Fahrzeuge
+	# auf den ECHTEN Hauptachsen (`TrafficManager._build_routes()` ->
+	# `StreetGrid.majors()`), also wird gegen genau die gemessen.
 	var missions: Array = _alle_missionen()
 	assert_gt(missions.size(), 0, "missions.json hat Eintraege")
-	var step: float = WorldBuilder.get_chunk_size()
-	var half: float = step * float(WorldBuilder.get_grid_dim()) * 0.5
-	var count: int = int((half * 2.0) / step)
-	var routen: Array[float] = []
-	for i in range(0, count, 2):
-		routen.append(-half + float(i) * step)
-	assert_gte(routen.size(), 4, "Routenraster ist nicht leer")
+	var achsen: Array = StreetGrid.majors()
+	assert_gte(achsen.size(), 40, "Hauptnetz ist aufgebaut")
 	for m: Dictionary in missions:
 		var tp: Array = m.get("target_pos", [0, 1, 0])
 		var radius: float = float(m.get("target_radius", 6.0))
-		var abstand: float = 1e9
-		for r: float in routen:
-			abstand = minf(abstand, absf(float(tp[2]) - r))
+		var nah: Vector2 = StreetGrid.nearest_street_point(
+			float(tp[0]), float(tp[2]), achsen)
+		var abstand: float = Vector2(float(tp[0]), float(tp[2])).distance_to(nah)
 		if String(m.get("objective", "")) == "steal_vehicle":
 			assert_lt(abstand, radius,
 				"'%s' (steal_vehicle) muss auf einer befahrenen Achse liegen — "
 					% String(m.get("id", "?"))
-					+ "Ziel ist %.1f m von der naechsten Route weg, Radius nur %.1f m"
+					+ "Ziel ist %.1f m von der naechsten Achse weg, Radius nur %.1f m"
 					% [abstand, radius])
 		else:
 			assert_lt(abstand, 200.0,

@@ -21,7 +21,8 @@ func before_all() -> void:
 	var code := "import sys,json;sys.path.insert(0,'tools');" \
 		+ "import build_chunks as b;" \
 		+ "print(json.dumps({'total':sum(len(b.get_parcels(cx,cy)) " \
-		+ "for cx in range(10) for cy in range(10))," \
+		+ "for cx in range(b.GRID_DIM) for cy in range(b.GRID_DIM) " \
+		+ "if b.is_valid_chunk(cx,cy))," \
 		+ "'rects':len(b.NIGHTLIFE_RECTS)," \
 		+ "'bars':b.BARS_PER_AREA,'spacing':b.BAR_SPACING," \
 		+ "'setback':b.BAR_SETBACK}))"
@@ -48,8 +49,13 @@ func test_gebaeudezahl_stimmt_mit_dem_bake_ueberein() -> void:
 	add_child_autofree(nl)
 	nl.build()
 	var total: int = 0
+	# Nur Chunks INNERHALB der Stadtgrenze: bei 1:1 sind das 174 x 174 Raster
+	# mit ~15 000 gueltigen Chunks, und ein Test ueber 30 276 waere eine Minute
+	# Rechenzeit fuer eine Zahl, die niemand liest.
 	for cx in WorldBuilder.GRID_DIM:
 		for cy in WorldBuilder.GRID_DIM:
+			if not WorldBuilder.is_valid_chunk(cx, cy):
+				continue
 			total += WorldBuilder.get_parcels(cx, cy).size()
 	assert_eq(total, int(_py["total"]),
 		"WorldBuilder (%d) und build_chunks.py (%d) bauen gleich viele Haeuser"
@@ -134,8 +140,13 @@ func test_kein_haus_ueberragt_einen_club() -> void:
 	nl.build()
 	var verletzt: Array[String] = []
 	var gekappt: int = 0
+	# Nur Chunks INNERHALB der Stadtgrenze: bei 1:1 sind das 174 x 174 Raster
+	# mit ~15 000 gueltigen Chunks, und ein Test ueber 30 276 waere eine Minute
+	# Rechenzeit fuer eine Zahl, die niemand liest.
 	for cx in WorldBuilder.GRID_DIM:
 		for cy in WorldBuilder.GRID_DIM:
+			if not WorldBuilder.is_valid_chunk(cx, cy):
+				continue
 			for p: Dictionary in WorldBuilder.get_parcels(cx, cy):
 				var c: Vector3 = p["center"]
 				var sz: Vector2 = p["size"]
