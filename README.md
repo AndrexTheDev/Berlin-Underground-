@@ -20,6 +20,10 @@ gebaut für Laptops mit iGPU und 8 GB RAM.
   Hasenheide, Mauerpark, Viktoriapark, Gleisdreieck, Jungfernheide,
   Boxhagener Platz, Monbijoupark — mit Terrain, Vegetation, Wegen, Wasser,
   Licht und **datengetriebenen Kriminalitätszonen** (PKS-Zahlen)
+* **Untergrund:** **13 027 echte U-/S-Bahn-Zugänge** aus den offenen
+  VBB-Daten (`derhuerst/vbb-entrances`, CC BY 3.0) — Zugangsgräben mit Rampe,
+  8 Bahnsteige, Tunnel auf Bahnsteigtiefe, alle 16 Linien von U1 bis S25.
+  Gebaut wird im 900-m-Radius um den Spieler, der Rest beim Näherkommen
 * **Maßstab:** 1:1 und nichts anderes. Entfernungen im Spiel sind die echten:
   Berghain liegt 2 326 m vom Alex, Sisyphos 4 735 m
 
@@ -58,6 +62,19 @@ Kriminalitätszonen. Details in `ASSETS_LICENSE_MANIFEST.md` und
 Straßennetz wären ~26 000 Wege und eine Routing-Datenbank. Hier stehen die
 Achsen, die eine Stadt lesbar machen (Ring, Radialen, große Ost-West-Achsen)
 plus ein 110-m-Nebennetz aus den echten Blockgrößen.
+
+**Ausnahme: der Untergrund.** Die 13 027 Zugänge sind zu viele zum Abtippen
+und zu unregelmäßig für ein Raster — sie stehen deshalb als Datensatz in
+`data/transit_stops.json` (992 KB) und werden mit
+`tools/build_transit_stops.py` erzeugt. Die Datei bleibt unter dem 1-MB-Limit
+aus `test_repo_hygiene`, weil sie nur enthält, was das Spiel liest (Lage, Art,
+Tiefe, Linie) — keine Stationsnamen und keine VBB-Kennungen:
+
+```bash
+curl -sL https://registry.npmjs.org/vbb-entrances/-/vbb-entrances-0.2.1.tgz \
+  | tar xzO package/data.json > /tmp/vbb.json
+python3 tools/build_transit_stops.py --json /tmp/vbb.json
+```
 
 ## Steuerung (Auszug)
 

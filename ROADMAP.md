@@ -289,7 +289,21 @@ Ziele im offenen Fluss bleiben ausgeschlossen.
 Der Untergrund ist **keine Erfindung**: `data/transit_stops.json` entsteht mit
 `tools/build_transit_stops.py` aus den offenen Zugangsdaten des VBB
 (`derhuerst/vbb-entrances`, Daten von daten.berlin.de, CC BY 3.0) — 21 247
-Rohpunkte, davon 329 im 1500-m-Weltfenster. Linien U2, U5, U8, S5.
+Rohpunkte, davon **13 027 im Stadtgebiet** (bei Maßstab 1:1). Linien S1, S2,
+S3, S5, S9, S25 und U1–U9.
+
+Bis 2026-12 stand hier „329 im 1500-m-Weltfenster" — das war der alte
+Maßstab. Mit der 1:1-Umstellung lagen diese 329 Punkte alle in einem
+±750-m-Quadrat um den Alexanderplatz; der Rest der Stadt hatte keinen
+Untergrund. Der Datensatz wird jetzt über die echte Stadtgrenze
+(`inside_city()`, 24 Stützpunkte) gefiltert statt über ein Quadrat.
+
+**Nicht alle 13 027 entstehen beim Start.** Alle auf einmal sind 8 024
+Bodenaussparungen und ebenso viele Schächte — zusammen sprengt das das
+Jolt-Limit von 10 240 Bodies (gemessen: „Failed to create underlying Jolt
+Physics body"). Gebaut wird im 900-m-Radius um den Spieler
+(`TransitNetwork.BUILD_RADIUS`), der Rest beim Näherkommen
+(`ensure_around()`, alle 2 s aus `main.gd`).
 
 Was daraus gebaut wird (`scripts/world/transit_network.gd`):
 
@@ -297,7 +311,7 @@ Was daraus gebaut wird (`scripts/world/transit_network.gd`):
 |---|---|---|
 | Bahnsteige (Achse aus den Endpunkten „Bahnsteig Gleis 1/2") | Daten | 8 |
 | Tunnelroehren auf Bahnsteigtiefe | abgeleitet (Zylinder) | 8 |
-| Zugangsgraeben mit Rampe (Treppe/Rolltreppe/Aufzug) | Daten (Lage), Graben (Form) | 171 |
+| Zugangsgraeben mit Rampe (Treppe/Rolltreppe/Aufzug) | Daten (Lage), Graben (Form) | 208 im Startradius (13 027 gesamt) |
 
 Abgeleitet und im Code als Annahme markiert: Bahnsteigachse (Verlaengerung um
 18 m), Tunnelverlauf (gerade Roehre, echte Kurven stecken nicht in den Daten).
@@ -638,6 +652,52 @@ ab" ist mit diesem Auszug nicht erfüllbar — 23 statt ~2 000 Gebäude/km². Da
 bräuchte es den amtlichen Vollbestand (`gdi.berlin.de`, in der Sandbox
 gesperrt). Die Abnahme ist damit **nicht** erfüllt; erfüllt ist „LoD2-Gebäude
 sind echt, vermessen und stehen an ihrem Platz".
+
+---
+
+### 3.8 Was die 1:1-Umstellung im Untergrund kaputtgemacht hat — ERLEDIGT
+
+Nach dem Maßstabswechsel auf 1:1 waren 38 Tests „pending" (fehlende GLBs) statt
+rot. Nach dem Bake kamen **drei echte Fehler** zum Vorschein, alle gemessen:
+
+| Befund | Messung | Ursache |
+|---|---|---|
+| Jolt-Limit gesprengt | „Failed to create underlying Jolt Physics body … Maximum is 10240" | 8 024 Aussparungen; jeder Bodenstreifen lief durch alle Rechtecke |
+| 272 Bodenboxen je Chunk | Schwelle war 200; 27 200 für 100 Chunks | dieselben Aussparungen zerschnitten jeden Streifen in Bänder |
+| 2 Props unter dem Boden | y < −1,0 bei 1 049 Props | 55 m breites Band ohne Kollision |
+
+**1. Aussparungen indiziert.** `carve_rects` (8 024 Rechtecke) bekommt einen
+räumlichen Index über 100-m-Zellen (`ChunkCollision.carve_near()`). Ein
+Bodenstreifen sieht damit 1–4 statt 8 024 Rechtecke. Der Index wird über
+`_carve_version` und die Listenlänge invalidiert — nötig, weil Tests
+`carve_rects` direkt zuweisen und der Index sonst stehen bleibt (gemessen:
+0 von 208 Treffern, die Rampe fehlte im Kollisionstest).
+
+**2. Schächte nur im Radius.** `TransitNetwork.BUILD_RADIUS = 900 m`;
+`ensure_around()` baut alle 2 s nach, was der Spieler zu Fuß erreicht. Vorher
+lagen alle 8 024 Bodies auf einmal in der Welt.
+
+**3. Band nicht mehr ganz verworfen.** `_add_ground()` hatte ein
+`if is_river(wx, wz): continue` — es warf das ganze 62,5-m-Band weg, sobald
+seine *Mitte* im Fluss lag (Fluss 110 m breit, selten bandbündig). An x = 918
+fehlte so das Band z 437,5..500, obwohl der Fluss erst bei 492,5 beginnt.
+Ausgespart wird jetzt ausschließlich über `_river_spans()` an den echten
+Flusskanten.
+
+**Nebenbefund:** `chunk_generator._build_ground()` legte zusätzlich eine
+250 × 250-m-Platte über den Chunk — sie deckte die Zugangsgräben wieder zu
+(Ray in die Grabmitte: 0,00 m statt −1,2 m). Sie kommt jetzt aus
+`ChunkCollision._add_ground()`.
+
+**Bodengranularität:** `GROUND_STRIP` 10 m → 25 m. Die Spree ist 110 m breit,
+ihre Krümmung auf 25 m liegt weit unter 1 m — die feinere Auflösung kostete
+nur Bodies.
+
+Nachweise: `tests/test_chunk_collision.gd` (8), `test_transit_network.gd` (13),
+`test_transit_ride.gd` (10), `test_repo_hygiene.gd` (7). Gesamtsuite
+**497/516**; die 8 verbleibenden sind die schon vorher roten (Fluss/Brücken,
+Texturen, LOD2-Bake, `test_gang_zum_bahnsteig_ist_begehbar`) — geprüft durch
+`git stash` und Gegenprobe auf dem Basisstand.
 
 ---
 

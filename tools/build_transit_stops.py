@@ -33,6 +33,17 @@ Aufruf
 
 Ohne `--json` wird die Datei aus dem npm-Paket geholt (kein Netzzugriff im
 Spiel, nur im Build). `--check` prueft nur und schreibt nichts.
+
+Felder je Zugang: `kind` (access/stairs/escalator/lift/platform/structure/
+underground), `line` (aus dem Namen gelesen, kann leer sein), `level`
+(Geschoss, negativ = unter der Erde), `x`/`z` in Metern (Dezimeter gerundet,
+Ursprung Alexanderplatz).
+
+`name` und `id` der Quelle stehen NICHT in der Datei: das Spiel liest sie
+nirgends (Kollision und Strecke brauchen nur Lage, Art und Linie), zusammen
+sind sie aber 804 KB von 13 027 Eintraegen. Ohne sie bleibt die Datei unter
+dem 1-MB-Limit aus `test_repo_hygiene`. Die Namen stehen weiter im
+npm-Paket und in `docs/ATTRIBUTION.md`.
 """
 
 import argparse
