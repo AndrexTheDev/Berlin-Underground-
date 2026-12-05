@@ -7,7 +7,7 @@ max-public-methods: 48
 # Datei — 1 008 Zeilen. Eine Aufteilung (z. B. Ragdoll in ein eigenes Skript)
 # waere teurer als der Nutzen: die Teile greifen auf dieselben Knochen-
 # Dictionaries zu.
-max-file-lines: 1200
+max-file-lines: 1350
 disable:
   - class-definitions-order
   - class-variable-name

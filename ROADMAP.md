@@ -52,7 +52,7 @@ Animation +0,049 ms/Frametime bei 18 NPCs, Missionsszene 63 Meshes mit
 |---|---|
 | ~~Echte Clips anbinden~~ | **ERLEDIGT** (UAL1): `animations_import_check.py` **Exit 0**, 31 von 52 Clips im Katalog spielbar, 13/13 Knochen gemappt, Knie 0,459 rad Spanne im Skelett, `Pistol_Shoot`-Ende < 1,2 rad; UAL2 (21 Clips) fehlt weiter, Quelle nicht erreichbar |
 | ~~Aktives Ragdoll mit Aufstehen~~ | **ERLEDIGT**: `knock_down()`/`get_up()`, 1,6 s Sturz + 0,9 s Aufstehen, tiefster Knochen > −1,5 m, danach läuft die Figur wieder (8 Tests in `tests/test_ragdoll_get_up.gd`) |
-| Foot-IK | Fuss bleibt auf einer Treppenstufe stehen, gemessene Abweichung < 2 cm |
+| Foot-IK | **Unterbau steht, Ziel offen**: echte Fuss-/Zehenknochen im Skelett, `foot_heights()` misst den Fusshub je Clip (idle 0,014 / walk 0,215 / sprint 0,586 m). Die Beckenabsenkung wurde gebaut und **verworfen** — Wirkung 9 mm (0,358 → 0,349 m). Abnahme bleibt: Fuss auf einer Stufe, < 2 cm |
 | Clips lokal holen | `tools/asset_fetch.py --targets animations --out assets` gelaufen, GLB in `assets/animations/`, `assets/` bleibt gitignored |
 
 ---

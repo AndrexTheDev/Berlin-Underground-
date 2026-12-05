@@ -5,7 +5,7 @@ extends CharacterBody3D
 ## Skelett-Struktur (bewusst 13 Kernelemente, KEINE Finger):
 ##   pelvis -> spine -> chest -> neck -> head
 ##                        -> upperarm_l/r -> forearm_l/r
-##                        -> thigh_l/r -> shin_l/r
+##                        -> thigh_l/r -> shin_l/r -> foot_l/r -> toe_l/r
 ##
 ## Warum ein manuell aufgebautes Skelett statt Quaternius-Rig?
 ##   Quaternius-Figuren (CC0) haben ein stark vereinfachtes Rig, dessen
@@ -33,6 +33,15 @@ const BONE_THIGH_L := &"thigh_l"
 const BONE_THIGH_R := &"thigh_r"
 const BONE_SHIN_L := &"shin_l"
 const BONE_SHIN_R := &"shin_r"
+## Fuss und Zeh: das Projektskelett endete beim Schienbein, damit war die
+## Fussposition nicht messbar (Grundlage fuer eine spaetere Fuss-IK). Beide sind
+## **nicht abtrennbar** und bekommen **keine** Physik: Postal-2-Dismemberment
+## endet am Knie, und eigene Hitboxen/PhysicalBones je Figur sprengten in der
+## Missionsszene Jolts Limit von 10 240 Koerpern (gemessen).
+const BONE_FOOT_L := &"foot_l"
+const BONE_FOOT_R := &"foot_r"
+const BONE_TOE_L := &"toe_l"
+const BONE_TOE_R := &"toe_r"
 
 ## Alle Knochen mit Halbbreite/Halbhoehe fuer Mesh + Kollision (10-15% schmaler
 ## als das sichtbare Mesh — Vorgabe aus dem Auftrag).
@@ -50,6 +59,11 @@ const BONE_LAYOUT := {
 	&"thigh_r": {"offset": Vector3(0.11, -0.06, 0), "size": Vector3(0.09, 0.19, 0.09), "parent": &"pelvis", "detachable": true},
 	&"shin_l": {"offset": Vector3(0, -0.22, 0), "size": Vector3(0.07, 0.18, 0.07), "parent": &"thigh_l", "detachable": true},
 	&"shin_r": {"offset": Vector3(0, -0.22, 0), "size": Vector3(0.07, 0.18, 0.07), "parent": &"thigh_r", "detachable": true},
+	# Fuss steht nach vorn ab (z), Sohle knapp unter der Kapselunterkante.
+	&"foot_l": {"offset": Vector3(0, -0.30, 0.07), "size": Vector3(0.055, 0.045, 0.13), "parent": &"shin_l", "detachable": false},
+	&"foot_r": {"offset": Vector3(0, -0.30, 0.07), "size": Vector3(0.055, 0.045, 0.13), "parent": &"shin_r", "detachable": false},
+	&"toe_l": {"offset": Vector3(0, -0.01, 0.12), "size": Vector3(0.05, 0.035, 0.05), "parent": &"foot_l", "detachable": false},
+	&"toe_r": {"offset": Vector3(0, -0.01, 0.12), "size": Vector3(0.05, 0.035, 0.05), "parent": &"foot_r", "detachable": false},
 }
 
 @export var max_health: float = 100.0
@@ -159,7 +173,8 @@ func _build_skeleton() -> void:
 	# Restliche Knochen in Eltern-Reihenfolge
 	var order: Array = [BONE_SPINE, BONE_CHEST, BONE_NECK, BONE_HEAD,
 		BONE_UPPERARM_L, BONE_UPPERARM_R, BONE_FOREARM_L, BONE_FOREARM_R,
-		BONE_THIGH_L, BONE_THIGH_R, BONE_SHIN_L, BONE_SHIN_R]
+		BONE_THIGH_L, BONE_THIGH_R, BONE_SHIN_L, BONE_SHIN_R,
+		BONE_FOOT_L, BONE_FOOT_R, BONE_TOE_L, BONE_TOE_R]
 	for bone: StringName in order:
 		var layout: Dictionary = BONE_LAYOUT[bone]
 		var parent: StringName = layout["parent"]
@@ -245,9 +260,18 @@ func bone_world_position(bone: StringName) -> Vector3:
 	return global_position + Vector3.UP
 
 
+## Fuss-/Zehenknochen: reine Anzeige-Knochen ohne eigene Physik.
+## Ein Treffer am Fuss landet auf dem Schienbein (die Boxen ueberlappen).
+func _ist_fuss_knochen(bone: StringName) -> bool:
+	var n: String = String(bone)
+	return n.begins_with("foot") or n.begins_with("toe")
+
+
 func _build_hitboxes() -> void:
 	# Area3D pro Knochen auf Layer 6 (CombatHitboxes) -> gezielte Treffer.
 	for bone: StringName in BONE_LAYOUT.keys():
+		if _ist_fuss_knochen(bone):
+			continue
 		var layout: Dictionary = BONE_LAYOUT[bone]
 		var area := Area3D.new()
 		area.name = "Hitbox_%s" % String(bone)
@@ -277,6 +301,8 @@ func _build_physical_bones() -> void:
 	simulator.name = "PhysicalBoneSimulator3D"
 	skeleton.add_child(simulator)
 	for bone: StringName in BONE_LAYOUT.keys():
+		if _ist_fuss_knochen(bone):
+			continue
 		var layout: Dictionary = BONE_LAYOUT[bone]
 		var pb := PhysicalBone3D.new()
 		pb.name = "PB_%s" % String(bone)

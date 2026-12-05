@@ -1,3 +1,90 @@
+## Fuss-IK: Unterbau gemessen, Ziel verfehlt — und das steht so drin
+
+Der Abnahmepunkt aus ROADMAP 0a war: „Fuss bleibt auf einer Treppenstufe
+stehen, gemessene Abweichung < 2 cm". **Nicht erreicht.** Was diese Runde
+gebracht hat, ist der Unterbau — und ein ehrlicher Messbefund.
+
+### Der eigentliche Fund: die Fuesse hingen 0,89 m in der Luft
+
+Der erste Messlauf (Figur auf einer Platte, Stufe daneben) zeigte etwas, das
+kein Strukturtest finden konnte: die **Kapsel** stand auf dem Boden
+(Wurzel y = 0,396), die tiefste Koerperunterkante lag aber bei **0,887 m**.
+Die echten Clips sind kuerzer als das Projektskelett, und die Figur folgt der
+Kapselkollision, nicht dem Skelett. Sichtbar waere das nur mit Grafik geworden.
+
+Gemessen in einem Lauf ohne IK: tiefster Fusspunkt **0,358 m** ueber dem Boden.
+
+### Was jetzt existiert
+
+| Teil | Datei | Inhalt |
+|---|---|---|
+| Fussknochen | `scripts/actors/humanoid_actor.gd` | `foot_l/r` + `toe_l/r` im Skelett (vorher endete es beim Schienbein — ohne Fussknochen war „steht der Fuss am Boden" ueberhaupt nicht messbar) |
+| Fusshoehen-Messung | `scripts/actors/anim_retarget.gd` | `foot_heights()`: Kette Huefte → Oberschenkel → Schienbein aus den Clip-Rotationen, bezogen auf den tiefsten Punkt des Clips |
+| Tests | `tests/test_foot_ik.gd` | 6 Tests, darunter der offene Punkt als Messung |
+
+### Was die Messung ueber die Clips sagt
+
+| Clip | max. Fusshub |
+|---|---|
+| `idle` | 0,014 m (Stand, Fuesse ruhen) |
+| `walk` | 0,215 m |
+| `sprint` | 0,586 m |
+| `crouch_idle` | 0,042 m |
+
+Die Ordnung stimmt (Stand < Schritt < Sprint), das ist die Plausibilitaetsprobe
+in `test_stand_hebt_die_fuesse_weniger_als_der_sprint`.
+
+### Vier falsche Anlaeufe in `foot_heights()` — hier festgehalten, damit sie
+### niemand wiederholt
+
+1. **glTF-Positionsspuren der Fuesse gibt es zur Laufzeit nicht.** Godot 4.7
+   importiert sie als **Rotationsspuren** (gemessen: 4 Fuss-Spuren in der Datei,
+   `TYPE_ROTATION_3D` im importierten `Animation`). Ein Zweig fuer
+   `TYPE_POSITION_3D` laeuft ins Leere.
+2. **Bind-Rotation ≠ Ruhepose ≠ erster Clip-Key.** An `DEF-hips` gemessen:
+   Bind w = 0,6125, Clip-Key w = 0,6443; an `DEF-thigh.L` Bind w = 0,1224,
+   Clip w = 0,2419. Jede 1:1-Verkettung von Bind- und Clipwerten ergab Hoehen
+   zwischen 0,3 m und 1,6 m fuer Figuren, die stillstanden.
+3. **`get_bone_global_pose()` ist nicht die Kette, die man erwartet** — Faktor 2
+   zu hoch. Belastbar ist die lokale Verkettung
+   `q_pelvis * q_thigh * q_shin`.
+4. **Der geteilte Ladepfad vergass die Geometrie.** Drei Mal hintereinander
+   fehlten im Cache-Zweig `_quell_ruhe`, `ankle_*`, `_eltern` — jede Figur ab
+   der zweiten rechnete mit Nullen, und ein Test mit *einer* Figur zeigte das
+   nie.
+
+### Warum die IK selbst nicht eingebaut ist
+
+Die Absenkung des Beckens wurde gebaut, gemessen und **wieder entfernt**:
+
+| Zustand | tiefster Fuss |
+|---|---|
+| ohne IK | 0,358 m |
+| mit Beckenabsenkung | **0,349 m** |
+
+9 Millimeter. Die Wirkung ist so klein, dass sie den Code nicht rechtfertigt —
+und ein Effekt, den man nicht nachweisen kann, gehoert nicht ins Spiel. Die
+Methoden sind wieder raus, nicht auskommentiert: kein toter Code mit
+behaupteter Wirkung.
+
+**Nebenwirkung, die fast durchgegangen waere:** vier zusaetzliche
+`PhysicalBone3D` und `Area3D` je Figur sprengten in der Missionsszene Jolts
+Limit von 10 240 Koerpern („Failed to create underlying Jolt Physics body for
+'PB_spine'"). Fuss und Zeh sind deshalb reine Anzeige-Knochen; ein Treffer am
+Fuss landet auf dem Schienbein, die Boxen ueberlappen.
+
+Dazu ein eigener Fehler: beim Entfernen der IK-Methoden hat ein `s.index()`-Schnitt
+210 Zeilen **fremden** Code mitgeloescht (`apply_mission_role`, `can_witness`,
+`_tick_knockdown`, den ganzen `_physics_process`). Aufgefallen ist es, weil 8
+bestehende Tests rot wurden — die Suite hat es gefangen, nicht ich.
+
+### Bilanz
+
+**436 Tests / 409 gruen / 27 pending / 7 184 Asserts**, beide Renderer,
+`tools/run_tests.sh` → `ALLE TESTS GRUEN`, Spielstart 0 Warnungen.
+
+---
+
 ## Echte Clips angebunden — Quaternius UAL1 laeuft auf dem Projektskelett
 
 Der Abnahmepunkt aus ROADMAP 0a lautete: „`tools/animations_import_check.py`

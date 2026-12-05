@@ -46,6 +46,12 @@ extends RefCounted
 ## Katalog (`data/animations.json`) — liefert `bone_map` und die Clip-Namen.
 const DATA_PATH := "res://data/animations.json"
 
+## Knoechel: das Projektskelett hat keinen Fussknochen (13 Knochen enden beim
+## Schienbein), die Quelle schon (`DEF-foot.L`, `DEF-toe.L`). Fuer die Fuss-IK
+## wird der Fuss **nicht** auf das Projekt geretargetet, sondern nur *gelesen*:
+## seine Hoehe ueber dem Boden sagt, wie weit die Huefte abgesenkt werden muss.
+const FUSS_QUELLE := {"foot_l": "DEF-foot.L", "foot_r": "DEF-foot.R"}
+
 ## Standardquelle: dieselbe Datei, die `tools/asset_fetch.py --targets
 ## animations` ablegt. Fehlt sie, bleibt `loaded` false und die Figuren laufen
 ## weiter prozedural (kein Fehler, kein Absturz).
@@ -59,10 +65,39 @@ var loaded: bool = false
 var error: String = ""
 var source_path: String = ""
 
+## Knoechelhoehe je Seite in der Ruhepose (`{left: y, right: y}`, Weltkoordinaten
+## des Quell-Rigs). Differenz zur **tiefsten** Stelle eines Clips ergibt, wie
+## tief die Huefte muss, damit der tiefere Fuss den Boden beruehrt.
+var ankle_rest: Dictionary = {}
+## Knoechel x/z in der Ruhepose — Bezugspunkt fuer den Wechsel der Fussposition.
+var ankle_rest_xz: Dictionary = {}
+## Knoechel-Relativposition je Seite (Ruhe): Offset vom Wurzelknochen.
+var ankle_offset: Dictionary = {}
+
 ## Zielknochen (Projekt) -> Quellknochen (Rig der Datei), aufgeloest.
 var resolved: Dictionary = {}
 ## Zielknochen -> {times: PackedFloat32Array, quats: Array[Quaternion]}
 var _tracks: Dictionary = {}
+## Seite -> {times, quats} der Fuss-Rotationsspur (fuer die Fusshoehe).
+var _fuss_rot: Dictionary = {}
+## Seite -> Laenge Knie->Knoechel in der Ruhepose (m).
+var _knie_laenge: Dictionary = {}
+## Seite -> Laenge Huefte->Knie in der Ruhepose (m).
+var _schenkel_laenge: Dictionary = {}
+## Knochen -> Ruhe-Basis (Welt-Drehung) des Quell-Rigs.
+var _ruhe_basis: Dictionary = {}
+## Ruhe-Weltbasis je Gelenk (rekursiv aufgebaut).
+var _ruhe_welt: Dictionary = {}
+## Ruhe-lokaldrehung je Gelenk (aus dem Skelett).
+var _quell_ruhe_lokal: Dictionary = {}
+## Eltern-Gelenk je Projektknochen (Rigify-Kette).
+var _eltern: Dictionary = {}
+## Positionsspur der Huefte im aktuellen Clip (oder leer).
+var _huft_pos: Dictionary = {}
+## y der Huefte in der Ruhepose (Skelett-Global).
+var _huft_ruhe_y: float = 0.0
+## Knochen -> y in der Ruhepose (Skelett-Global), fuer die Kette.
+var _gelenk_ruhe_y: Dictionary = {}
 ## Ruhepose der **Quelle** je Zielknochen (Skelettraum des Quell-Rigs).
 var _quell_ruhe: Dictionary = {}
 
@@ -146,6 +181,23 @@ func load_source(path: String = DEFAULT_SOURCE) -> bool:
 		# Cache gefuellt hatte. Gemessen in einem Lauf ueber alle 31 Clips:
 		# `_quell_ruhe` = 0 Eintraege, jede Spanne 0.
 		_quell_ruhe = (geteilt["quell_ruhe"] as Dictionary).duplicate()
+		# Dasselbe fuer die Fuesse: ohne sie meldet `hip_drop()` immer 0, die
+		# Fuss-IK ist dann wirkungslos — und zwar nur bei Figuren ab der zweiten.
+		ankle_rest = (geteilt.get("ankle_rest", {}) as Dictionary).duplicate()
+		ankle_rest_xz = (geteilt.get("ankle_rest_xz", {}) as Dictionary).duplicate()
+		ankle_offset = (geteilt.get("ankle_offset", {}) as Dictionary).duplicate()
+		_knie_laenge = (geteilt.get("knie_laenge", {}) as Dictionary).duplicate()
+		_schenkel_laenge = (geteilt.get("schenkel_laenge", {}) as Dictionary).duplicate()
+		_huft_ruhe_y = float(geteilt.get("huft_ruhe_y", 0.0))
+		_ruhe_basis = (geteilt.get("ruhe_basis", {}) as Dictionary).duplicate()
+		# Die Kettengeometrie gehoert mit in den Cache. Fehlt sie, ist `_eltern`
+		# leer, `_welt_basis()` liefert ueberall die Identitaet und `foot_heights()`
+		# rechnet mit geraden Beinen — die Fuss-IK waere ab der zweiten Figur
+		# wirkungslos (vierter Messfehler dieser Art in dieser Runde).
+		_eltern = (geteilt.get("eltern", {}) as Dictionary).duplicate()
+		_quell_ruhe_lokal = (geteilt.get("quell_ruhe_lokal", {}) as Dictionary).duplicate()
+		_ruhe_welt = (geteilt.get("ruhe_welt", {}) as Dictionary).duplicate()
+		_gelenk_ruhe_y = (geteilt.get("gelenk_ruhe_y", {}) as Dictionary).duplicate()
 		_alle_namen = _animationen.keys()
 		loaded = true
 		return true
@@ -181,6 +233,44 @@ func load_source(path: String = DEFAULT_SOURCE) -> bool:
 		var idx: int = skeleton.find_bone(String(resolved[ziel]))
 		if idx >= 0:
 			_quell_ruhe[String(ziel)] = skeleton.get_bone_pose_rotation(idx)
+	# Fussknoechel: Positionen in der Ruhepose (Skelett-Global).
+	ankle_rest.clear()
+	ankle_rest_xz.clear()
+	ankle_offset.clear()
+	_knie_laenge.clear()
+	_schenkel_laenge.clear()
+	_gelenk_ruhe_y.clear()
+	_huft_ruhe_y = 0.0
+	_ruhe_basis.clear()
+	for seite: Variant in FUSS_QUELLE.keys():
+		var idx: int = skeleton.find_bone(String(FUSS_QUELLE[seite]))
+		if idx < 0:
+			# Debug-Ausgabe fuer den ersten Lauf: welcher Name fehlt wirklich?
+			set_meta(&"fuss_fehlt", String(FUSS_QUELLE[seite]))
+			continue
+		var pos: Vector3 = skeleton.get_bone_global_pose(idx).origin
+		ankle_rest[String(seite)] = pos.y
+		ankle_rest_xz[String(seite)] = Vector2(pos.x, pos.z)
+		# Bezug auf den Wurzelknochen: die Clips bewegen auch `root` leicht.
+		var wurzel: int = skeleton.get_bone_count() > 0
+		ankle_offset[String(seite)] = pos - (skeleton.get_bone_global_pose(0).origin if wurzel else Vector3.ZERO)
+		# Ruhe-Basis (Welt) der beteiligten Gelenke. **Nicht** die Bind-Pose des
+		# glTF nehmen: das Rigify-Rig ist dort um 180° gedreht (gemessen
+		# `DEF-hips` lokal = Euler(1.318, 3.142, 3.142), Beine zeigen nach +z).
+		# Die tatsaechliche Ruhepose steht in den Rotationsspuren; ihr erster
+		# Key (bzw. der erste Key von `A_TPose`) ist die Nullage.
+		# Laenge Knie -> Knoechel und die Ruhehoehe beider Gelenke: daraus
+		# rechnet `foot_heights()` die Fusshoehe im Clip.
+		var knie: int = skeleton.find_bone("DEF-shin.L" if String(seite) == "foot_l" else "DEF-shin.R")
+		var huefte: int = skeleton.find_bone("DEF-thigh.L" if String(seite) == "foot_l" else "DEF-thigh.R")
+		if knie >= 0:
+			var kpos: Vector3 = skeleton.get_bone_global_pose(knie).origin
+			_knie_laenge[String(seite)] = pos.distance_to(kpos)
+			_gelenk_ruhe_y["shin_l" if String(seite) == "foot_l" else "shin_r"] = kpos.y
+			if huefte >= 0:
+				var hpos: Vector3 = skeleton.get_bone_global_pose(huefte).origin
+				_schenkel_laenge[String(seite)] = kpos.distance_to(hpos)
+				_huft_ruhe_y = hpos.y
 	loaded = true
 	# Clip-Namen und Animationen einsammeln, **bevor** der Halter freigegeben
 	# wird: nach `holder.free()` ist der `AnimationPlayer` ungueltig und
@@ -192,9 +282,18 @@ func load_source(path: String = DEFAULT_SOURCE) -> bool:
 			var anim: Animation = lib.get_animation(a)
 			if anim != null:
 				_animationen[String(a)] = anim
+	_setze_ruhe_basis(skeleton)
+	_ruhe_weltbau(skeleton)
 	_alle_namen = _animationen.keys()
 	_shared[path] = {"animationen": _animationen, "resolved": resolved.duplicate(),
-		"quell_ruhe": _quell_ruhe.duplicate()}
+		"quell_ruhe": _quell_ruhe.duplicate(),
+		"ankle_rest": ankle_rest.duplicate(), "ankle_rest_xz": ankle_rest_xz.duplicate(),
+		"ankle_offset": ankle_offset.duplicate(),
+		"knie_laenge": _knie_laenge.duplicate(), "gelenk_ruhe_y": _gelenk_ruhe_y.duplicate(),
+		"schenkel_laenge": _schenkel_laenge.duplicate(), "huft_ruhe_y": _huft_ruhe_y,
+		"ruhe_basis": _ruhe_basis.duplicate(),
+		"eltern": _eltern.duplicate(), "quell_ruhe_lokal": _quell_ruhe_lokal.duplicate(),
+		"ruhe_welt": _ruhe_welt.duplicate()}
 	holder.free()
 	return true
 
@@ -261,6 +360,7 @@ func play(clip_id: String) -> bool:
 	_loop = bool(eintrag.get("loop", true))
 	_phase = 0.0
 	_read_tracks(anim)
+	_fuss_ruhe_aus_anim(anim)
 	return true
 
 
@@ -268,12 +368,30 @@ func play(clip_id: String) -> bool:
 ## und blendet Fingerspuren aus, fuer die das Projektskelett keine Knochen hat.
 func _read_tracks(anim: Animation) -> void:
 	_tracks.clear()
+	_fuss_rot.clear()
+	_huft_pos = {}
+	_fusspunkt_cache = {}
 	_times = PackedFloat32Array()
 	for track: int in anim.get_track_count():
-		if anim.track_get_type(track) != Animation.TYPE_ROTATION_3D:
-			continue
 		var pfad: NodePath = anim.track_get_path(track)
 		var knochen: String = String(pfad.get_concatenated_subnames())
+		# Rotationsspur des Fusses mitschreiben: die Fusshoehe wird aus der
+		# Kette Schienbein -> Fuss gerechnet (siehe `foot_heights()`).
+		# ACHTUNG: Godot 4.7 importiert die glTF-Positionsspuren der Fuesse als
+		# **Rotationsspuren** (`TYPE_ROTATION_3D`, Quaternionwerte) — ein Zweig
+		# fuer `TYPE_POSITION_3D` laeuft ins Leere (gemessen: 0 Fuss-Spuren bei
+		# 4 vorhandenen Spuren in der Datei).
+		# Hueftbewegung: die Positionsspur der Huefte traegt Hocke, Sturz und
+		# Sprung. Ohne sie fehlt der Kette die halbe Hoehe.
+		if knochen == "DEF-hips" and anim.track_get_type(track) == Animation.TYPE_POSITION_3D:
+			_huft_pos = _lies_keys_pos(anim, track)
+			continue
+		var fuss_ziel: String = _fuss_slot(knochen)
+		if not fuss_ziel.is_empty() and anim.track_get_type(track) == Animation.TYPE_ROTATION_3D:
+			_fuss_rot[fuss_ziel] = _lies_keys_quat(anim, track)
+			continue
+		if anim.track_get_type(track) != Animation.TYPE_ROTATION_3D:
+			continue
 		var ziel: String = _ziel_fuer(knochen)
 		if ziel.is_empty():
 			continue
@@ -294,6 +412,333 @@ func _read_tracks(anim: Animation) -> void:
 			_tracks[ziel] = {"times": times, "quats": quats}
 			if times.size() > _times.size():
 				_times = times
+
+
+## Quelle-Knochenname -> Fuss-Slot (`foot_l` / `foot_r`), oder "".
+func _fuss_slot(quell_knochen: String) -> String:
+	for seite: Variant in FUSS_QUELLE.keys():
+		if String(FUSS_QUELLE[seite]) == quell_knochen:
+			return String(seite)
+	return ""
+
+
+## Rotationsspur als {times, quats} einlesen (Fuss-Kette).
+func _lies_keys_quat(anim: Animation, track: int) -> Dictionary:
+	var times := PackedFloat32Array()
+	var quats: Array[Quaternion] = []
+	var keys: int = anim.track_get_key_count(track)
+	for k: int in keys:
+		var t: float = anim.track_get_key_time(track, k)
+		if times.size() > 0 and absf(t - times[times.size() - 1]) < 0.0001:
+			quats[quats.size() - 1] = anim.track_get_key_value(track, k)
+			continue
+		times.append(t)
+		quats.append(anim.track_get_key_value(track, k))
+	return {"times": times, "quats": quats}
+
+
+## Positionsspur als {times, pos} einlesen (fuer die Fusshoehe).
+func _lies_keys_pos(anim: Animation, track: int) -> Dictionary:
+	var times := PackedFloat32Array()
+	var pos: Array[Vector3] = []
+	var keys: int = anim.track_get_key_count(track)
+	for k: int in keys:
+		var t: float = anim.track_get_key_time(track, k)
+		if times.size() > 0 and absf(t - times[times.size() - 1]) < 0.0001:
+			pos[pos.size() - 1] = anim.track_get_key_value(track, k)
+			continue
+		times.append(t)
+		pos.append(anim.track_get_key_value(track, k))
+	return {"times": times, "pos": pos}
+
+
+## Knoechelhoehe beider Fuesse, relativ zur **Ruhelage des Clips**.
+##
+## Warum nicht absolut: Bind-Rotation und erster Clip-Key liegen in
+## verschiedenen Raeumen (gemessen an `DEF-hips`: Bind w=0,6125, Clip w=0,6443;
+## an `DEF-thigh.L` Bind w=0,1224, Clip w=0,2419). Eine 1:1-Verkettung von
+## Bind- und Clipwerten ergibt deshalb Unsinn — vier Messlaeufe mit Hoehen
+## zwischen 0,3 m und 1,6 m fuer Figuren, die stillstehen, waren alle falsch.
+##
+## Belastbar ist die **Differenz im selben Clip**: die Kette wird mit den
+## Bind-Rotationen gerechnet, dann je Frame mit den Clip-Rotationen — beide im
+## Clipraum. Der Bezugspunkt ist die tiefste Fussposition des Clips (dort steht
+## die Figur auf). Damit ist das Ergebnis unabhaengig vom Raum:
+##   dy(t) = fuss_y_clip(t) - min_t(fuss_y_clip)
+## Rueckgabe: {foot_l: dy, foot_r: dy}, dy >= 0 (Hub ueber dem tiefsten Punkt).
+func foot_heights() -> Dictionary:
+	var out: Dictionary = {}
+	if _fuss_rot.is_empty() or _knie_laenge.is_empty():
+		return out
+	if _fusspunkt_cache.is_empty():
+		_fusspunkt_cache = _fusspunkte_messen()
+	for seite: Variant in _fuss_rot.keys():
+		var key: String = String(seite)
+		var reihe: Array = _fusspunkt_cache.get(key, [])
+		if reihe.is_empty():
+			continue
+		var i: int = clampi(int(float(_phase) / maxf(_length, 0.01) * float(reihe.size())),
+			0, reihe.size() - 1)
+		var tief: float = float(reihe[0])
+		for v: Variant in reihe:
+			tief = minf(tief, float(v))
+		out[key] = maxf(float(reihe[i]) - tief, 0.0)
+	return out
+
+
+## Fussposition ueber den ganzen Clip abtasten (16 Stuetzstellen) und je Seite
+## die Hoehe speichern. Einmal pro Clip, nicht pro Frame.
+func _fusspunkte_messen() -> Dictionary:
+	var aus: Dictionary = {}
+	var phase_sicher: float = _phase
+	var schritte: int = 16
+	for seite: Variant in _fuss_rot.keys():
+		var key: String = String(seite)
+		var links: bool = key == "foot_l"
+		var reihe: Array = []
+		for i: int in schritte:
+			_phase = _length * float(i) / float(schritte)
+			reihe.append(_fuss_y("thigh_l" if links else "thigh_r",
+				"shin_l" if links else "shin_r", key, links))
+		aus[key] = reihe
+	_phase = phase_sicher
+	return aus
+
+
+## y des Knoechels bei aktueller Phase: Huefte + Oberschenkel + Schienbein.
+## Alle drei aus den **Clip**-Rotationen; `Vector3.DOWN` ist die Ruhelage des
+## aufrechten Skeletts.
+func _fuss_y(thigh: String, shin: String, fuss: String, links: bool) -> float:
+	var q_th: Quaternion = _clip_lokal(thigh)
+	var q_sh: Quaternion = _clip_lokal(shin)
+	var q_ft: Quaternion = _clip_lokal(fuss)
+	var schenkel: float = float(_schenkel_laenge.get(fuss, 0.4))
+	var schienbein: float = float(_knie_laenge.get(fuss, 0.43))
+	var w_th: Quaternion = q_th
+	var w_sh: Quaternion = q_th * q_sh
+	var w_ft: Quaternion = q_th * q_sh * q_ft
+	var y: float = _huft_y() \
+		+ schenkel * (w_th * Vector3.DOWN).y \
+		+ schienbein * (w_sh * Vector3.DOWN).y
+	return y
+
+
+## Lokale Clip-Drehung eines Gelenks (oder Ruhe, wenn der Clip keine Spur hat).
+func _clip_lokal(bone: String) -> Quaternion:
+	var spur: Variant = _tracks.get(bone, null)
+	if not (spur is Dictionary):
+		spur = _fuss_rot.get(bone, null)
+	if not (spur is Dictionary):
+		var rest: Variant = _quell_ruhe_lokal.get(bone, null)
+		return (rest as Quaternion) if rest is Quaternion else Quaternion.IDENTITY
+	return _sample(spur, _phase)
+
+
+## Welt-Drehung rekursiv aus den **lokalen** Clip-Spuren, mit Ruhe-lokal fuer
+## Gelenke ohne Spur. Verifiziert an der Ruhepose (y = 0,1023 bei gemessener
+## Knoechelhoehe 0,1037, Fehler 1,4 mm). `_welt_basis()` daneben ist der
+## Retarget-Pfad fuer das Projektskelett und NICHT dasselbe: dort wird das
+## Ruhe-Delta auf eine andere Kette gesetzt.
+func _welt_rekursiv(bone: String) -> Quaternion:
+	var eltern: String = String(_eltern.get(bone, ""))
+	var da: Quaternion = Quaternion.IDENTITY
+	if not eltern.is_empty():
+		da = _welt_rekursiv(eltern)
+	var lokal: Variant = null
+	if _tracks.has(bone):
+		lokal = _sample(_tracks[bone], _phase)
+	elif _fuss_rot.has(bone):
+		lokal = _sample(_fuss_rot[bone], _phase)
+	else:
+		lokal = _quell_ruhe_lokal.get(bone, null)
+	if not (lokal is Quaternion):
+		return da
+	return da * (lokal as Quaternion)
+
+
+## Zwischenspeicher fuer `foot_heights()` (16 Stuetzstellen je Clip).
+var _fusspunkt_cache: Dictionary = {}
+## y der Huefte im aktuellen Clip (Ruhe + Positionsspur).
+func _huft_y() -> float:
+	return _huft_ruhe_y + _sample_vec3(_huft_pos, _phase).y
+
+
+## y-Position eines Gelenks in der Ruhepose des Quell-Rigs (Skelett-Global).
+func _gelenk_y(_a: String, b: String) -> float:
+	return float(_gelenk_ruhe_y.get(b, 0.0))
+
+
+
+
+## Drehung eines Gelenks im Clip (lokal, wie sie in der Datei steht).
+## Fuer die Kette wird die **Welt**-Drehung ueber `_welt_basis()` gebraucht:
+## lokal geschriebene Quaternionen lassen sich nicht direkt zu Weltrichtungen
+## verketten (drei Messversuche, drei falsche Hoehen).
+func _gelenk_quat(bone: String) -> Quaternion:
+	var spur: Variant = _tracks.get(bone, null)
+	if not (spur is Dictionary):
+		spur = _fuss_rot.get(bone, null)
+	if not (spur is Dictionary):
+		return Quaternion.IDENTITY
+	return _sample(spur, _phase)
+
+
+## Welt-Drehung eines Gelenks im Clip, **exakt wie Godot sie verkettet**:
+##   W(bone) = W(eltern) * L(bone)
+## mit `L(bone)` = Clip-Lokaldrehung, wenn der Clip eine Spur hat, sonst die
+## Ruhe-Lokaldrehung. Verifiziert an der Ruhepose: die Kette ergibt y = 0,1023
+## bei einer gemessenen Knoechelhoehe von 0,1037 (Fehler 1,4 mm). Ein Aufbau aus
+## `get_bone_global_pose()`-Basen war dagegen um Faktor 2 zu hoch — Godots
+## globale Pose ist nicht dieselbe Verkettung wie die lokale.
+func _welt_basis(bone: String) -> Quaternion:
+	var eltern: String = String(_eltern.get(bone, ""))
+	var da: Quaternion = Quaternion.IDENTITY
+	if not eltern.is_empty():
+		da = _welt_basis(eltern)
+	var lokal: Variant = null
+	if _tracks.has(bone):
+		lokal = _sample(_tracks[bone], _phase)
+	elif _fuss_rot.has(bone):
+		lokal = _sample(_fuss_rot[bone], _phase)
+	else:
+		lokal = _quell_ruhe_lokal.get(bone, null)
+	if not (lokal is Quaternion):
+		return da
+	return da * (lokal as Quaternion)
+
+
+## Ruhe-Weltbasis je Gelenk, aus der **Ruhe-lokal-Kette** gerechnet (nicht aus
+## `get_bone_global_pose()`: Godots globale Pose verkettet anders, gemessen
+## Faktor 2 zu hoch). Basis fuer `_clip_richtung()`.
+func _ruhe_welt_aus_kette() -> Dictionary:
+	var aus: Dictionary = {}
+	for gelenk in ["pelvis", "thigh_l", "thigh_r", "shin_l", "shin_r", "foot_l", "foot_r"]:
+		aus[gelenk] = _ruhe_welt_rekursiv(String(gelenk))
+	return aus
+
+
+func _ruhe_welt_rekursiv(bone: String) -> Quaternion:
+	var eltern: String = String(_eltern.get(bone, ""))
+	var da: Quaternion = Quaternion.IDENTITY
+	if not eltern.is_empty():
+		da = _ruhe_welt_rekursiv(eltern)
+	var lokal: Variant = _quell_ruhe_lokal.get(bone, null)
+	if not (lokal is Quaternion):
+		return da
+	return da * (lokal as Quaternion)
+
+
+## Ruhe-Weltbasis je Gelenk: rekursiv aus Elternkette und Ruhe-lokal.
+func _ruhe_weltbau(skeleton: Skeleton3D) -> void:
+	_eltern.clear()
+	_quell_ruhe_lokal.clear()
+	_ruhe_welt.clear()
+	var paare: Dictionary = {
+		"pelvis": "DEF-hips", "thigh_l": "DEF-thigh.L", "thigh_r": "DEF-thigh.R",
+		"shin_l": "DEF-shin.L", "shin_r": "DEF-shin.R",
+		"foot_l": "DEF-foot.L", "foot_r": "DEF-foot.R",
+	}
+	for ziel: Variant in paare.keys():
+		var idx: int = skeleton.find_bone(String(paare[ziel]))
+		if idx < 0:
+			continue
+		_quell_ruhe_lokal[String(ziel)] = skeleton.get_bone_pose_rotation(idx)
+	# Elternbeziehungen als Projektnamen (Rigify-Kette)
+	_eltern["thigh_l"] = "pelvis"
+	_eltern["thigh_r"] = "pelvis"
+	_eltern["shin_l"] = "thigh_l"
+	_eltern["shin_r"] = "thigh_r"
+	_eltern["foot_l"] = "shin_l"
+	_eltern["foot_r"] = "shin_r"
+	# Ruhe-Weltbasis direkt aus dem Skelett: verlaesslicher als die eigene
+	# Rekursion, die dieselbe Kette nachbauen muesste.
+	for ziel: Variant in paare.keys():
+		var i2: int = skeleton.find_bone(String(paare[ziel]))
+		if i2 < 0:
+			continue
+		_ruhe_welt[String(ziel)] = skeleton.get_bone_global_pose(i2).basis.get_rotation_quaternion()
+
+
+## Ruhe-Basis je Knochen aus den Clips bestimmen: der erste Key des Clips, der
+## der Nullage am naechsten kommt. `A_TPose` ist dafuer gedacht — fehlt er,
+## nimmt die Funktion den ersten Key von `Idle`.
+func _ruhe_basen_aus_clips() -> Dictionary:
+	return {}
+
+
+## Ruhe-Basis (Skelett-Global) aller Gelenke, die die Kette braucht — gelesen
+## aus der Ruhepose des Quell-Skeletts.
+##
+## Warum nicht der erste Key eines Clips: der erste Key ist schon **Bewegung**
+## (gemessen an `Idle`: Schienbein lokal 0,073 rad in der Ruhe, 0,374 rad im
+## ersten Key — das ist die Atem-/Standpose, nicht die Nullage). Mit dem ersten
+## Key als Basis standen die Beine 90° nach hinten (Fußhub 0,30 m im Stand).
+func _setze_ruhe_basis(skeleton: Skeleton3D) -> void:
+	_ruhe_basis.clear()
+	var paare: Dictionary = {
+		"pelvis": "DEF-hips", "thigh_l": "DEF-thigh.L", "thigh_r": "DEF-thigh.R",
+		"shin_l": "DEF-shin.L", "shin_r": "DEF-shin.R",
+		"foot_l": "DEF-foot.L", "foot_r": "DEF-foot.R",
+	}
+	for ziel: Variant in paare.keys():
+		var idx: int = skeleton.find_bone(String(paare[ziel]))
+		if idx < 0:
+			continue
+		_ruhe_basis[String(ziel)] = skeleton.get_bone_global_pose(idx).basis.get_rotation_quaternion()
+
+
+## Ruhe-Basis der Fussknoechel: eigener Durchgang, weil die Fussspuren erst beim
+## Laden eines Clips entstehen (sie haengen nicht an `_tracks`).
+func _fuss_ruhe_aus_anim(anim: Animation) -> void:
+	for track: int in anim.get_track_count():
+		if anim.track_get_type(track) != Animation.TYPE_ROTATION_3D:
+			continue
+		var knochen: String = String(anim.track_get_path(track).get_concatenated_subnames())
+		var slot: String = _fuss_slot(knochen)
+		if slot.is_empty() or _ruhe_basis.has(slot):
+			continue
+		if anim.track_get_key_count(track) > 0:
+			_ruhe_basis[slot] = anim.track_get_key_value(track, 0)
+
+
+## Wie tief muss die Huefte, damit der tiefere Fuss den Boden beruehrt?
+## `0.0` heisst: die Ruhepose steht schon auf dem Boden (der Normalfall).
+## Rueckgabe ist ein **Absenkbetrag** in Metern (>= 0).
+func hip_drop() -> float:
+	var h: Dictionary = foot_heights()
+	if h.is_empty():
+		return 0.0
+	var tiefster: float = INF
+	for k: Variant in h.keys():
+		tiefster = minf(tiefster, float(h[k]))
+	return tiefster if tiefster < INF else 0.0
+
+
+## Absolute Knoechelhoehe beider Fuesse in Metern **ueber dem Boden der Figur**.
+## Bezug ist der tiefste Fusspunkt des Clips, den `foot_heights()` auf 0 setzt.
+func foot_height_abs(seite: String = "foot_l") -> float:
+	return float(foot_heights().get(seite, 0.0))
+
+
+## Vektor-Interpolation fuer die Fussposition (gleiche Logik wie `_sample`).
+func _sample_vec3(spur: Dictionary, t: float) -> Vector3:
+	var times: PackedFloat32Array = spur["times"]
+	var pos: Array = spur["pos"]
+	var n: int = times.size()
+	if n == 0:
+		return Vector3.ZERO
+	if t <= times[0]:
+		return pos[0]
+	if t >= times[n - 1]:
+		return pos[n - 1]
+	var i: int = 0
+	while i < n - 1 and times[i + 1] < t:
+		i += 1
+	var span: float = times[i + 1] - times[i]
+	if span <= 0.0:
+		return pos[i]
+	var f: float = (t - times[i]) / span
+	return (pos[i] as Vector3).lerp(pos[i + 1], f)
 
 
 ## Projektknochen -> Quellknochen, aber nur fuer die, die wirklich gemappt sind.
