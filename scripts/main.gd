@@ -29,6 +29,8 @@ var mission_scenes: MissionScene = null
 var world_env: Environment = null
 var light_zones: LightZones = null
 var _atmosphere_timer: float = 0.0
+## Nachbau-Takt fuer die U-Bahn-Zugaenge (s. `_process`).
+var _transit_timer: float = 0.0
 var workbench_station: Node3D = null
 var hud: GameHUD = null
 var transit: TransitNetwork = null
@@ -642,6 +644,15 @@ func _process(delta: float) -> void:
 		# prueft nur alle paar Sekunden — jeden Frame alle Clubs zu zaehlen waere
 		# bei 10 Clubs x 16 Gaestenmessbar.
 		crowd.tick(delta)
+	# U-Bahn-Zugaenge nachbauen, wenn der Spieler weiterlaeuft. Bei 1:1 sind es
+	# 8 024 im Stadtgebiet — alle auf einmal sprengt das Jolt-Limit. Der Aufruf
+	# ist billig, solange sich der Spieler nicht bewegt (`TransitNetwork`
+	# prueft die Distanz selbst).
+	_transit_timer -= delta
+	if transit != null and _transit_timer <= 0.0:
+		_transit_timer = 2.0
+		if player != null:
+			transit.ensure_around(player.global_position)
 	# Atmosphaere: Nebel, Lichtfarbe und Glow folgen der Tageszeit. 2x pro
 	# Sekunde reicht — ein langsamer Tageslauf braucht keine Framegenauigkeit,
 	# und jede Neuberechnung setzt Materialeigenschaften neu.
@@ -778,6 +789,9 @@ func _on_chunk_loaded(coord: Vector2i) -> void:
 	if not is_instance_valid(chunk_node):
 		_spawned_prop_chunks.erase(coord)
 		return
+	# `chunk_to_world()` liefert die Ecke des Chunks; der Boden im GLB und die
+	# uebrigen Inhalte rechnen ebenfalls von dieser Ecke aus (`_add_ground`
+	# nimmt `origin` als Westkante, die Streuung laeuft symmetrisch darum).
 	var origin: Vector3 = WorldBuilder.chunk_to_world(coord.x, coord.y)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(coord) ^ 0x1B0B

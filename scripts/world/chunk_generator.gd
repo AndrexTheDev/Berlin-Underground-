@@ -76,17 +76,18 @@ func _build_ground() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	chunk_root.add_child(mi)
 
-	var body := StaticBody3D.new()
-	body.name = "GroundBody"
-	body.collision_layer = 1  # StaticWorld
-	body.collision_mask = 0
-	var shape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(size, 0.4, size)
-	shape.shape = box
-	shape.position = Vector3(0, -0.2, 0)
-	body.add_child(shape)
-	chunk_root.add_child(body)
+	# Die Kollision kommt aus `ChunkCollision._add_ground()`, NICHT aus einer
+	# 250x250-Platte. Die Platte deckte die U-Bahn-Zugaenge zu: `ChunkCollision`
+	# spart die Graeben im Boden aus, die Platte legte sie wieder darueber.
+	# Gemessen (2026-12-01): ein Ray in die Grabmitte traf bei y = 0,00 auf
+	# `GroundBody` mit 250 x 0,4 x 250 m — der Spieler lief ueber den Graben,
+	# statt die Rampe hinunterzugehen (5 Tests in `test_transit_network` rot).
+	# Nur der Boden: die Gebaeudeboxen baut `_build_buildings()` selbst, sonst
+	# staenden sie doppelt (und die Props-Pruefung in `main.gd` saehe jede Wand
+	# zweimal).
+	var origin := Vector2(position.x, position.z)
+	ChunkCollision._add_ground(chunk_root, size, origin)
+	ChunkCollision._add_water(chunk_root, origin, size)
 
 
 ## Materialien werden ueber alle Chunks geteilt: 100 Chunks x eigenes Material

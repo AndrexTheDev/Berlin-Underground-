@@ -20,9 +20,19 @@ const STATIC_LAYER: int = 1
 ## Die Bodenplatte ist ein 2D-Quad ohne Dicke. Eine Box mit 0.4 m Hoehe und
 ## Oberkante bei y = 0 faengt alles ab, was auf y >= 0 aufsetzen soll.
 const GROUND_THICKNESS: float = 0.4
-## Breite der Bodenstreifen, mit denen der Fluss ausgespart wird. 10 m ist fein
-## genug fuer die Flusskruemmung und bleibt bei ~15 Boxen pro Chunk.
-const GROUND_STRIP: float = 10.0
+## Breite der Bodenstreifen, mit denen der Fluss ausgespart wird.
+##
+## Bei Massstab 1:1 ist ein Chunk 250 m breit. Mit 10 m Streifen waren das
+## 25 Streifen x 4 Baender = 100 Boxen — und weil die U-Bahn-Zugaenge (13 031
+## Punkte im Stadtgebiet) jeden Streifen zusaetzlich zerschneiden, gemessen
+## **272 Boxen je Chunk**. Das sprengt das Jolt-Limit von 10 240 Bodies, sobald
+## mehr als 37 Chunks geladen sind (gemessen: "Failed to create underlying Jolt
+## Physics body ... Maximum number of bodies is currently set to 10240").
+##
+## 25 m ist fuer die Flusskruemmung genau genug (die Spree ist 110 m breit,
+## ihre Kruemmung auf 25 m weit unter 1 m) und ergibt 10 Streifen x 4 Baender
+## = 40 Boxen im Normalfall.
+const GROUND_STRIP: float = 25.0
 ## Das Deck ragt ueber das Wasser hinaus bis aufs Ufer.
 const BRIDGE_DECK_OVERHANG: float = 6.0
 ## Rechtecke (Weltkoordinaten), in denen KEIN Boden liegt: die Zugangsgraeben
@@ -30,6 +40,90 @@ const BRIDGE_DECK_OVERHANG: float = 6.0
 ## und der Spieler kann nicht in den Untergrund (gemessen: Rampe unter der
 ## Platte, y blieb 0). Wird von `TransitNetwork` gesetzt.
 static var carve_rects: Array[Rect2] = []
+## Zaehler, der den Index an die Liste bindet: `set_carve_rects()` erhoeht ihn,
+## und `carve_near()` baut neu, sobald er nicht mehr zur gespeicherten Kopie
+## passt. Ohne das blieb der Index stehen, wenn jemand `carve_rects` DIREKT
+## zuweist — Tests tun das (`test_transit_network` setzt die Liste in
+## `after_each()` und in einem Falltest auf ein einzelnes Rechteck), und dann
+## fand die Bodenlogik die Graeben nicht mehr (gemessen: 0 von 208 Treffern,
+## die Rampe fehlte im Kollisionstest).
+static var _carve_version: int = 0
+## Raeumlicher Index ueber `carve_rects`: Zelle -> Indizes der Rechtecke, die
+## sie beruehren. Noetig, seit das U-Bahn-Netz das GANZE Stadtgebiet abdeckt:
+## bei 1,5 km waren es 171 Aussparungen, bei 1:1 sind es **8 024**. Ohne Index
+## laeuft `_street_rects()` fuer jeden der 40 Bodenstreifen je Chunk durch alle
+## 8 024 Rechtecke — gemessen 159 Bodenboxen statt 40 (die Rechtecke
+## zerschneiden die Streifen in Splitter) und ein Vielfaches an Rechenzeit.
+static var _carve_index: Dictionary = {}
+static var _carve_index_dirty: bool = true
+## Stand der Liste, fuer den `_carve_index` gebaut wurde (s. `_carve_version`).
+static var _carve_index_version: int = -1
+## Laenge der Liste, fuer die `_carve_index` gebaut wurde.
+static var _carve_index_size: int = -1
+## Kantenlaenge einer Index-Zelle (m). 100 m: klein genug, dass ein Chunk nur
+## eine Handvoll Zellen anfasst, gross genug fuer wenige Eintraege je Zelle.
+const CARVE_CELL: float = 100.0
+
+
+## Setzt die Aussparungen und verwirft den Index. Aufrufer (TransitNetwork)
+## muessen das ueber diese Funktion tun — wer `carve_rects` direkt zuweist,
+## bekommt einen veralteten Index.
+static func set_carve_rects(rects: Array[Rect2]) -> void:
+	carve_rects = rects
+	_carve_index_dirty = true
+	_carve_version += 1
+
+
+## Baut den Index neu, wenn `carve_rects` sich geaendert hat.
+static func _rebuild_carve_index() -> void:
+	_carve_index.clear()
+	_carve_index_dirty = false
+	_carve_index_version = _carve_version
+	_carve_index_size = carve_rects.size()
+	for i in carve_rects.size():
+		var r: Rect2 = carve_rects[i]
+		var cx0: int = int(floor(r.position.x / CARVE_CELL))
+		var cx1: int = int(floor(r.end.x / CARVE_CELL))
+		var cz0: int = int(floor(r.position.y / CARVE_CELL))
+		var cz1: int = int(floor(r.end.y / CARVE_CELL))
+		for cx in range(cx0, cx1 + 1):
+			for cz in range(cz0, cz1 + 1):
+				var key: Vector2i = Vector2i(cx, cz)
+				if not _carve_index.has(key):
+					_carve_index[key] = [] as Array[int]
+				(_carve_index[key] as Array[int]).append(i)
+
+
+## Rechtecke, die ein Welt-Rechteck beruehren (ueber den Index).
+static func carve_near(world_x0: float, world_x1: float, world_z0: float,
+		world_z1: float) -> Array[Rect2]:
+	# Neu bauen, wenn die Liste gewechselt hat — auch bei direkter Zuweisung
+	# (Tests, externe Aufrufer), die `_carve_version` nicht mitzieht.
+	if _carve_index_dirty or _carve_index_version != _carve_version \
+			or _carve_index_size != carve_rects.size():
+		_rebuild_carve_index()
+	var seen: Dictionary = {}
+	var out: Array[Rect2] = []
+	var cx0: int = int(floor(world_x0 / CARVE_CELL))
+	var cx1: int = int(floor(world_x1 / CARVE_CELL))
+	var cz0: int = int(floor(world_z0 / CARVE_CELL))
+	var cz1: int = int(floor(world_z1 / CARVE_CELL))
+	for cx in range(cx0, cx1 + 1):
+		for cz in range(cz0, cz1 + 1):
+			var bucket: Variant = _carve_index.get(Vector2i(cx, cz))
+			if bucket == null:
+				continue
+			for idx: int in (bucket as Array[int]):
+				if seen.has(idx):
+					continue
+				seen[idx] = true
+				var r: Rect2 = carve_rects[idx]
+				if r.end.x <= world_x0 or r.position.x >= world_x1:
+					continue
+				if r.end.y <= world_z0 or r.position.y >= world_z1:
+					continue
+				out.append(r)
+	return out
 
 
 ## Baut die Kollision unter ein instanziiertes Chunk-GLB.
@@ -106,8 +200,14 @@ static func _add_ground(parent: Node3D, chunk_size: float, origin: Vector2) -> i
 			# Vergleich um eine halbe Kachel daneben, und ueber dem Fluss blieb
 			# eine Bodenplatte stehen (gemessen: Spieler stand auf 0,0 statt im
 			# Wasser auf -1,20).
-			if WorldBuilder.is_river(wx, wz):
-				continue
+			#
+			# Ausgespart wird ueber `_river_spans()` weiter unten, und zwar
+			# exakt an den Flusskanten. Ein `continue` hier waere zu grob: es
+			# wirft das ganze 62,5-m-Band weg, obwohl der Fluss nur 110 m breit
+			# ist und selten bandbuendig liegt. Gemessen (2026-12-01): an
+			# x = 918 fehlte das Band z 437,5..500 komplett (Fluss
+			# 492,5..602,5) — ein 55 m breiter Streifen ohne Kollision, durch
+			# den Props fielen (2 von 1049 unter y = -1).
 			# Auch unter einer Bruecke keinen Boden: das Deck liegt 1,6 m
 			# darueber, der Boden bei 0 — sonst steht man unter der Bruecke im
 			# Flussbett, waehrend auf dem Deck eine 1,6-m-Stufe fehlt.
@@ -155,9 +255,14 @@ static func _river_spans(world_x0: float, world_x1: float, origin_z: float,
 static func _street_rects(world_x0: float, world_x1: float, z_span: Vector2,
 		origin: Vector2) -> Array:
 	var out: Array = []
+	# Nur die Rechtecke, die diesen Streifen ueberhaupt beruehren. Bei 8 024
+	# Aussparungen im Stadtgebiet ist die Vorfilterung der Unterschied
+	# zwischen 40 und 159 Bodenboxen pro Chunk.
+	var local: Array[Rect2] = carve_near(world_x0, world_x1,
+		origin.y + z_span.x, origin.y + z_span.y)
 	# `z_span` ist chunk-lokal, die Rechtecke sind in WELTkoordinaten.
 	var cuts: Array[Vector2] = []
-	for rect: Rect2 in carve_rects:
+	for rect: Rect2 in local:
 		var rz0: float = rect.position.y - origin.y
 		var rz1: float = rect.end.y - origin.y
 		if rz1 <= z_span.x or rz0 >= z_span.y:
@@ -186,7 +291,7 @@ static func _street_rects(world_x0: float, world_x1: float, z_span: Vector2,
 			continue
 		var mid: float = (z0 + z1) * 0.5
 		var x_parts: Array = [Vector2(world_x0, world_x1)]
-		for rect: Rect2 in carve_rects:
+		for rect: Rect2 in local:
 			if mid <= rect.position.y - origin.y or mid >= rect.end.y - origin.y:
 				continue
 			x_parts = _subtract_span(x_parts, rect.position.x, rect.end.x)

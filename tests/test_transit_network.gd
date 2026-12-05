@@ -23,6 +23,33 @@ func after_each() -> void:
 	ChunkCollision.carve_rects = []
 
 
+## Waehlt einen Schacht, dessen Graben KOMPLETT in einer Kachel liegt.
+##
+## `shaft_positions[0]` war willkuerlich: seit das Netz ganz Berlin abdeckt,
+## gibt es 208 Schaechte im Radius, und der erste lag 23 m vor einer
+## Chunk-Grenze. Der Graben ist aber 29 m lang und laeuft nach Osten — er ragte
+## in den Nachbarchunk, den der Test nicht baut. Dort gab es keinen Boden und
+## keine Aussparung, also lief der Koerper ueber die Strasse statt die Rampe
+## hinunter (5 Tests rot, gemessen 0,00 m statt -5,00 m).
+##
+## Gesucht ist ein Schacht mit mindestens 40 m Abstand zur Ostkante und 10 m zur
+## Westkante seiner Kachel.
+func _shaft_in_chunk() -> Dictionary:
+	var size: float = WorldBuilder.get_chunk_size()
+	for entry in _net.shaft_positions:
+		var c: Vector2 = entry["position"]
+		var coord: Vector2i = WorldBuilder.world_to_chunk(Vector3(c.x, 0.0, c.y))
+		var org: Vector3 = WorldBuilder.chunk_to_world(coord.x, coord.y)
+		var local_x: float = c.x - org.x
+		var local_z: float = c.y - org.z
+		if local_x < -size * 0.5 + 10.0 or local_x > size * 0.5 - 40.0:
+			continue
+		if absf(local_z) > size * 0.5 - 10.0:
+			continue
+		return entry
+	return {}
+
+
 func test_daten_geladen() -> void:
 	assert_gt(_net.platforms.size(), 0, "Bahnsteige aus den Zugangsdaten")
 	assert_gt(_net.shafts, 0, "Schaechte (Treppen/Stege/Aufzuege)")
@@ -130,7 +157,10 @@ func test_zugang_ist_begehbar() -> void:
 	# Echter CharakterBody3D auf der Strasse, 6 m vor dem Graben, dann
 	# hineinlaufen — mit echten Physik-Frames. Ohne `await physics_frame`
 	# sind die Kontakte im Test veraltet und die Messung wertlos.
-	var acc: Dictionary = _net.shaft_positions[0]
+	var acc: Dictionary = _shaft_in_chunk()
+	assert_false(acc.is_empty(), "ein Schacht liegt vollstaendig in seiner Kachel")
+	if acc.is_empty():
+		return
 	var c: Vector2 = acc["position"]
 	var depth: float = float(acc["depth"])
 	var chunk_size: float = WorldBuilder.get_chunk_size()
@@ -171,7 +201,10 @@ func test_zugang_ist_begehbar() -> void:
 
 func test_rueckweg_funktioniert() -> void:
 	# Eine Treppe, aus der man nicht herauskommt, ist ein Kaefig.
-	var acc: Dictionary = _net.shaft_positions[0]
+	var acc: Dictionary = _shaft_in_chunk()
+	assert_false(acc.is_empty(), "ein Schacht liegt vollstaendig in seiner Kachel")
+	if acc.is_empty():
+		return
 	var c: Vector2 = acc["position"]
 	var chunk_size: float = WorldBuilder.get_chunk_size()
 	var coord: Vector2i = WorldBuilder.world_to_chunk(Vector3(c.x, 0.0, c.y))

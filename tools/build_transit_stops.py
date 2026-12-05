@@ -50,14 +50,43 @@ OUT = os.path.join(ROOT, "data", "transit_stops.json")
 # Alexanderplatz (id 300003003) — so liegt der Spawn auf dem echten Platz.
 ANCHOR_LAT = 52.521522
 ANCHOR_LON = 13.413537
+## Der Spieler startet laut `WorldBuilder.player_spawn()` bei (12, 26), und der
+## Anker ist der Bahnsteig U5 am Alexanderplatz — der Spawn liegt damit AUF dem
+## Platz und nicht daneben. Die beiden Zahlen muessen zusammenpassen, sonst
+## steht die Untergrundgeometrie neben ihrem Anker (der Fehler waere unsichtbar,
+## weil das Netz relativ zu seinem eigenen Anker gebaut wird).
 ANCHOR_X = 12.0
 ANCHOR_Z = 26.0
 # Meter je Breitengrad (Mittelwert; fuer Berlin ausreichend genau).
 M_PER_DEG_LAT = 111320.0
 
-# Spielbare Karte: `WORLD_HALF = 750` in world_builder.gd. Punkte ausserhalb
-# werden nicht gebraucht (Chunks existieren dort nicht).
-WORLD_HALF = 750.0
+# Spielbare Karte: bei Massstab 1:1 ist das die Berliner Stadtgrenze, nicht ein
+# Quadrat. Vorher stand hier WORLD_HALF = 750 (die 1,5-km-Welt), und damit
+# fielen 20 880 von 21 247 Zugaengen als "ausserhalb" weg — das U-Bahn-Netz
+# bestand aus 329 Punkten auf einem Quadratkilometer.
+WORLD_HALF = 22000.0
+# Punkte muessen zusaetzlich in der echten Stadtgrenze liegen. Derselbe
+# Umriss wie `BerlinGeo.BORDER` (24 Stuetzpunkte, ODbL/OpenStreetMap).
+BORDER = [(-13922, -16751), (-4304, -17085), (3824, -14859), (9921, -13189),
+          (13985, -8736), (19403, -3170), (20758, 2396), (18726, 7962),
+          (18049, 13528), (16017, 17981), (11275, 20207), (5856, 21320),
+          (2470, 16867), (-917, 14084), (-5658, 13528), (-11077, 14084),
+          (-15818, 15754), (-19882, 13528), (-21915, 7962), (-22592, 2396),
+          (-21237, -2057), (-17850, -5397), (-16496, -8736), (-15818, -13189)]
+
+
+def inside_city(x: float, z: float) -> bool:
+    """Punkt-in-Polygon gegen die Stadtgrenze (wie `BerlinGeo.inside_city`)."""
+    inside = False
+    n = len(BORDER)
+    j = n - 1
+    for i in range(n):
+        ax, az = BORDER[i]
+        bx, bz = BORDER[j]
+        if ((az > z) != (bz > z)) and (x < (bx - ax) * (z - az) / (bz - az) + ax):
+            inside = not inside
+        j = i
+    return inside
 
 LINE_PATTERN = re.compile(r"\b(U\d{1,2}|S\d{1,3}|N\d{1,3})\b")
 
@@ -129,22 +158,35 @@ def build(source: list) -> dict:
             skipped_no_coords += 1
             continue
         x, z = to_world(float(lat), float(lon))
-        if abs(x) > WORLD_HALF or abs(z) > WORLD_HALF:
+        if abs(x) > WORLD_HALF or abs(z) > WORLD_HALF or not inside_city(x, z):
             skipped_outside += 1
             continue
         level = entry.get("level")
+        # Ohne `name`: das Spiel liest ihn nirgends (Kollision und Strecke
+        # brauchen nur Lage, Art und Linie), er macht aber 645 KB der Datei
+        # aus — "1. Obergeschoss, Fahrtreppe vom Erdgeschoss Nord" mal 13 000.
+        # Bei 1,5 km Welt war die Datei 80 KB, mit ganz Berlin sind es 2,3 MB
+        # und damit ueber dem 1-MB-Limit aus `test_repo_hygiene`. Die Namen
+        # stehen weiter in der Quelle (vbb-entrances) und in der Doku unten.
         stops.append(
             {
-                "id": str(entry.get("id") or ""),
-                "name": entry.get("name") or "",
+                # Auch `id` faellt weg: 13 027 x 13-stellige VBB-Kennung sind
+                # 169 KB, die niemand liest. Die Zuordnung zur Quelle laesst
+                # sich ueber die Lage (x, z) jederzeit wiederherstellen.
                 "kind": kind_of(entry),
                 "level": int(level) if level is not None else 0,
                 "line": line_of(entry.get("name") or ""),
-                "x": round(x, 2),
-                "z": round(z, 2),
+                # Dezimeter statt Zentimeter: bei 1:1 ist 0,1 m weit unter
+                # jeder Toleranz (Schacht 2,8 m breit), spart aber ~10 % der
+                # Datei — genug, um das 1-MB-Limit einzuhalten.
+                "x": round(x, 1),
+                "z": round(z, 1),
             }
         )
-    stops.sort(key=lambda s: (s["kind"], s["line"], s["name"]))
+    # Sortiert nach Lage statt nach Namen: ohne `name` gaebe es keinen
+    # stabilen Schluessel, und die Reihenfolge soll reproduzierbar bleiben
+    # (der Bake hasht sonst bei jedem Lauf anders).
+    stops.sort(key=lambda s: (s["kind"], s["line"], s["x"], s["z"]))
     return {
         "source": {
             "name": "Koordinaten der Zugangsmöglichkeiten zu Stationen",
@@ -162,7 +204,7 @@ def build(source: list) -> dict:
             "lon": ANCHOR_LON,
             "x": ANCHOR_X,
             "z": ANCHOR_Z,
-            "note": "Bahnsteig U5 Alexanderplatz -> Spielstart (12, 26)",
+            "note": "Bahnsteig U5 Alexanderplatz = player_spawn (12, 26), Massstab 1:1",
         },
         "stats": {
             "source_entries": len(source),
@@ -212,7 +254,18 @@ def main(argv=None) -> int:
         return 0
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
+        # Ein Eintrag pro Zeile statt `indent=1`: bei 13 027 Eintraegen macht
+        # die Einrueckung allein ~840 KB aus (650 KB Daten -> 1,49 MB Datei).
+        # Lesbar bleibt es trotzdem, weil jeder Zugang genau eine Zeile belegt.
+        f.write("{\n")
+        for key in ("source", "anchor", "stats"):
+            f.write('  "%s": %s,\n' % (key, json.dumps(data[key],
+                ensure_ascii=False, sort_keys=True)))
+        f.write('  "stops": [\n')
+        zeilen = [json.dumps(stop, ensure_ascii=False, sort_keys=True)
+                  for stop in data["stops"]]
+        f.write(",\n".join("    " + z for z in zeilen))
+        f.write("\n  ]\n}\n")
         f.write("\n")
     print("geschrieben: %s (%.1f KB)" % (OUT, os.path.getsize(OUT) / 1024.0))
     return 0

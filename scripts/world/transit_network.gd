@@ -81,6 +81,18 @@ const SHAFT_STEP_SLOTS: int = 30
 const MAX_SHAFT_RUN: float = 34.0
 ## Nur diese Arten bekommen einen sichtbaren Schacht.
 const SHAFT_KINDS: Array[String] = ["access", "stairs", "escalator", "lift"]
+## Wie weit um den Spieler Schaechte gebaut werden (m).
+##
+## Bei 1,5 km Welt waren es 329 Zugaenge, alle im Blickfeld. Bei 1:1 sind es
+## **8 024** im Stadtgebiet: Berlin-Mitte allein hat 167 im Startchunk. Jeder
+## Schacht ist ein StaticBody UND eine Aussparung im Boden — zusammen sprengt
+## das das Jolt-Limit von 10 240 Bodies und zerlegt den Boden in Splitter
+## (gemessen 159 Bodenboxen je Chunk statt 40).
+##
+## Gebaut wird deshalb nur, was der Spieler zu Fuss erreichen kann; der Rest
+## entsteht beim Naeherkommen nach (`ensure_around`). Die Daten bleiben
+## vollstaendig — 13 027 Zugaenge statt 329.
+const BUILD_RADIUS: float = 900.0
 
 signal network_built(platforms: int, tunnels: int, shafts: int)
 
@@ -146,6 +158,11 @@ var _tube_xforms: Dictionary = {}
 ## "@Stair@17" um; `find_children("Stair")` findet dann nur EINEN von dreissig
 ## (gemessen: 1 Stair-Body statt 30, der Spieler lief ueber die Treppe hinweg).
 var _serial: int = 0
+## Alle Zugaenge aus den Daten — `build()` baut daraus nur die im Radius,
+## `ensure_around()` den Rest beim Naeherkommen.
+var _all_stops: Array = []
+## Bereits gebaute Schaechte (Positionsschluessel, s. `_build_shafts`).
+var _built_keys: Dictionary = {}
 
 
 func _ready() -> void:
@@ -166,13 +183,17 @@ func build() -> int:
 	_root = Node3D.new()
 	_root.name = "TransitNetwork"
 	add_child(_root)
-	_build_platforms(data.get("stops", []))
-	_build_shafts(data.get("stops", []))
+	_all_stops = data.get("stops", [])
+	_build_platforms(_all_stops)
+	# Nur der Startradius. Bei 1:1 sind es 8 024 Zugaenge im Stadtgebiet —
+	# alle auf einmal sprengt das Jolt-Limit (s. BUILD_RADIUS).
+	var spawn: Vector3 = WorldBuilder.player_spawn()
+	_build_shafts(_all_stops, Vector2(spawn.x, spawn.z))
 	_build_signs()
 	_build_multimeshes()
 	# Aussparungen VOR dem Bau der Chunk-Kollision bekannt machen. Die Chunks
 	# streamen nach, lesen die Liste also beim Anlegen.
-	ChunkCollision.carve_rects = carve_rects
+	ChunkCollision.set_carve_rects(carve_rects)
 	network_built.emit(platforms.size(), tunnels, shafts)
 	return built_nodes
 
@@ -184,7 +205,9 @@ func _reset() -> void:
 	platforms.clear()
 	shaft_positions.clear()
 	carve_rects.clear()
-	ChunkCollision.carve_rects = carve_rects
+	_built_keys.clear()
+	_all_stops.clear()
+	ChunkCollision.set_carve_rects(carve_rects)
 	signs.clear()
 	_sign_labels.clear()
 	_signs_root = null
@@ -362,7 +385,17 @@ func _build_platform_geometry(record: Dictionary) -> void:
 # ------------------------------------------------------------------ Schaechte
 ## Senkrechter Schacht von jedem oberirdischen Zugang auf Tunnelhoehe: das ist
 ## der Anschluss zwischen Strasse (y = 0) und Netz (y = -Tiefe).
-func _build_shafts(stops: Array) -> void:
+## Baut fehlende Schaechte rund um `center` nach. Wird vom Spiel pro Frame
+## aufgerufen; die Liste der bereits gebauten Punkte haelt die Arbeit klein.
+func ensure_around(center: Vector3) -> int:
+	if _all_stops.is_empty():
+		return 0
+	return _build_shafts(_all_stops, Vector2(center.x, center.z), true)
+
+
+func _build_shafts(stops: Array, center: Vector2 = Vector2.INF,
+		only_new: bool = false) -> int:
+	var built: int = 0
 	for entry in stops:
 		if not entry is Dictionary:
 			continue
@@ -374,6 +407,15 @@ func _build_shafts(stops: Array) -> void:
 			continue  # schon unter der Erde
 		var x: float = float(stop.get("x", 0.0))
 		var z: float = float(stop.get("z", 0.0))
+		# Nur im Bauradius um den Spieler — sonst 8 024 Schaechte auf einmal.
+		if center != Vector2.INF and Vector2(x, z).distance_to(center) > BUILD_RADIUS:
+			continue
+		# Schon gebaut? Der Schluessel ist die Position, nicht die ID: der
+		# Datensatz enthaelt denselben Zugang teils mehrfach (79 Duplikate).
+		var key := Vector2i(roundi(x), roundi(z))
+		if only_new and _built_keys.has(key):
+			continue
+		_built_keys[key] = true
 		# Tiefe des naechsten Bahnsteigs dieser Linie (sonst Standardtiefe).
 		var depth: float = TUNNEL_DEPTH
 		var line: String = String(stop.get("line", ""))
@@ -389,8 +431,8 @@ func _build_shafts(stops: Array) -> void:
 		for record: Dictionary in platforms:
 			if line != "" and String(record["line"]) != line:
 				continue
-			var center: Vector2 = record["center"]
-			var d: float = center.distance_to(Vector2(x, z))
+			var target_center: Vector2 = record["center"]
+			var d: float = target_center.distance_to(Vector2(x, z))
 			if d < best:
 				best = d
 				depth = float(record["depth"])
@@ -398,10 +440,12 @@ func _build_shafts(stops: Array) -> void:
 		var reached: Vector2 = _build_shaft_geometry(x, z, depth, kind, line, target)
 		gang_targets.append(reached)
 		shafts += 1
+		built += 1
 		shaft_positions.append({
 			"position": Vector2(x, z), "kind": kind, "line": line, "depth": depth,
 			"platform": _platform_label(target),
 		})
+	return built
 
 
 ## Zugang als offener Treppengraben: von der Strasse geht ein Lauf schraeg

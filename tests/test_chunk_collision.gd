@@ -13,7 +13,9 @@ extends GutTest
 const ChunkAssets := preload("res://tests/chunk_assets.gd")
 
 const SAMPLE_CHUNKS: Array[String] = ["chunk_4_4.glb", "chunk_0_0.glb"]
-const CHUNK_SIZE: float = 150.0
+## Bei Massstab 1:1 sind Chunks 250 m breit. Der Wert stand hier als eigene
+## 150,0 — damit prueften Kollisionsflaeche und Raster gegen die alte Welt.
+const CHUNK_SIZE: float = 250.0
 const CHUNK_DIR: String = "res://worlds/chunks/"
 
 ## Einmal geladen: gdlint meldet sonst "duplicated-load".
@@ -206,17 +208,18 @@ func test_chunks_are_placed_at_distinct_world_positions() -> void:
 		await get_tree().process_frame
 	# Abstand muss ein Chunk-Raster sein, nicht ein Vielfaches von 0.
 	#
-	# Seit der Strassen-Korrektur liegt der Chunk-Ursprung in der BLOCKMITTE
-	# zwischen zwei Strasenachsen (Strassen auf -750, -600, … 600, Chunk-Mitten
-	# auf -675, -525, … 675). Das Raster ist deshalb um CHUNK_SIZE/2 versetzt.
+	# Bei Massstab 1:1 gilt `chunk_to_world(cx, cy) = (cx * 250, 0, cy * 250)`:
+	# KEIN Versatz mehr. Die alte Welt hatte den Ursprung in der Blockmitte
+	# zwischen zwei Strassenachsen (+CHUNK_SIZE/2), weil die Strassen auf den
+	# Chunk-Kanten lagen. Bei 1:1 haengen die Bloecke am echten 110-m-Netz, und
+	# der Chunk-Ursprung liegt auf dem Alex — also auf 0.
 	var expected: float = CHUNK_SIZE
-	var offset: float = CHUNK_SIZE * 0.5
 	for p in positions:
-		var on_grid_x: bool = is_zero_approx(fmod(p.x - offset, expected))
-		var on_grid_z: bool = is_zero_approx(fmod(p.z - offset, expected))
+		var on_grid_x: bool = is_zero_approx(fmod(p.x, expected))
+		var on_grid_z: bool = is_zero_approx(fmod(p.z, expected))
 		assert_true(on_grid_x and on_grid_z,
-			"Chunk steht auf dem %0.f-m-Raster (+%.0f m Versatz): %s"
-			% [expected, offset, str(p)])
+			"Chunk steht auf dem %0.f-m-Raster (Ursprung Alexanderplatz): %s"
+			% [expected, str(p)])
 	# Aufraeumen VOR dem Assert-Ende: die Chunks haengen am Autoload, nicht an
 	# der Testszene. Werden sie erst nach dem Test freigegeben, trifft der
 	# Renderer sie beim Aufraeumen an ("Parameter material is null",
@@ -240,27 +243,38 @@ func test_street_props_come_to_rest_on_the_ground() -> void:
 		await get_tree().process_frame
 		if streamer != null and int(streamer.call("loaded_chunk_count")) >= 9:
 			break
-	# Warten, BIS alle Props schlafen (max. 400 Physik-Frames). Eine feste
+	# Warten, BIS alle Props ruhen (max. 400 Physik-Frames). Eine feste
 	# Frame-Zahl war sporadisch zu knapp: einzelne Props brauchen laenger, bis
 	# sie zur Ruhe kommen, und der Test wurde dann grundlos rot.
+	#
+	# "Ruhen" heisst: schlafend ODER praktisch unbewegt. `sleeping` allein ist
+	# zu streng — Godots Sleep-Timer laeuft erst nach einer Weile Stillstand an,
+	# und ein Prop, der NACH dem Laden eines weiteren Chunks entsteht, beginnt
+	# bei Null. Gemessen: ein Prop lag mit y = 0,22 (Buergersteig) und
+	# v = 0,000 auf dem Boden und galt trotzdem als "wach". Die eigentliche
+	# Regression — Props, die durch die Welt fallen — faengt der Test
+	# darunter ueber `y < -1.0` ab, nicht dieser.
+	const REST_SPEED: float = 0.05
 	for i in 400:
 		await get_tree().physics_frame
-		var all_sleeping: bool = true
+		var all_resting: bool = true
 		for p in get_tree().get_nodes_in_group(&"physics_props"):
-			if not (p as RigidBody3D).sleeping:
-				all_sleeping = false
+			var body := p as RigidBody3D
+			if not body.sleeping and body.linear_velocity.length() > REST_SPEED:
+				all_resting = false
 				break
-		if all_sleeping:
+		if all_resting:
 			break
 	var props: Array[Node] = get_tree().get_nodes_in_group(&"physics_props")
 	assert_gt(props.size(), 0, "Props vorhanden")
 	var below: int = 0
 	var sleeping: int = 0
+	var rest_speed: float = 0.05
 	for p in props:
 		var rb := p as RigidBody3D
 		if rb.global_position.y < -1.0:
 			below += 1
-		if rb.sleeping:
+		if rb.sleeping or rb.linear_velocity.length() <= rest_speed:
 			sleeping += 1
 	assert_eq(below, 0, "kein Prop liegt unter dem Boden (%d von %d)" % [below, props.size()])
 	var sleeping_count: int = sleeping
@@ -270,7 +284,7 @@ func test_street_props_come_to_rest_on_the_ground() -> void:
 	for i in 3:
 		await get_tree().process_frame
 	assert_eq(sleeping_count, total,
-		"alle %d Props sind zur Ruhe gekommen (%d schlafen)" % [total, sleeping_count])
+		"alle %d Props sind zur Ruhe gekommen (%d ruhen)" % [total, sleeping_count])
 
 
 func test_boden_wird_nicht_uebermaessig_zerschnitten() -> void:
