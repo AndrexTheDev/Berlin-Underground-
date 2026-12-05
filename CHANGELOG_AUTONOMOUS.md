@@ -1,3 +1,59 @@
+## Reste des alten Flussmodells — und ein Bake, der nicht mehr lief
+
+Nach der 1:1-Migration standen noch drei Kopien des alten Flussmodells im
+Code. Beim Aufräumen kam ein echter Fehler heraus: `build_chunk_glb()` warf
+`NameError: river_center_z is not defined` — der Bake lief für **keinen**
+Chunk mehr durch. Das hat niemand gemerkt, weil die Suite die fehlenden GLBs
+als *pending* meldet, nicht als Fehler.
+
+### 1. Der Bake
+
+`_add_water()` malte ein Band um eine Mittellinie (`|z − river_center_z(x)| <
+31`), die Spree maandert aber. Jetzt wird zeilenweise gegen `is_river()`
+gemalt — dieselben 10-m-Zellen, dieselbe Wahrheit wie im Spiel. `river_center_z()`
+existiert im Bake wieder und spiegelt `BerlinGeo.spree_z_at_x()` (mittleres
+kreuzendes Segment).
+
+`_add_bridges()` legte Decks auf jedes `k*CHUNK_SIZE`. Das Raster hat mit dem
+Straßennetz nichts zu tun — jetzt laufen die Decks entlang `_majors()` und
+tasten den Fluss in 2-m-Schritten ab, genau wie `WorldBuilder.bridge_decks()`.
+Dabei fiel ein klassischer Fehlergriff auf: die Schleifenvariable hieß `b` und
+überschrieb den `GlbBuilder` — `AttributeError: 'float' object has no attribute
+'add_mesh_node'`.
+
+### 2. Eine Quelle statt vier
+
+`PARK_RECTS` stand handgespiegelt in `world_builder.gd` *und* in
+`build_chunks.py`. Jetzt lesen beide `data/parks.json` (Bounding-Box des
+amtlichen Umrisses, gecacht). Bake und Laufzeit bleiben dabei chunkgenau
+gleich: **50 605 = 50 605, 0 Abweichungen**.
+
+`RIVER_Z_CENTER`, `RIVER_MEANDER` und `RIVER_WIDTH` sind gelöscht.
+`river_width()` liest `BerlinGeo.SPREE_WIDTH`. `chunk_collision.gd` fragt
+`is_river()` statt einer Bandformel — vorher blieb über dem mäandernden Fluss
+eine Bodenplatte stehen.
+
+`tools/render_lod2_overview.py` hatte einen eigenen Sinus-Fluss und rechnete
+noch mit `CHUNK_SIZE = 150` / `GRID_DIM = 10`; es importiert jetzt
+`build_chunks` und nutzt die 1:1-Konvention.
+
+### 3. `elevation()` war kein Fehler
+
+Der Roadmap-Eintrag „Kreuzberg liefert 32 statt 66 m" hat sich beim Nachsehen
+erledigt: `elevation()` gibt **Höhe über der Stadtebene** zurück, nicht über
+NN. `ground_height()` liefert für Asphalt 0,0, und Kollision, Fahrzeuge und
+Füße rechnen gegen diese Ebene. 34 m (Berliner Grundhöhe) hier wären 34 m
+unter dem eigenen Boden. Das steht jetzt als Kommentar an der Funktion.
+
+### 4. Bezirke
+
+`district_at()` war eine if-Kette; Marzahn (`x = 9 000, z = −6 000`) landete
+in Lichtenberg, weil `x > 5000` vor `x > 7000 and z < −4000` geprüft wurde.
+Jetzt entscheidet der nächste Bezirksschwerpunkt, auf seinen Radius normiert —
+12 Bezirke, ein Test (`test_die_bezirke_werden_unterschieden`).
+
+**Stand: 516 Tests, 478 grün, 0 rot, 38 pending.**
+
 ## Ganz Berlin, Massstab 1:1
 
 Die Welt war 1,5 x 1,5 km: 10 x 10 Chunks a 150 m, Strassen auf einem

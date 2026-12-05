@@ -244,14 +244,14 @@ func test_gebaeude_bleiben_in_ihrer_chunk_platte() -> void:
 			% [draussen.size(), str(draussen.slice(0, 8))])
 
 
-## Spiegel von `build_chunks.py` fuer den Bake-Filter (Fluss/Platz).
-const RIVER_Z_CENTER := -390.0
-const RIVER_WIDTH := 62.0
+## Filter des Bakes: Fluss und Platz. Statt eines gespiegelten Sinusbandes
+## (`-390 + sin(x*0.0018)*34`) wird jetzt der ECHTE Spree-Verlauf gefragt —
+## dasselbe `BerlinGeo`, das auch `build_chunks.py` spiegelt.
 const PLAZA_RADIUS := 92.0
 
 
 func _is_river(x: float, z: float) -> bool:
-	return absf(z - (RIVER_Z_CENTER + sin(x * 0.0018) * 34.0)) < RIVER_WIDTH * 0.5
+	return BerlinGeo.is_water(x, z)
 
 
 func _is_plaza(x: float, z: float) -> bool:

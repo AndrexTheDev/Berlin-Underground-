@@ -22,11 +22,11 @@ Faelle/Jahr (Risiko 1,0), Tiergarten 0,063 bei Nacht, 12 Parks mit 973 ha.
 
 | Punkt | Fertig, wenn |
 |---|---|
-| GLB-Bakes fuer alle Chunks | `tools/build_chunks.py --out worlds/chunks` laeuft ueber 5 762 Chunks; die 38 pending-Tests im Streamer werden gruen |
-| `elevation()` | Kreuzberg liefert 66 m statt 32 m (Grundhoehe wird nicht ueberschrieben) |
-| `district_at()` | Marzahn und Lichtenberg werden unterschieden |
-| `PARK_RECTS` generieren | Rechtecke kommen aus `data/parks.json` statt handgespiegelt in `world_builder.gd`/`build_chunks.py` |
-| Reste des alten Flussmodells | `RIVER_Z_CENTER`, `RIVER_MEANDER`, `chunk_center_of()` sind nach der Migration von `chunk_generator`, `chunk_collision` und `hud.gd` geloescht |
+| GLB-Bakes fuer alle Chunks | `tools/build_chunks.py --out worlds/chunks` laeuft ueber 5 762 Chunks; die 38 pending-Tests im Streamer werden gruen. Der Bake selbst ist repariert (Wasser und Bruecken kommen jetzt aus `is_river()`/`_majors()`, `build_chunk_glb()` laeuft) — es fehlen nur die Dateien. |
+| ~~`elevation()`~~ | **ERLEDIGT, war kein Fehler**: `elevation()` liefert bewusst Hoehe UEBER DER STADTEBENE (Alex = 0, Kreuzberg = 32, Teufelsberg = 81). `ground_height()` gibt fuer Asphalt 0,0 zurueck; 34 m (NN) hier waeren 34 m unter dem eigenen Boden. Dokumentiert im Code. |
+| ~~`district_at()`~~ | **ERLEDIGT**: 12 Bezirke als Schwerpunkt + Radius, auf den Radius normiert. Lichtenberg (8 800, 200) und Marzahn (14 800, -6 500) werden unterschieden, `test_die_bezirke_werden_unterschieden`. |
+| ~~`PARK_RECTS` generieren~~ | **ERLEDIGT**: `WorldBuilder.park_rects()` und `build_chunks._load_park_rects()` lesen `data/parks.json` (Bounding-Box des amtlichen Umrisses). Bake == Laufzeit bleibt 50 605 = 50 605. |
+| ~~Reste des alten Flussmodells~~ | **ERLEDIGT**: `RIVER_Z_CENTER`, `RIVER_MEANDER` und `RIVER_WIDTH` geloescht (`river_width()` liest `BerlinGeo.SPREE_WIDTH`). Wasser und Bruecken in `chunk_collision.gd` und im Bake fragen jetzt `is_river()`/`_majors()`. |
 
 ---
 

@@ -40,9 +40,7 @@ SIDEWALK_WIDTH = 4.0
 # Laufzeit und GLB-Bake auseinander.
 SIDE_STREET_WIDTH = 7.0
 LOTS_PER_AXIS = 2
-RIVER_Z_CENTER = -390.0
 RIVER_WIDTH = 62.0
-RIVER_MEANDER = 34.0
 PLAZA_RADIUS = 92.0
 # Muss zu Godots WorldBuilder passen (scripts/world/world_builder.gd).
 WATER_Y = -1.2
@@ -116,15 +114,35 @@ BORDER = [(-13922, -16751), (-4304, -17085), (3824, -14859), (9921, -13189),
           (2470, 16867), (-917, 14084), (-5658, 13528), (-11077, 14084),
           (-15818, 15754), (-19882, 13528), (-21915, 7962), (-22592, 2396),
           (-21237, -2057), (-17850, -5397), (-16496, -8736), (-15818, -13189)]
-# Die 12 Parks (Mitte + Groesse), gespiegelt aus `WorldBuilder.PARK_RECTS`.
-PARK_RECTS = [
-    (-4297.0, 782.0, 1804.0, 1164.0), (-714.0, 5402.0, 1903.0, 1866.0),
-    (3757.0, 3453.0, 1090.0, 807.0), (1318.0, -721.0, 756.0, 688.0),
-    (1522.0, 2785.0, 383.0, 365.0), (-307.0, 4233.0, 671.0, 745.0),
-    (-781.0, -1946.0, 324.0, 432.0), (-2204.0, 3732.0, 302.0, 431.0),
-    (-2542.0, 2507.0, 645.0, 403.0), (-8842.0, -2836.0, 1114.0, 1311.0),
-    (3113.0, 1227.0, 177.0, 169.0), (-1052.0, -76.0, 195.0, 103.0),
-]
+def _load_park_rects():
+    """Die Parkflaechen aus `data/parks.json` — EINE Quelle fuer Laufzeit und
+    Bake. Vorher standen sie hier und in `WorldBuilder.PARK_RECTS` als
+    handgespiegelte Zahlen; jede Aenderung an einem Park musste zweimal
+    nachgezogen werden.
+
+    Rechteck = Bounding-Box des amtlichen Umrisses, wie in
+    `WorldBuilder.park_rects()`.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(os.path.dirname(here), "data", "parks.json")
+    if not os.path.exists(path):
+        print("WARNUNG: data/parks.json fehlt — keine Parkflaechen", file=sys.stderr)
+        return []
+    with open(path, "r", encoding="utf-8") as f:
+        doc = json.load(f)
+    out = []
+    for park in doc.get("parks", []):
+        outline = park.get("outline", [])
+        if not outline:
+            continue
+        xs = [float(pt[0]) for pt in outline]
+        zs = [float(pt[1]) for pt in outline]
+        out.append(((min(xs) + max(xs)) * 0.5, (min(zs) + max(zs)) * 0.5,
+                    max(xs) - min(xs), max(zs) - min(zs)))
+    return out
+
+
+PARK_RECTS = _load_park_rects()
 
 
 def _inside_city(x: float, z: float) -> bool:
@@ -1319,40 +1337,79 @@ def _quad(b: "GlbBuilder", name: str, x0: float, z0: float, x1: float, z1: float
     b.add_mesh_node(name, positions, normals, uvs, [0, 2, 1, 0, 3, 2], material)
 
 
-def _river_band_local(x0: float, x1: float, origin_z: float) -> tuple:
-    """Flussband (z_min, z_max) Chunk-lokal fuer einen X-Bereich.
+def river_center_z(x: float) -> float:
+    """Spiegelt `BerlinGeo.spree_z_at_x()`: Mitte des Flusses an dieser x-Position.
 
-    Die Kruemmung ist innerhalb einer Kachel klein (max. 9 m auf 150 m), aber
-    sie wird je Streifen mitgenommen statt durch einen geraden Balken
-    angenaehert.
+    Die Spree ist keine Funktion von x (sie maandert), deshalb wird das
+    MITTLERE der Segmente genommen, die x kreuzen — genau wie in GDScript.
     """
-    mid_x = (x0 + x1) * 0.5
-    cz = river_center_z(mid_x)
-    half = RIVER_WIDTH * 0.5
-    return cz - half - origin_z, cz + half - origin_z
+    treffer = []
+    n = len(SPREE)
+    for i in range(n):
+        ax, az = SPREE[i]
+        bx, bz = SPREE[(i + 1) % n]
+        if ax == bx:
+            continue
+        lo, hi = min(ax, bx), max(ax, bx)
+        if not (lo <= x <= hi):
+            continue
+        t = (x - ax) / (bx - ax)
+        treffer.append(az + (bz - az) * t)
+    if treffer:
+        return sum(treffer) / float(len(treffer))
+    # Kein Segment kreuzt: den naechsten Spree-Punkt nehmen.
+    best = min(SPREE, key=lambda p: abs(p[0] - x))
+    return best[1]
 
 
 def _add_water(b: "GlbBuilder", cx: int, cy: int):
-    """Wasserflaeche des Flusses in diesem Chunk (y = WATER_Y)."""
+    """Wasserflaeche in diesem Chunk (y = WATER_Y).
+
+    Gemalt wird, wo `is_river()` wahr ist — also ueber den ECHTEN Abstand zur
+    Spree-Polylinie, nicht ueber ein Band um eine Mittellinie. Das alte Band
+    (`abs(z - river_center_z(x)) < RIVER_WIDTH/2`) traf den maandernden Fluss
+    nur naeherungsweise und liess an den Ufern Wasserflaechen ueber Land
+    stehen.
+    """
     ox, oz = chunk_to_world(cx, cy)
     half = CHUNK_SIZE * 0.5
     mat = b.material("water", (0.06, 0.14, 0.23, 1.0), roughness=0.08)
-    strips = 6
-    strip = CHUNK_SIZE / strips
+    step = 10.0
     placed = 0
-    for i in range(strips):
-        x0 = -half + i * strip
-        x1 = x0 + strip
-        # Fluss an der MITTE des Streifens (die Kruemmung ist lokal klein).
-        cz = river_center_z(ox + (x0 + x1) * 0.5)
-        z0, z1 = cz - RIVER_WIDTH * 0.5 - oz, cz + RIVER_WIDTH * 0.5 - oz
-        z0 = max(z0, -half)
-        z1 = min(z1, half)
-        if z1 - z0 < 0.1:
-            continue
-        _quad(b, "Water_%d" % i, x0, z0, x1, z1, WATER_Y, mat)
-        placed += 1
+    # Zeilenweise in Z, spaltenweise in X: 25 x 25 Zellen je Chunk.
+    j = 0
+    z = -half
+    while z < half:
+        run = None
+        i = 0
+        x = -half
+        while x <= half:
+            wet = is_river(ox + x, oz + z)
+            if wet and run is None:
+                run = x
+            elif not wet and run is not None:
+                _quad(b, "Water_%d_%d" % (j, i), run, z, x, min(z + step, half),
+                      WATER_Y, mat)
+                placed += 1
+                run = None
+            x += step
+            i += 1
+        if run is not None:
+            _quad(b, "Water_%d_%d" % (j, i), run, z, half, min(z + step, half),
+                  WATER_Y, mat)
+            placed += 1
+        z += step
+        j += 1
     return placed
+
+
+def _majors() -> list:
+    """Nur die Hauptachsen — gespiegelt aus `StreetGrid.majors()`.
+
+    `STREETS` enthaelt auch das 110-m-Nebennetz; eine Bruecke ueber die Spree
+    gibt es aber nur, wo eine ausgebaute Strasse sie quert.
+    """
+    return [s for s in STREETS if s[5]]
 
 
 def _street_lines(lo: float, hi: float) -> list:
@@ -1387,37 +1444,57 @@ def _add_bridges(b: "GlbBuilder", cx: int, cy: int):
     mat = b.material("bridge_deck", (0.34, 0.33, 0.32, 1.0), roughness=0.9)
     placed = 0
     # Nord-Sued-Strassen: Deck ueber die Flussbreite in Z.
-    for line_x in _street_lines(x_lo - BRIDGE_HALF_WIDTH, x_hi + BRIDGE_HALF_WIDTH):
-        center_z = river_center_z(line_x)
-        z0 = max(center_z - RIVER_WIDTH * 0.5, z_lo)
-        z1 = min(center_z + RIVER_WIDTH * 0.5, z_hi)
-        if z1 - z0 < 0.1:
-            continue
-        _quad(b, "Bridge_X_%.0f" % line_x, line_x - BRIDGE_HALF_WIDTH - ox, z0 - oz,
-              line_x + BRIDGE_HALF_WIDTH - ox, z1 - oz, BRIDGE_Y, mat)
-        placed += 1
-    # Ost-West-Strassen: nur dort, wo die Strasse wirklich Wasser quert — der
-    # Fluss schlaengelt sich um +-RIVER_MEANDER.
-    for line_z in _street_lines(z_lo - BRIDGE_HALF_WIDTH, z_hi + BRIDGE_HALF_WIDTH):
-        z0 = max(line_z - BRIDGE_HALF_WIDTH - oz, -half)
-        z1 = min(line_z + BRIDGE_HALF_WIDTH - oz, half)
-        run = None
-        x = x_lo - RIVER_MEANDER
-        x_end = x_hi + RIVER_MEANDER
-        while x <= x_end:
-            wet = abs(line_z - river_center_z(x)) < RIVER_WIDTH * 0.5
-            if wet and run is None:
-                run = x
-            elif not wet and run is not None:
-                _quad(b, "Bridge_Z_%.0f_%.0f" % (line_z, run), max(run, x_lo) - ox, z0,
-                      min(x, x_hi) - ox, z1, BRIDGE_Y, mat)
+    # Bruecken: dort, wo eine ECHTE Hauptachse den Fluss quert — dieselbe
+    # Regel wie `WorldBuilder.bridge_decks()`. Vorher lagen sie auf jedem
+    # k*CHUNK_SIZE, also auf einem Raster, das mit dem Strassennetz nichts zu
+    # tun hatte (gemessen: Deck 75 m neben der Fahrbahn).
+    span = (x_hi - x_lo) + 400.0
+    for st in _majors():
+        axis, at, a, von, width, _major = st
+        if axis == "ns":
+            if not (x_lo - BRIDGE_HALF_WIDTH <= at <= x_hi + BRIDGE_HALF_WIDTH):
+                continue
+            z = max(a, z_lo - span)
+            z_end = min(von, z_hi + span)
+            run = None
+            while z <= z_end:
+                wet = is_river(at, z)
+                if wet and run is None:
+                    run = z
+                elif not wet and run is not None:
+                    _quad(b, "Bridge_X_%.0f_%.0f" % (at, run), at - BRIDGE_HALF_WIDTH - ox,
+                          max(run, z_lo) - oz, at + BRIDGE_HALF_WIDTH - ox,
+                          min(z, z_hi) - oz, BRIDGE_Y, mat)
+                    placed += 1
+                    run = None
+                z += 2.0
+            if run is not None:
+                _quad(b, "Bridge_X_%.0f_end" % at, at - BRIDGE_HALF_WIDTH - ox,
+                      max(run, z_lo) - oz, at + BRIDGE_HALF_WIDTH - ox,
+                      min(z_end, z_hi) - oz, BRIDGE_Y, mat)
                 placed += 1
-                run = None
-            x += 2.0
-        if run is not None:
-            _quad(b, "Bridge_Z_%.0f_end" % line_z, max(run, x_lo) - ox, z0,
-                  min(x_end, x_hi) - ox, z1, BRIDGE_Y, mat)
-            placed += 1
+        else:
+            if not (z_lo - BRIDGE_HALF_WIDTH <= at <= z_hi + BRIDGE_HALF_WIDTH):
+                continue
+            x = max(a, x_lo - span)
+            x_end = min(von, x_hi + span)
+            run = None
+            while x <= x_end:
+                wet = is_river(x, at)
+                if wet and run is None:
+                    run = x
+                elif not wet and run is not None:
+                    _quad(b, "Bridge_Z_%.0f_%.0f" % (at, run), max(run, x_lo) - ox,
+                          at - BRIDGE_HALF_WIDTH - oz, min(x, x_hi) - ox,
+                          at + BRIDGE_HALF_WIDTH - oz, BRIDGE_Y, mat)
+                    placed += 1
+                    run = None
+                x += 2.0
+            if run is not None:
+                _quad(b, "Bridge_Z_%.0f_end" % at, max(run, x_lo) - ox,
+                      at - BRIDGE_HALF_WIDTH - oz, min(x_end, x_hi) - ox,
+                      at + BRIDGE_HALF_WIDTH - oz, BRIDGE_Y, mat)
+                placed += 1
     return placed
 
 

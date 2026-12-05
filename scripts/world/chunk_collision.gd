@@ -106,7 +106,7 @@ static func _add_ground(parent: Node3D, chunk_size: float, origin: Vector2) -> i
 			# Vergleich um eine halbe Kachel daneben, und ueber dem Fluss blieb
 			# eine Bodenplatte stehen (gemessen: Spieler stand auf 0,0 statt im
 			# Wasser auf -1,20).
-			if absf(wz - WorldBuilder.river_center_z(wx)) < WorldBuilder.RIVER_WIDTH * 0.5:
+			if WorldBuilder.is_river(wx, wz):
 				continue
 			# Auch unter einer Bruecke keinen Boden: das Deck liegt 1,6 m
 			# darueber, der Boden bei 0 — sonst steht man unter der Bruecke im
@@ -139,8 +139,8 @@ static func _river_spans(world_x0: float, world_x1: float, origin_z: float,
 	var spans: Array = [z_span]
 	var mid_x: float = (world_x0 + world_x1) * 0.5
 	var local_center: float = WorldBuilder.river_center_z(mid_x) - origin_z
-	spans = _subtract_span(spans, local_center - WorldBuilder.RIVER_WIDTH * 0.5,
-		local_center + WorldBuilder.RIVER_WIDTH * 0.5)
+	spans = _subtract_span(spans, local_center - WorldBuilder.river_width() * 0.5,
+		local_center + WorldBuilder.river_width() * 0.5)
 	return spans
 
 
@@ -243,9 +243,13 @@ static func _add_ground_span(parent: Node3D, x_span: Vector2, z_span: Vector2,
 ## Wasserflaeche (WATER_Y) und Brueckendecks (BRIDGE_Y) als Kollision.
 static func _add_water(parent: Node3D, origin: Vector2, chunk_size: float) -> int:
 	var half: float = chunk_size * 0.5
+	# Bei 1:1 ist die Spree keine Gerade in X mehr. Die Wasserflaeche wird
+	# deshalb streifenweise gesetzt: je 10-m-Streifen in X die Spree-Mitte an
+	# dieser Stelle. Vorher war es EIN Balken ueber die ganze Chunkbreite, und
+	# auf dem maandernden Fluss lag er halb ueber Land.
 	var mid_x: float = origin.x
 	var center: float = WorldBuilder.river_center_z(mid_x) - origin.y
-	var half_river: float = WorldBuilder.RIVER_WIDTH * 0.5
+	var half_river: float = WorldBuilder.river_width() * 0.5
 	if center + half_river < -half or center - half_river > half:
 		return 0
 	var body := StaticBody3D.new()

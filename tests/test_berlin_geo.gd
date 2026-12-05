@@ -141,6 +141,23 @@ func test_die_hoehen_stimmen() -> void:
 	assert_almost_eq(BerlinGeo.elevation(5000.0, 0.0), 0.0, 0.5, "flach bei Marzahn")
 
 
+# --------------------------------------------------------------- Bezirke
+func test_die_bezirke_werden_unterschieden() -> void:
+	# Vorher lag der Test falsch: Marzahn (x = 9 000, z = -6 000) landete in
+	# Lichtenberg, weil die Bedingungen in einer festen if-Kette standen und
+	# `x > 5000` vor `x > 7000 and z < -4000` geprueft wurde. Jetzt gewinnt der
+	# naechste Bezirksschwerpunkt, auf seinen Radius normiert.
+	assert_eq(BerlinGeo.district_at(0.0, 0.0), "Mitte", "Alexanderplatz ist Mitte")
+	assert_eq(BerlinGeo.district_at(8800.0, 200.0), "Lichtenberg",
+		"Lichtenberg liegt zwischen Mitte und Marzahn")
+	assert_eq(BerlinGeo.district_at(14800.0, -6500.0), "Marzahn-Hellersdorf",
+		"Marzahn ist nicht Lichtenberg")
+	assert_eq(BerlinGeo.district_at(3000.0, 9000.0), "Neukölln")
+	assert_eq(BerlinGeo.district_at(2300.0, 3000.0), "Friedrichshain-Kreuzberg")
+	assert_eq(BerlinGeo.district_at(40000.0, 0.0), "Umland",
+		"ausserhalb der Stadtgrenze ist Umland")
+
+
 # --------------------------------------------------------------- Strassen
 func test_das_strassennetz_hat_die_echten_achsen() -> void:
 	var majors: Array = WorldBuilder.major_streets()

@@ -25,9 +25,9 @@ import sys
 import bpy
 from mathutils import Vector
 
-# Spiegel von scripts/world/world_builder.gd
-CHUNK_SIZE = 150.0
-GRID_DIM = 10
+# Spiegel von scripts/world/world_builder.gd — Massstab 1:1.
+CHUNK_SIZE = 250.0
+GRID_DIM = 174
 WORLD_HALF = CHUNK_SIZE * GRID_DIM * 0.5
 # Bake-Anker aus tools/build_chunks.py::_load_lod2()
 ANCHOR = (392460.0, 5820560.0)
@@ -61,9 +61,9 @@ def chunk_to_world(cx: int, cy: int) -> Vector:
     Breite daneben. Ohne es liegt hier alles 75 m versetzt — genau der Fehler,
     den `_load_lod2()` bis zum 2026-12-01 hatte.
     """
-    half = GRID_DIM * 0.5
-    return godot_to_blender((cx + 0.5 - half) * CHUNK_SIZE,
-                            (cy + 0.5 - half) * CHUNK_SIZE)
+    # Konvention wie `WorldBuilder.chunk_to_world()`: Chunk (cx, cy) liegt bei
+    # cx*CHUNK_SIZE — kein Mittelpunkt-Versatz mehr (Massstab 1:1).
+    return godot_to_blender(cx * CHUNK_SIZE, cy * CHUNK_SIZE)
 
 
 def ring_to_world(ring: list) -> list[Vector]:
@@ -81,18 +81,12 @@ def ring_to_world(ring: list) -> list[Vector]:
     return out
 
 
-# Spiegel von `build_chunks.py` (Fluss/Platz). Bewusst nur fuer den Filter —
-# die Geometrie selbst kommt unveraendert aus der Datei.
-RIVER_Z_CENTER = -390.0
-RIVER_WIDTH = 62.0
-
-
-def river_center_z(x: float) -> float:
-    return RIVER_Z_CENTER + math.sin(x * 0.0018) * 34.0
-
-
-def is_river(x: float, z: float) -> bool:
-    return abs(z - river_center_z(x)) < RIVER_WIDTH * 0.5
+# Der Fluss kommt aus `build_chunks.py` — EINE Quelle. Hier stand ein
+# handgespiegeltes Sinusband (`-390 + sin(x*0.0018)*34`), das mit dem echten
+# Spree-Verlauf nichts zu tun hatte: die Uebersicht hat damit Wasserflaechen
+# eingezeichnet, die es nicht gibt, und die echten weggelassen.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from build_chunks import is_river, river_center_z  # noqa: E402
 
 
 PLAZA_RADIUS = 92.0

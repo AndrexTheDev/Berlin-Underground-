@@ -41,8 +41,6 @@ const SIDEWALK_Y: float = 0.18
 const STREET_OFFSET_DEFAULT: float = 8.0
 const PARCEL_GAP: float = 1.6   # Mindestabstand zweier Gebaeude in einer Parzelle (m)
 const LANE_OFFSET: float = 3.4
-const RIVER_Z_CENTER: float = -390.0
-const RIVER_WIDTH: float = 62.0
 const PLAZA_CENTER := Vector3(0.0, 0.0, 0.0)
 const PLAZA_RADIUS: float = 92.0
 const TOWER_POS := Vector3(4.0, 0.0, -6.0)
@@ -154,9 +152,10 @@ const BRIDGE_DECK_OVERHANG: float = 8.0
 const BRIDGE_DECK_EXTRA: float = 1.5
 
 
-## Maximale Auslenkung der Flussmitte (sin-Amplitude). Wird gebraucht, um zu
-## entscheiden, wo eine Ost-West-Strasse das Wasser wirklich quert.
-const RIVER_MEANDER: float = 34.0
+## Breite des Flussbettes (m) — kommt aus `BerlinGeo`, damit es nur EINE Zahl
+## gibt. Vorher stand hier eine eigene 62,0, die zu nichts weiterem gehoerte.
+static func river_width() -> float:
+	return BerlinGeo.SPREE_WIDTH
 
 
 ## Fluss: die ECHTE Spree aus `BerlinGeo.SPREE`, nicht eine sin-Kurve.
@@ -441,24 +440,53 @@ func is_plaza(x: float, z: float) -> bool:
 ## richtige Granularitaet fuer den Chunk-Generator (er baut keine Haeuser in
 ## einem Park-Chunk). `is_park_at()` prueft die exakte Position und ist fuer
 ## Spawns und Kollision zustaendig.
-const PARK_RECTS: Array = [
-	# Aus data/parks.json gespiegelt: Mitte + Groesse. Absichtlich hier und
-	# nicht zur Laufzeit geladen, weil dieser Wert im `can_build_at()`-Pfad
-	# steht und pro Parzelle aufgerufen wird.
-	# {cx, cz, sx, sz}
-	{"cx": -4297.0, "cz": 782.0, "sx": 1804.0, "sz": 1164.0},
-	{"cx": -714.0, "cz": 5402.0, "sx": 1903.0, "sz": 1866.0},
-	{"cx": 3757.0, "cz": 3453.0, "sx": 1090.0, "sz": 807.0},
-	{"cx": 1318.0, "cz": -721.0, "sx": 756.0, "sz": 688.0},
-	{"cx": 1522.0, "cz": 2785.0, "sx": 383.0, "sz": 365.0},
-	{"cx": -307.0, "cz": 4233.0, "sx": 671.0, "sz": 745.0},
-	{"cx": -781.0, "cz": -1946.0, "sx": 324.0, "sz": 432.0},
-	{"cx": -2204.0, "cz": 3732.0, "sx": 302.0, "sz": 431.0},
-	{"cx": -2542.0, "cz": 2507.0, "sx": 645.0, "sz": 403.0},
-	{"cx": -8842.0, "cz": -2836.0, "sx": 1114.0, "sz": 1311.0},
-	{"cx": 3113.0, "cz": 1227.0, "sx": 177.0, "sz": 169.0},
-	{"cx": -1052.0, "cz": -76.0, "sx": 195.0, "sz": 103.0},
-]
+## Die Parkflaechen kommen aus `data/parks.json` — EINE Quelle fuer Laufzeit
+## und Bake. Vorher standen sie hier als handgespiegelte Zahlen, und in
+## `tools/build_chunks.py` noch einmal; jede Aenderung an einem Park musste an
+## zwei Stellen nachgezogen werden.
+##
+## Gelesen wird beim ersten Zugriff (nicht als `const`, weil `FileAccess` erst
+## zur Laufzeit existiert) und dann gecacht. Die Rechtecke sind die Bounding-
+## Box der amtlichen Umrisse — die Form selbst zeichnet `ParkBuilder`.
+static var _park_rects: Array = []
+static var _park_rects_loaded: bool = false
+
+const PARKS_PATH: String = "res://data/parks.json"
+
+
+static func park_rects() -> Array:
+	if _park_rects_loaded:
+		return _park_rects
+	_park_rects_loaded = true
+	_park_rects = []
+	var text: String = FileAccess.get_file_as_string(PARKS_PATH)
+	if text.is_empty():
+		push_warning("data/parks.json fehlt — Städtebau kennt keine Parkflaechen")
+		return _park_rects
+	var doc: Variant = JSON.parse_string(text)
+	if doc is not Dictionary:
+		return _park_rects
+	for entry: Variant in (doc as Dictionary).get("parks", []):
+		var park: Dictionary = entry
+		var outline: Array = park.get("outline", [])
+		if outline.is_empty():
+			continue
+		var min_x: float = INF
+		var max_x: float = -INF
+		var min_z: float = INF
+		var max_z: float = -INF
+		for pt: Variant in outline:
+			var xy: Array = pt
+			min_x = minf(min_x, float(xy[0]))
+			max_x = maxf(max_x, float(xy[0]))
+			min_z = minf(min_z, float(xy[1]))
+			max_z = maxf(max_z, float(xy[1]))
+		_park_rects.append({
+			"cx": (min_x + max_x) * 0.5, "cz": (min_z + max_z) * 0.5,
+			"sx": max_x - min_x, "sz": max_z - min_z,
+			"id": String(park.get("id", "")),
+		})
+	return _park_rects
 
 
 ## Liegt der Chunk-Mittelpunkt in einem echten Park?
@@ -469,7 +497,7 @@ func is_park(cx: int, cy: int) -> bool:
 
 ## Liegt die EXAKTE Position in einem Park?
 func is_park_at(x: float, z: float) -> bool:
-	for p: Dictionary in PARK_RECTS:
+	for p: Dictionary in park_rects():
 		if absf(x - float(p["cx"])) <= float(p["sx"]) * 0.5 \
 				and absf(z - float(p["cz"])) <= float(p["sz"]) * 0.5:
 			return true
@@ -960,7 +988,7 @@ func street_point_near(pos: Vector3, min_offset: float = 6.0, max_offset: float 
 		var back: Vector3 = Vector3(pos.x, 0.0, pos.z)
 		if is_river_only(back.x, back.z):
 			var side: float = 1.0 if pos.z >= river_center_z(pos.x) else -1.0
-			var z_out: float = river_center_z(pos.x) + side * (RIVER_WIDTH * 0.5 + 6.0)
+			var z_out: float = river_center_z(pos.x) + side * (river_width() * 0.5 + 6.0)
 			p = Vector3(pos.x, 0.0, z_out)
 		else:
 			p = back
@@ -1113,7 +1141,7 @@ func sidewalk_point_near(pos: Vector3, seite: int = 0,
 		var seite_ufer: float = 1.0 if basis.z >= fluss_z else -1.0
 		for schritt in range(1, 13):
 			var k_z: float = fluss_z + seite_ufer \
-				* (RIVER_WIDTH * 0.5 + 8.0 + float(schritt) * 10.0)
+				* (river_width() * 0.5 + 8.0 + float(schritt) * 10.0)
 			var st2: StreetGrid.Street = _nearest_street(basis.x, k_z)
 			if st2 == null:
 				continue

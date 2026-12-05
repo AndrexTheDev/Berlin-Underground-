@@ -129,6 +129,14 @@ static func is_forest(x: float, z: float) -> bool:
 
 
 ## Bodenhoehe an (x, z) in Metern ueber der Stadtgrundhoehe. Fuer Terrain.
+## Hoehe UEBER DER STADTEBENE (nicht ueber NN). Der Alexanderplatz liegt bei
+## y = 0, der Kreuzberg bei 32, der Teufelsberg bei 81.
+##
+## Das ist Absicht und kein Fehler: `WorldBuilder.ground_height()` gibt fuer
+## Asphalt 0,0 zurueck, und die Chunk-Kollision, die Fahrzeuge und die Fuesse
+## rechnen alle gegen diese Ebene. Wuerde hier 34 m (Berliner Grundhoehe ueber
+## NN) zurueckkommen, laege die Stadt 34 m unter ihrem eigenen Boden. Die
+## NN-Werte stehen in `HILLS` als `h`; abgezogen wird `BASE_ELEVATION`.
 static func elevation(x: float, z: float) -> float:
 	var h: float = 0.0
 	for hill: Dictionary in HILLS:
@@ -144,30 +152,50 @@ static func elevation(x: float, z: float) -> float:
 	return h
 
 
+## Die zwoelf Bezirke als Schwerpunkt + Radius. Absichtlich grob: echte
+## Bezirksgrenzen waeren ein Polygon-Set mit 1 200 Stuetzpunkten, und benutzt
+## wird das Ergebnis nur fuer Fassadenfarben und die Kriminalitaets-Zuordnung.
+##
+## `kern` beschreibt das Raster, das der jeweilige Bezirk im Uhrzeigersinn
+## abdeckt — Mitte liegt innen und gewinnt nur, wenn kein anderer Bezirk
+## naeher liegt. Vorher war der Test umgekehrt: Marzahn (x = 9 000, z = -6 000)
+## landete in Lichtenberg, weil die Bedingung `x > 7000 and z < -4000` erst
+## nach `x > 5000` geprueft wurde.
+const DISTRICTS: Array = [
+	{"n": "Mitte", "x": 0.0, "z": -800.0, "r": 4200.0},
+	{"n": "Friedrichshain-Kreuzberg", "x": 2300.0, "z": 3000.0, "r": 3600.0},
+	{"n": "Pankow", "x": -1000.0, "z": -9000.0, "r": 6500.0},
+	{"n": "Charlottenburg-Wilmersdorf", "x": -7000.0, "z": -2500.0, "r": 5500.0},
+	{"n": "Spandau", "x": -15500.0, "z": -1500.0, "r": 6000.0},
+	{"n": "Steglitz-Zehlendorf", "x": -12500.0, "z": 9000.0, "r": 7500.0},
+	{"n": "Tempelhof-Schöneberg", "x": -5500.0, "z": 7000.0, "r": 5500.0},
+	{"n": "Neukölln", "x": 1500.0, "z": 8000.0, "r": 5000.0},
+	{"n": "Treptow-Köpenick", "x": 12000.0, "z": 12000.0, "r": 9000.0},
+	{"n": "Marzahn-Hellersdorf", "x": 14800.0, "z": -6500.0, "r": 5200.0},
+	{"n": "Lichtenberg", "x": 8800.0, "z": 200.0, "r": 3200.0},
+	{"n": "Reinickendorf", "x": -8000.0, "z": -11500.0, "r": 5500.0},
+]
+
+
 ## Welcher Bezirk? Fuer die Farbgebung der Fassaden und die Kriminalitaet.
-## Grob ueber die Lage — echte Bezirksgrenzen waeren ein zweites Polygon-Set.
+## Naechster Schwerpunkt gewinnt; Mitte liegt in der Mitte und wird deshalb
+## nur genommen, wenn kein anderer Bezirk naeher liegt.
 static func district_at(x: float, z: float) -> String:
 	if not inside_city(x, z):
 		return "Umland"
-	if z < -8000.0:
-		return "Pankow"
-	if z > 6000.0 and x > 3000.0:
-		return "Treptow-Köpenick"
-	if z > 4000.0 and x < -6000.0:
-		return "Steglitz-Zehlendorf"
-	if x < -8000.0:
-		return "Spandau"
-	if x > 7000.0 and z < -4000.0:
-		return "Marzahn-Hellersdorf"
-	if x > 5000.0:
-		return "Lichtenberg"
-	if z > 2500.0 and x < 0.0:
-		return "Neukölln"
-	if z > 1200.0 and x < 2200.0:
-		return "Friedrichshain-Kreuzberg"
-	if z < -2500.0:
-		return "Mitte"
-	return "Mitte"
+	var p := Vector2(x, z)
+	var best: String = "Mitte"
+	var best_d: float = INF
+	for d: Dictionary in DISTRICTS:
+		var c := Vector2(float(d["x"]), float(d["z"]))
+		# Auf den Radius normiert, damit grosse Bezirke (Koepenick) nicht
+		# gegen kleine (Mitte) verlieren, nur weil ihr Schwerpunkt weiter weg
+		# liegt.
+		var score: float = p.distance_to(c) / float(d["r"])
+		if score < best_d:
+			best_d = score
+			best = String(d["n"])
+	return best
 
 
 ## Bebauungsdichte 0..1: innen dicht, aussen locker. Bestimmt Blockgroesse,
