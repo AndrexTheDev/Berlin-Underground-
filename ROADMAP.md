@@ -1,0 +1,833 @@
+# ROADMAP — Berlin Underground
+
+Geplante Features und offene technische Hebel. Reihenfolge = vorgesehene
+Reihenfolge, nicht Zusage. Jeder Punkt nennt das **Abnahmekriterium**: woran
+messbar ist, dass er fertig ist. Alles andere ist Wunschdenken.
+
+Stand: 2026-12-01. Erledigtes steht im `CHANGELOG_AUTONOMOUS.md`.
+
+---
+
+## 0a. Ganz Berlin 1:1 — FERTIG
+
+Die Welt ist **43,4 x 38,4 km** gross, Massstab 1:1, Ursprung Alexanderplatz,
+`CHUNK_SIZE = 250`, `GRID_DIM = 174`, Sichtfenster 9 x 9 (2,25 km).
+
+**Gemessen:** 766 Strassenachsen (49 Hauptachsen mit echten Koordinaten),
+5 762 gueltige Chunks, **50 605 Gebaeude** in Godot **und** Python (0
+abweichende Chunks), Berghain 2 326 m wie in echt, Görlitzer Park 2 097
+Faelle/Jahr (Risiko 1,0), Tiergarten 0,063 bei Nacht, 12 Parks mit 973 ha.
+
+**Offen — mit Abnahmekriterium:**
+
+| Punkt | Fertig, wenn |
+|---|---|
+| GLB-Bakes fuer alle Chunks | `tools/build_chunks.py --out worlds/chunks` laeuft ueber 5 762 Chunks; die 38 pending-Tests im Streamer werden gruen. Der Bake selbst ist repariert (Wasser und Bruecken kommen jetzt aus `is_river()`/`_majors()`, `build_chunk_glb()` laeuft) — es fehlen nur die Dateien. |
+| ~~`elevation()`~~ | **ERLEDIGT, war kein Fehler**: `elevation()` liefert bewusst Hoehe UEBER DER STADTEBENE (Alex = 0, Kreuzberg = 32, Teufelsberg = 81). `ground_height()` gibt fuer Asphalt 0,0 zurueck; 34 m (NN) hier waeren 34 m unter dem eigenen Boden. Dokumentiert im Code. |
+| ~~`district_at()`~~ | **ERLEDIGT**: 12 Bezirke als Schwerpunkt + Radius, auf den Radius normiert. Lichtenberg (8 800, 200) und Marzahn (14 800, -6 500) werden unterschieden, `test_die_bezirke_werden_unterschieden`. |
+| ~~`PARK_RECTS` generieren~~ | **ERLEDIGT**: `WorldBuilder.park_rects()` und `build_chunks._load_park_rects()` lesen `data/parks.json` (Bounding-Box des amtlichen Umrisses). Bake == Laufzeit bleibt 50 605 = 50 605. |
+| ~~Reste des alten Flussmodells~~ | **ERLEDIGT**: `RIVER_Z_CENTER`, `RIVER_MEANDER` und `RIVER_WIDTH` geloescht (`river_width()` liest `BerlinGeo.SPREE_WIDTH`). Wasser und Bruecken in `chunk_collision.gd` und im Bake fragen jetzt `is_river()`/`_majors()`. |
+
+---
+
+## 0b. Berliner Strassenbild & Atmosphaere — FUNKTIONAL FERTIG
+
+Ampelmännchen, BSR-Muelleimer, Poller, Kopfsteinpflaster, Graffiti,
+POLIZEI-/TAXI-Beschriftung, bedeckter Himmel, Zonennebel, nasser Asphalt und
+warmes Laternenlicht — alles prozedural und in den vorhandenen Chunks.
+
+**Gemessen:** 406 Tests / 379 gruen / 6 816 Asserts (beide Renderer),
+Spielstart 0 Warnungen, 61 Ampeln + 195 Muelleimer + 249 Poller + 173 Buegel +
+505 Graffiti-Striche in 25 Chunks, 7 Texturen mit 0,68 MB, Atmosphaere 8,1 us
+pro Aufruf, Lichtpool 25,4 us fuer 203 Kandidaten, 12 aktive Lichter am Start.
+Innenblock-Nebenstrassen: 7 m breit, 2 Pflasterstreifen je Chunk, 755 Gebaeude
+in GDScript und Python identisch.
+
+**Offen — mit Abnahmekriterium:**
+
+| Punkt | Fertig, wenn |
+|---|---|
+| ~~Kopfsteinpflaster in Nebenstrassen sichtbar~~ | **ERLEDIGT**: `_build_side_streets()` legt zwei gekreuzte Pflasterstreifen je Chunk, 2 je Chunk gemessen, Bodenhoehe 0,020 m |
+| ~~Passanten auf dem Buergersteig~~ | **ERLEDIGT**: `sidewalk_point_near()` + `SIDEWALK_WANDER_SHARE = 0.7`, gemessen > 85 % der Ziele auf dem Gehweg, 0 Ziele im Wasser |
+| ~~Lichtpool ohne Neusortierung~~ | **ERLEDIGT**: Cache haelt die Auswahl bis 3 m Bewegung, gemessen 33,0 -> 12,2 us (Faktor 2,7), 1 statt 100 Sortierungen |
+| ~~Graffiti an echten Fassaden~~ | **ERLEDIGT**: `facade_point_near()` liefert Kantenpunkt + Aussennormale, gemessen **450 von 450** Strichen an einer Wand (vorher 0), Höhe 0,55–2,45 m |
+| ~~Verkehr auf der Fahrbahn~~ | **ERLEDIGT**: 110 von 110 Routenpunkten auf der Fahrbahn, Höhe 0,40 m, alle vier Skins im Umlauf, Dekore am Fahrzeug |
+| ~~Missionsrollen wirksam~~ | **ERLEDIGT**: Wachen bleiben am Posten (0,00 m statt 18,15 m), Kontaktleute stehen, Sichtweite 24/12/14 m wird von der Zeugenprüfung gelesen, HP 120–150 aus den Daten |
+| Sichtpruefung am Bildschirm | Screenshot-Export mit echten Treibern (Sandbox hat nur `dummy`) zeigt Ampelmännchen und POLIZEI-Band lesbar |
+| Klang am Ohr pruefen | `city_ambience` ist auf echter Hardware hoerbar (Sandbox hat nur den `Dummy`-Audiotreiber), Ampel-Ticken im 6-s-Takt nachweisbar |
+
+---
+
+## 0a. Figurenanimation & Missionsszenen — GRUNDGERUEST STEHT
+
+Figuren laufen (prozedural), Missionen haben einen Schauplatz. Katalog mit
+52 Clip-IDs, 16 Zustaenden, 6 Gangarten in `data/animations.json`; Zustands-
+maschine und Ersatzbewegung getestet; Szenenbau aus den Missionsdaten.
+
+**Gemessen:** 336 Tests / 309 gruen / 5 964 Asserts, Spielstart 0 Warnungen,
+Animation +0,049 ms/Frametime bei 18 NPCs, Missionsszene 63 Meshes mit
+9 geteilten Materialien.
+
+**Offen — mit Abnahmekriterium:**
+
+| Punkt | Fertig, wenn |
+|---|---|
+| ~~Echte Clips anbinden~~ | **ERLEDIGT** (UAL1): `animations_import_check.py` **Exit 0**, 31 von 52 Clips im Katalog spielbar, 13/13 Knochen gemappt, Knie 0,459 rad Spanne im Skelett, `Pistol_Shoot`-Ende < 1,2 rad; UAL2 (21 Clips) fehlt weiter, Quelle nicht erreichbar |
+| ~~Aktives Ragdoll mit Aufstehen~~ | **ERLEDIGT**: `knock_down()`/`get_up()`, 1,6 s Sturz + 0,9 s Aufstehen, tiefster Knochen > −1,5 m, danach läuft die Figur wieder (8 Tests in `tests/test_ragdoll_get_up.gd`) |
+| Foot-IK | **Unterbau steht, Ziel offen**: echte Fuss-/Zehenknochen im Skelett, `foot_heights()` misst den Fusshub je Clip (idle 0,014 / walk 0,215 / sprint 0,586 m). Die Beckenabsenkung wurde gebaut und **verworfen** — Wirkung 9 mm (0,358 → 0,349 m). Abnahme bleibt: Fuss auf einer Stufe, < 2 cm |
+| Clips lokal holen | `tools/asset_fetch.py --targets animations --out assets` gelaufen, GLB in `assets/animations/`, `assets/` bleibt gitignored |
+
+---
+
+## 0. Werkbank / Gunsmith / Kombiwaffen — ERLEDIGT
+
+Werkbank im Unterschlupf (E), fuenf Aufsatz-Slots (Optik, Muendung,
+Underbarrel, Magazin, Schaft), Dead-Rising-Kombis aus Griff + Kopf — freies
+Tape-Together **und** fuenf benannte Blueprints. Alles prozedural.
+
+**Gemessen:** 293 Tests / 266 gruen / 5 081 Asserts, beide Renderer gruen,
+Spielstart 0 Warnungen, Werkbank 12 sichtbare Meshes und 0,13 ms Bauzeit,
+9 geteilte Materialien fuer 30 Meshes. Details und die vier gefundenen Fehler
+stehen im `CHANGELOG_AUTONOMOUS.md`.
+
+**Offen (bewusst nicht in dieser Runde):** Aufsaetze aus dem Sichtmodell in
+die Welt tragen (Teile finden statt kaufen), Werkbank in einem eigenen
+Innenraum statt am Spawn, Kombi-Vorschau als 3D-Drehmodell.
+
+---
+
+## 1. Spieler-Features (Postal-2-Mechaniken)
+
+Vorbild ist bewusst Postal 2: die Mechaniken sind **situativ komisch, nicht
+effizient**. Sie sollen die Welt lebendig machen, nicht das Balancing
+verschieben. Alle vier sind optional — das Spiel bleibt ohne sie spielbar.
+
+### 1.1 Optionale Ego-Perspektive — ERLEDIGT
+
+Umschalter mit `V` (`PlayerController.set_first_person()`), HUD-Zielkreuz
+wechselt die Form (`hud.gd::_is_first_person()`), Tests in
+`tests/test_camera_and_carry.gd` (6 neue Tests).
+
+**Gemessen:**
+
+| Prüfung | Ergebnis |
+|---|---|
+| Kamera-Abstand zum Kopf | 3,40 m (3. Person) ↔ **0,00 m** (Ego) ↔ 3,40 m (zurück) |
+| Blickachse vor/nach Umschalten | `dot = 1,00` (unverändert) |
+| Schuss auf 12-m-Wand | trifft in **beiden** Modi dieselbe Wand |
+| Greifen (Ray 3 m) | funktioniert in beiden Modi, `is_holding = true` |
+| Eigener Körper | Ego unsichtbar, Kapsel bleibt auf Layer 3 mit Maske ≠ 0 |
+| Trageabstand | 2,6 m → 1,3 m (sonst schwebt das Objekt im Blickfeld) |
+
+Der Umschalter ändert **nur** das Rig (SpringArm-Länge, Körper-Mesh-Sichtbarkeit,
+Trageabstand); `_forward()` und alle vier Aufrufstellen bleiben unangetastet.
+
+### 1.2 Pinkeln (Bedürfnis-System) — ERLEDIGT
+
+`scripts/actors/urination_system.gd` (Taste `Q`), Tests in
+`tests/test_urination.gd` (10 Tests).
+
+**Gemessen:**
+
+| Prüfung | Ergebnis |
+|---|---|
+| Strahldauer | **2,51 s** (nominal 2,5 s) |
+| Pfützen | 6 Decals im vorhandenen 50er-Ring (`active_decals` 45 nach mehreren Läufen) |
+| Trefferpunkt | Raycast, 1,99 m vor dem Spieler; Wand davor: Treffer auf y ≈ 0,6 (nicht der Boden dahinter) |
+| Fahndung öffentlich | 0 → **+1 Stern**, danach 60 s Sperrzeit (zweiter Strahl: kein Stern) |
+| Park / außerhalb der Stadt | **kein** Stern |
+| Zeugen | NPC in 3 m: `last_witnesses = 1`, genau eine Reaktion je Zeuge |
+| Abbruch | Einsteigen ins Auto, Treffer, Tod brechen den Strahl ab |
+
+Farbe: eigener gelblicher Tint im vorhandenen Splatter-Shader (keine
+Blutfarbe, keine neue Textur).
+
+**Fallstrick, der gemessen wurde:** die erste Neigung (0,32 ≈ 18°) ließ den
+Strahl bei 3,2 m Reichweite **5 mm über dem Boden** enden — Treffer „nichts".
+Mit 0,55 (~29°) trifft er nach ~2,1 m.
+
+### 1.3 Brennbare Benzin-/Alkoholspur — ERLEDIGT
+
+`scripts/combat/fire_system.gd` + `shaders/flame.gdshader` (Tasten `G` halten =
+vergießen, `H` = anzünden), Test in `tests/test_fire_trail.gd` (13 Tests).
+
+**Gemessen im echten Spiel (main.tscn):** 24 Segmente auf 12 m, alle 24 brennen
+gleichzeitig, Feuer erlischt nach 9,9 s, 16 Benzinkanister liegen in der Welt
+und füllen den Vorrat über `E` auf.
+
+| Prüfung | Ergebnis |
+|---|---|
+| Segmentabstand | 0,5 m, Ringpuffer hart bei 40 |
+| Vorrat | 14 m pro Kanister, danach kein Nachlegen |
+| Ausbreitung | **6,0 m/s** (ein Segment à 0,5 m alle 0,083 s) |
+| Brenndauer | 8 s je Segment |
+| Props | Holz/Kunststoff fängt Feuer, explodierende Fässer detonieren über `_explode()` |
+| NPCs | nehmen Schaden über `apply_hit` |
+| Fahndung | +1 nur mit Polizei in 60 m, einmal pro Brand |
+| Darstellung | **2 Draw Calls** (Flüssigkeit + Flammen in je einer MultiMesh), kein `GPUParticles3D` |
+
+**Was dabei nicht stimmte und repariert wurde:**
+* **`PhysicsProp3D` hatte kein `apply_hit`.** Die Roadmap setzte die „vorhandene
+  Schnittstelle" voraus — Props waren gegen Feuer immun. Jetzt haben sie
+  Struktur-HP (Masse + Material) und zerfallen mit Decals über den GorePool,
+  statt ein neues Schadenssystem zu bekommen.
+* Die Ausbreitung war als Nachbarschafts-Ping-Pong gebaut und blieb auf zwei
+  Segmenten stehen; jetzt ist sie ein Fahrplan (kumulative Distanz / 6 m/s).
+* `_damage_accum` war global und wurde pro Segment zurückgesetzt → gemessen
+  **0 Schaden** an allem. Jetzt ein Takt pro Frame (`_damage_ticked`).
+* Ein freigegebenes Objekt ist in GDScript `== null` **wahr**; im GorePool und
+  im Feuersystem fehlte `is_instance_valid` → „Trying to cast a freed object".
+* `MultiMesh.use_custom_data` muss **vor** `instance_count` gesetzt werden.
+* Die Spur brach im Spielbetrieb nach 0,5 m ab (der `_process`-Zweig stoppte
+  sie, ohne den Vorrat zu verbrauchen).
+
+### 1.4 Skateboard (inkl. Anhängen an Fahrzeuge) — ERLEDIGT
+
+**Was:** Ein Skateboard, das der Spieler aufnehmen, fahren und an fahrende
+Autos hängen kann („Skit"-Mechanik). Auf dem Board ist man schneller als zu
+Fuß, aber schlechter kontrollierbar; beim Anhängen an ein Auto wird man
+mitgezogen.
+
+**Warum es hierher gehört:** Es ist die einzige Mechanik der Liste, die
+**neue Physik** braucht, und deshalb die aufwendigste. Sie kommt zuletzt.
+
+**Abnahme:**
+* Board liegt in der Welt, ist aufnehmbar (vorhandenes
+  `GravityCarryComponent`) und mit einer Taste besteigbar.
+* Auf dem Board: Grundgeschwindigkeit ~1,8× Fußgeschwindigkeit, Kurvenradius
+  größer (Trägheit), Bremsen per Taste.
+* Anhängen: In der Nähe eines fahrenden Fahrzeugs (Layer 5) Taste halten →
+  Board folgt dem Fahrzeug in ~2 m Abstand, Spieler wird mitgezogen.
+  Lösen jederzeit möglich; bei Kollision Sturz (Ragdoll über die vorhandene
+  `HumanoidActor.die()`-Kette, aber ohne Tod).
+* Kein Teleport: die Position folgt per Federkraft wie beim Tragen
+  (`GravityCarryComponent`), nicht per `global_position`.
+* Fahndung: Anhängen an ein Polizeiauto ist eine Straftat (+1 Stern).
+
+**Technischer Hinweis:** `HumanoidActor._physics_process()` hat aktuell drei
+Bewegungsmodi (Wandern, `_nav_dir`, Tod). Ein vierter („auf dem Board")
+sollte als eigener Zustand dazukommen, nicht als weiteres `if` — sonst wird
+die Funktion unwartbar.
+
+**Umgesetzt:** `scripts/actors/skateboard_system.gd` ist ein eigener Knoten mit
+Zustand (`OFF` / `RIDING` / `TOWED`); `PlayerController` fragt nur
+`speed_factor()`, `accel_factor()` und `is_towed()` ab statt einen vierten
+Zweig zu bekommen. Das Board ist eine Box mit vier Rollen (kein Fremd-Asset).
+
+**Gemessen:** Besteigen nur in Reichweite (2,5 m), `speed_factor` 1,8 /
+`accel_factor` 0,55; Board folgt auf Bodenhöhe +0,05 m; Anhängen nur an ein
+fahrrendes Fahrzeug (≥ 1,2 m/s, gemessen über ein Positionsfenster), Ziehen
+mit ~9 m/s bei 0,7–0,9 m Abweichung vom Sollpunkt (2,2 m hinter dem Heck);
+größter Schritt pro Frame < 1 m (kein Teleport); Sturz an einer Wand meldet
+`tow_ended(crashed = true)` genau einmal, danach RIDING; Polizeiauto = +1 Stern;
+Lösen per Taste meldet `crashed = false`.
+
+---
+
+## 2. Technische Hebel (offen)
+
+### 2.1 Props im Stillstand in ein MultiMesh — ERLEDIGT
+
+Umgesetzt in `scripts/world/prop_batcher.gd`, Verdrahtung in `main.gd` und
+`prop_culler.gd`, Tests in `tests/test_prop_batcher.gd` (10 Tests).
+
+**Gemessen:** `draw_calls_estimate` **130 → 120** (dreimal reproduziert), 15 von
+15 sichtbaren Props gebatcht, 6 Batches (eine je Prop-Art),
+`process_frame_avg` unverändert 6,76 ms, `props_visible` unverändert 15–17.
+
+Kein reines „17 → 6": 120 statt 6, weil der Prop-Anteil nur 15 der 130 Draw
+Calls war (Chunks 83, NPCs 13, Sonstiges 13). Der Rest ist 2.1 nicht zurechenbar.
+
+Was dabei gelernt wurde (steht im Code):
+* `MultiMesh.get_instance_transform()` liefert headless die Identität — der
+  Batcher merkt sich deshalb selbst, was er geschrieben hat (`written_transform`).
+* Ein freigegebenes Objekt vergleicht sich in GDScript mit `null` als **wahr**;
+  nur `typeof(v) == TYPE_NIL` unterscheidet Leerstellen von Leichen.
+* Hysterese muss richtig herum sein: `STATIC_SPEED` < `WAKE_SPEED`, sonst
+  flackert ein langsam rutschender Prop jeden Frame zwischen Batch und Mesh.
+* Der Culler bleibt die Autorität für sichtbar/unsichtbar; der Batcher fragt
+  `is_culled()`, sonst machen beide sich gegenseitig die Arbeit kaputt.
+
+### 2.2 Brücken-Kreuzungen begehbar machen — ERLEDIGT
+
+**Was wirklich fehlte (gemessen):** nicht die geräumte Fahrbahn, sondern der
+Fluss und die Brücken selbst. Ein Raster von 34 969 Raycasts über die ganze
+Karte traf **immer** y = 0,00 m — auch dort, wo `ground_height()` Wasser
+(−1,20 m) und Brücken (+1,60 m) behauptete. Im GLB gab es 0 Wasser- und 0
+Brücken-Meshes. Der gemeldete 12-m-Sturz war ein Rechenfehler des Scanners
+(Testboden am Ursprung), nicht der Welt: die Kreuzung war flach und begehbar,
+aber unsichtbar falsch.
+
+**Umgesetzt:**
+* `WorldBuilder.bridge_decks()` ist die EINZIGE Quelle für Deck-Rechtecke —
+  `is_on_bridge()`, die Kollision (`chunk_collision.gd`) und das GLB
+  (`tools/build_chunks.py`) leiten daraus ab. Vorher waren es drei Faustregeln,
+  die auseinanderliefen (das Deck landete 75 m neben der Straße).
+* Boden wird in Streifen gelegt und über dem Fluss ausgespart; Wasser
+  (`WATER_Y = −1,2 m`) und Deck (`BRIDGE_Y = 0,0 m`, straßenbündig) haben echte
+  Kollision. Das Deck liegt bewusst auf Straßenhöhe: die erste Fassung mit
+  1,6 m war nicht überwindbar (Sprung aus dem Stand = 0,81 m, gemessen blieb
+  der Spieler an der Kante stehen).
+* Wasserflächen und Decks sind auch als Mesh im GLB (je 6 Wasserstreifen,
+  1–2 Decks pro Kachel).
+
+**Gemessen:** Spieler läuft von z = −439 bis z = −387 über die Brücke
+(y bleibt 0,00 m, tiefster Punkt 0,00, kein Sturz); im Fluss abseits der
+Brücke steht er auf −1,20 m; Deck durchgehend ohne Lücke (91 Stichproben,
+größte Stufe 0,00 m); `ground_height()` und Kollision weichen < 0,25 m ab.
+
+**Folge für Fussgaenger:** der Umweg am Ufer in `street_point_near()` ist
+entfernt (Test `test_pedestrian_can_cross_the_bridge`, 40 Ziele, alle erlaubt);
+Ziele im offenen Fluss bleiben ausgeschlossen.
+
+**Kosten:** 60 Bodenboxen + 1 Wasser + 2 Decks je Kachel (vorher 1 Bodenbox);
+`draw_calls_estimate` 123 → **128** (+5 Wasser/Deck-Materialien),
+`process_frame_avg` 6,76 → **6,76 ms** (unverändert).
+
+### 3.1 Untergrund aus echten VBB-Zugangsdaten — ERLEDIGT
+
+Der Untergrund ist **keine Erfindung**: `data/transit_stops.json` entsteht mit
+`tools/build_transit_stops.py` aus den offenen Zugangsdaten des VBB
+(`derhuerst/vbb-entrances`, Daten von daten.berlin.de, CC BY 3.0) — 21 247
+Rohpunkte, davon **13 027 im Stadtgebiet** (bei Maßstab 1:1). Linien S1, S2,
+S3, S5, S9, S25 und U1–U9.
+
+Bis 2026-12 stand hier „329 im 1500-m-Weltfenster" — das war der alte
+Maßstab. Mit der 1:1-Umstellung lagen diese 329 Punkte alle in einem
+±750-m-Quadrat um den Alexanderplatz; der Rest der Stadt hatte keinen
+Untergrund. Der Datensatz wird jetzt über die echte Stadtgrenze
+(`inside_city()`, 24 Stützpunkte) gefiltert statt über ein Quadrat.
+
+**Nicht alle 13 027 entstehen beim Start.** Alle auf einmal sind 8 024
+Bodenaussparungen und ebenso viele Schächte — zusammen sprengt das das
+Jolt-Limit von 10 240 Bodies (gemessen: „Failed to create underlying Jolt
+Physics body"). Gebaut wird im 900-m-Radius um den Spieler
+(`TransitNetwork.BUILD_RADIUS`), der Rest beim Näherkommen
+(`ensure_around()`, alle 2 s aus `main.gd`).
+
+Was daraus gebaut wird (`scripts/world/transit_network.gd`):
+
+| Element | Herkunft | Anzahl |
+|---|---|---|
+| Bahnsteige (Achse aus den Endpunkten „Bahnsteig Gleis 1/2") | Daten | 8 |
+| Tunnelroehren auf Bahnsteigtiefe | abgeleitet (Zylinder) | 8 |
+| Zugangsgraeben mit Rampe (Treppe/Rolltreppe/Aufzug) | Daten (Lage), Graben (Form) | 208 im Startradius (13 027 gesamt) |
+
+Abgeleitet und im Code als Annahme markiert: Bahnsteigachse (Verlaengerung um
+18 m), Tunnelverlauf (gerade Roehre, echte Kurven stecken nicht in den Daten).
+
+**Zwei Befunde, die den Umbau bestimmt haben** (beide gemessen, nicht vermutet):
+
+1. **Jolt-Bodylimit.** Die erste Fassung baute 30 Stufen-Bodies pro Schacht =
+   5 643 Bodies. Damit lief die Physik ins Limit („Failed to create underlying
+   Jolt Physics body, maximum number of bodies is currently set to 10240") —
+   und der Spieler hatte in der Naehe **gar keine Kollision** mehr. Jetzt: ein
+   StaticBody mit vier Shapes pro Zugang, Rampe 18,8 Grad (begehbar rauf und
+   runter) statt Stufen.
+2. **Der Strassenboden deckte den Zugang zu.** Die Kollision des Zugangs war
+   vorhanden, aber unsichtbar unter der Bodenplatte. `ChunkCollision.carve_rects`
+   spart jetzt genau den Graben aus — in X **und** Z. Nur in Z zu schneiden riss
+   ein 10 m breites Loch vor die Treppe (gemessen: 520 m Fall).
+
+Performance: 171 Zugaege als MultiMesh (3 Draw Calls statt 5 813 Meshes).
+Benchmark vorher/nachher: **5 722 → 137 Draw Calls** (Ausgangswert ohne
+Untergrund: 128). Dabei fiel ein zweiter Fehler auf: die Graben-Aussparung
+zerlegte jede Bodenzelle in 5-8 Boxen — 6 390 statt 614 StaticBodies im Spiel,
+also 62 % des Jolt-Limits von 10 240. Nach dem Fix: 1 052 Bodies.
+
+**Abnahme:** `tests/test_transit_network.gd` (9 Tests) — Bahnsteigtiefe per
+Raycast, Jolt-Budget, Aussparungsgeometrie, echter `CharacterBody3D` laeuft
+6 m weit bis unter die Strasse (−8,1 m) und wieder herauf.
+
+### 3.2 Tag/Nacht, Wetter und Spielstand — ERLEDIGT
+
+14 GitHub-Addons geprüft, **drei** eingebunden, **elf** verworfen (Begründung
+je Paket in `ASSETS_LICENSE_MANIFEST.md` Abschnitt 2b).
+
+**Tag/Nacht (Sky3D, MIT).** `world_environment_setup.gd` baut jetzt optional
+Sky3D statt des statischen ProceduralSky. Zwei Fehler waren dabei lehrreich:
+`ClassDB.class_exists("Sky3D")` kennt keine GDScript-`class_name` (der Check
+war immer falsch), und `Node.new()` + `set_script()` wird von Godot abgelehnt,
+weil Sky3D von `WorldEnvironment` erbt. Die Ortsangaben liegen auf dem
+**Kindknoten** `TimeOfDay` — `sky.set("latitude", …)` lief ins Leere, die Sonne
+stand mit dem Addon-Standard in Vietnam. Jetzt 52,52 N / 13,40 O, UTC +1.
+
+**Wetter (eigener Code).** `weather_system.gd`: Regen, Sturm, Schnee, Nebel,
+deterministisch aus einem Seed. Kein Addon — die geprüften „Lite"-Varianten
+sagen in ihrer eigenen README, dass Übergänge, Forecast und Gameplay-Hooks
+Bezahlfunktionen sind.
+
+**Spielstand (eigener Code).** `save_system.gd`: JSON in `user://saves/`,
+F5/F9 im Spiel wählbar, jede Zahl beim Laden begrenzt. Kein `.tres`, weil ein
+fremder Spielstand dort Code ausführen könnte.
+
+**Performance:** Sky3D +1 Draw Call (137 → 138), +8 Nodes, +165 ms Aufbau.
+Wetter im Trockenen: 0 Draw Calls. Regen (Sturm, 600 Partikel): +0,21 ms/Frame.
+
+Nachweise: `tests/test_day_cycle.gd` (4), `tests/test_weather_system.gd` (6),
+`tests/test_save_system.gd` (6) — 192 Tests / 3 120 Asserts grün.
+
+### 3.3 Verbindungsgang Schacht → Bahnsteig — ERLEDIGT
+
+Bisher endete jeder Abstieg auf einem Podest ohne Anschluss: Schacht und
+Bahnsteig waren zwei getrennte Bauwerke. Jetzt hängt an jedem Zugang ein Gang.
+
+**Datenlage zuerst geklärt.** Der Datensatz liefert nur Bahnsteig-*Mitten*
+(belegt über ein Einmal-Skript „U2|Bahnsteig U2" = 2 Punkte mit 1174,9 m
+Spanne). Frühere Annahme „volle Endpunkte im Datensatz" war falsch. Die Achse
+wird daher über `GROUP_RADIUS 20,0` aus den Mitten gruppiert und mit
+`PLATFORM_AXIS_MAX 120,0` als **dokumentierte Annahme** halbiert.
+
+**Gemessene Fehler auf dem Weg** (jeder kostete einen Testlauf):
+
+| Fehler | Messung | Ursache |
+|---|---|---|
+| Zugänge ohne `line` nie verbunden | 0 Gänge bei 171 Schächten | Schleifenfilter `line != ""` |
+| 1175-m-Achse quer durch Berlin | 140 von 171 Zugängen > 60 m entfernt | Mitten als Endpunkte gelesen |
+| Gang 337 m neben dem Schacht | Box bei x = 363 statt 336 | Weltkoordinate am lokalen Body |
+| Körper blieb bei −2,1 stehen | Gangboden unter Podestboden | volle Box als Gang |
+| Körper blieb bei −2,76 | Podest 1,8 m breit | Wendefläche fehlte |
+| Körper blieb bei −6,95 | Wand über der Mündung | kein Durchlass |
+| Körper blieb bei −8,10 | Stirnwand im Weg | Wand am Podestende |
+| Index zeigte auf falschen Schacht | Gang 1412 m entfernt | `find_children` sortiert nach Namen |
+
+Der letzte Punkt ist der lehrreichste: `ShaftBody_10` sortiert vor
+`ShaftBody_2`. Die Namen sind jetzt dreistellig (`ShaftBody_%03d`), und das
+Gangziel steht in `gang_targets[]` **parallel zu** `shaft_positions[]` statt in
+einer eigenen Liste, die auseinanderlief.
+
+**Ergebnis:** 171 Schächte, **25 Verbindungsgänge**, **0 ohne Gang**,
+180 StaticBodies. Ganglänge 23,7 / 33,9 / 65,2 m (min/median/max).
+
+**Begehbarkeit nachgewiesen, nicht behauptet.** `test_gang_zum_bahnsteig_ist_
+begehbar` setzt einen CharacterBody3D auf die Straße, läuft die Rampe hinunter,
+über das Podest und durch den Gang: **44,5 m in Z**, am Ende 5 m vor der
+Bahnsteigmündung, ohne einen einzigen Fall unter das Bahnsteigniveau.
+
+**Performance:** alle 25 Gänge in **einem** MultiMesh (Länge über die
+Transform-Skalierung). Erste Fassung mit einem MultiMesh je Länge kostete
+22 Draw Calls (160 statt 138) — jetzt **139 Draw Calls, 4 681 Nodes**.
+
+Nachweise: `tests/test_transit_network.gd` (13 Tests), 193 Tests /
+3 129 Asserts grün, `gdlint` sauber.
+
+**Beschilderung.** Jeder Zugang trägt ein Schild mit Linie, Fahrtrichtung und
+Zugangsart („U5 > Ost (504|97) [Aufzug]"). 63 von 171 Zugängen kennen ihre
+Linie; die übrigen 108 liegen laut Datensatz weiter als 60 m von jeder
+Bahnsteigachse entfernt und zeigen ehrlich „U-Bahn", statt eine Linie zu raten.
+
+171 `Label3D` wären 171 Draw Calls, deshalb ein **Pool von 12** Labels, der
+beim Laufen auf die nächsten Zugänge verteilt wird (`SIGN_RANGE 28 m`).
+Gemessen: 139 Draw Calls mit Beschilderung, `label3d_instances 0` in der
+Bench (kein Spieler in der Szene → Pool aus).
+
+Nebenbei aufgefallen: die Bench-Draw-Call-Schätzung zählte `Label3D` gar nicht
+mit — jetzt in `label3d_instances` getrennt ausgewiesen. Und
+`tools/dump_parcels.gd` hatte seit einem früheren Commit einen
+`gdlint`-Verstoß (`__WB`), der nie auffiel, weil nur `scripts/` und `tests/`
+geprüft wurden.
+
+Nachweise: `tests/test_transit_network.gd` (15 Tests), **195 Tests /
+3 307 Asserts grün**, `gdlint` sauber für `scripts/`, `tests/`, `tools/`.
+
+### 3.4 Static Mesh Merger auf GLB-Chunks — ERLEDIGT
+
+Zuerst gemessen, wo überhaupt Einzelmeshes stehen. Ergebnis im laufenden Spiel
+nach 4 s: **77 von 126 sichtbaren `MeshInstance3D` waren einzelne Gebäude**
+(`B_altbau_*`, `B_klinker_*`, `B_beton_*`). Der Grund: die *prozeduralen*
+Chunks bauen ihre Gebäude als MultiMesh, die *gebackenen* GLB-Chunks kommen
+mit einer `MeshInstance3D` je Gebäude aus dem Blender-Export.
+
+**Eingebaut:** `scripts/world/chunk_merger.gd` fasst die Einzelmeshes eines
+Chunks über den Static Mesh Merger zu **einem** Mesh je Material zusammen
+(`ChunkStreamer.merge_chunks`, abschaltbar). Der Halter bekommt die **inverse
+Welttransform** des Chunk-Knotens: der Merger backt Welttransformationen in die
+Vertices, ohne Gegenrechnung wäre die Stadt um die Chunkposition gesprungen.
+
+**Ergebnis (Bench):**
+
+| | vorher | nachher |
+|---|---|---|
+| Draw Calls | 139 | **65** |
+| `mesh_by_chunks` | 83 | **9** |
+| Nodes | 4 694 | 4 620 |
+| `process_frame_avg` | 6,869 ms | 6,765 ms |
+| `main_scene_build` | 694 ms | 764 ms (+70 ms) |
+
+Im laufenden Spiel nach 4 s: 58 statt 132 sichtbare Einzelmeshes. Der Aufpreis
+beim Chunk-Aufbau (~8 ms je Chunk) fällt einmalig an, die Draw Calls dauerhaft.
+
+**Was der Merge NICHT anfasst:** die Kollision. Sie läuft über
+`ChunkCollision.attach()` mit eigenen StaticBodies und bleibt unberührt —
+`test_kollision_bleibt_erhalten` prüft das mit einem Strahl vor und nach dem
+Merge (gleiche Aufschlaghöhe). Knoten mit Kindern (LOD-Ketten) und Knoten mit
+Skript werden **samt Teilbaum** übersprungen; eine erste Fassung verschmolz das
+Kind-Mesh trotzdem und verlor dessen Geometrie (gemessen: 10 statt 9).
+
+Nachweise: `tests/test_chunk_merger.gd` (4 Tests). Stand damals 199 Tests /
+3 325 Asserts — heute **249 Tests / 4 737 Asserts** (33 Testdateien) grün,
+davon 27 „Pending" (gebackene Chunks fehlen im frischen Klon, siehe
+`assets/README.md`), 0 Engine-Fehler, `gdlint` sauber.
+
+### 3.7 Berlins echtes Nachtleben — ERLEDIGT
+
+Der Auftrag war, das reale Nachtleben der Stadt ins Spiel zu holen. Vorher gab
+es keines: `grep -rEi "club|bar|nachtleben|party"` in `scripts/` und `data/`
+ergab null Treffer, und auch kein begehbares Gebaeude (`interior|begehbar` = 0).
+Die Stadt war reine Fassade.
+
+**Ergebnis:** 17 echte Orte an ihren Adressen, sieben Partymeilen, zehn Clubs mit
+**4 638 m2 begehbarer Innenflaeche**.
+
+| Aspekt | Entscheidung | Begruendung |
+|---|---|---|
+| Massstab | **1:6** | Echte Adressen bei 1:1 sprengen die 1,5-km-Welt (Sisyphos 4,7 km). Ein Sweep ueber fuenf Massstaebe zeigte: erst 1:6 passt alles hinein. Richtung bleibt echt, Wege gestaucht. |
+| Koordinaten | aus Adressen gerechnet, nicht getippt | `tools/build_nightlife.py` mit demselben Geo-Anker wie `build_transit_stops.py`; Test prueft PLZ gegen Bezirk |
+| Innenraeume | Geometrie-Beschreibung ohne Physik (`InteriorSpace`) | testbar ohne Renderer; der Builder baut daraus Meshes/Bodies |
+| Watergate | bleibt leeres graues Gebaeude | geschlossen am 31.12.2024 — Clubsterben ist Teil der Stadt |
+| Nacht | echte `open_days` je Ort | Samstag 00:00: 16 von 17 offen. Ein Spieltag = 96 min, die Woche laeuft mit. |
+| Tuer | Text im HUD, **kein** Wuerfel | Berghains Auswahlregel ist unbekannt; ein zufaelliges "abgelehnt" waere erfunden |
+| Reservierung | Clubflaeche sperrt Parzellen + Dach-Regel | sonst steht Berghain in einem Wohnhaus. Gemessen: 2 Haeuser im Club der Visionaere, auf 3,6 m gekappt (Hinterhof-Logik) |
+
+Der wichtigste Nebeneffekt war ein Fehler, der schon vorher da war: der
+Parzellen-Generator in Godot und `tools/build_chunks.py` liefen **nicht**
+identisch (Zufallsfolge durch einen frueheren `can_build_at`-Test verschoben).
+Erst nach drei Korrekturen: **747 = 747 Gebaeude, 0 abweichende Chunks**.
+`tests/test_nightlife_bake_sync.gd` ruft das Python-Modul direkt auf und haelt
+die Zahl dauerhaft.
+
+Belebung (nachgezogen): Tresen mit `E`, 6 EUR pro Getraenk und ein
+angeheiterter Spieler (`add_buzz`, Kamera-Roll + traegere Maus + langsamer),
+sowie Menschen, die mit der Nacht kommen — Samstag 00:00: 82 in neun offenen
+Clubs, mittags null. Sie sind bewusst **keine** `HumanoidActor` (Skelett +
+20 Physikbodies je Figur waeren ~3 200 Koerper), sondern schlanke
+`CharacterBody3D` auf derselben Kollisionsebene — schiessbar wie alles andere.
+
+Offen bleibt: keine Tuer-Mechanik (bewusst: die Auswahlregel ist unbekannt),
+keine echte Musik/Hoerprobe, keine Sitzmoeglichkeiten oder Garderobe.
+
+### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur — ERLEDIGT
+
+Frage war: sind die zwei leeren Blockmitten (753 statt 763 Gebäude) gewollt
+oder ein Artefakt der Ursprungs-Korrektur?
+
+**Antwort: gewollt.** Gemessen über alle 100 Chunks sind genau zwei unbebaut
+(`1_7` und `7_2`) — und beide stehen so in `WorldBuilder.is_park()`:
+
+```
+func is_park(cx: int, cy: int) -> bool:
+	# Zwei gruene Lungen im Startsektor (bewusst asymmetrisch).
+	return (cx == 1 and cy == 7) or (cx == 7 and cy == 2)
+```
+
+Aufgeschlüsselt: `7_2` liegt mit 10 von 25 Stichproben im Flussbett (doppelt
+erklärt), `1_7` hat weder Wasser noch Fluss — reiner Park. Kein Artefakt.
+
+Statt der geforderten Sichtprüfung per bpy-Rendering (dafür bräuchte es das
+Blender-Wheel, und ein Bild beweist keine Zahl) steht die Aussage jetzt als
+Test: `tests/test_parcel_density.gd` prüft, dass genau zwei Chunks leer sind,
+dass beide Parks sind, dass in keinem Park etwas steht, dass die Summe 753
+bleibt und dass der Parkboden über dem Wasser liegt.
+
+### 2.4 LoD2-Daten wirklich einspielen — erledigt (Alternative zur blockierten Quelle)
+
+Der amtliche Weg war blockiert: `gdi.berlin.de` liefert den ATom-Feed für die
+1×1-km-LoD2-Kacheln, die Sandbox kommt dort nicht raus. Statt den Punkt als
+blockiert stehen zu lassen, gibt es jetzt eine **Alternative**:
+
+* **Quelle:** `kylemichaelreaves/berlin-architecture-geometry`,
+  `out/map-buildings.geojson` (1 295 896 B, 2 521 Features). Über
+  `api.github.com` → `git/blobs/<sha>` geholt (Dateien > 1 MB liefern über
+  `contents` keinen Inhalt).
+* **Lizenz:** LoD2-Teil = **Datenlizenz Deutschland Zero 2.0** (keine
+  Pflichten). Die 166 `hero-*`-Features im selben Datensatz sind OSM/ODbL
+  (share-alike) und wurden **verworfen**.
+* **Reprojektion:** `tools/lod2_reproject.py` (WGS84 → EPSG:25833, `pyproj`),
+  `--selftest` prüft Alexanderplatz auf ±1 m, `--anchor-bake` verschiebt den
+  Satz auf den Weltanker, `--min-area` filtert Artefakte.
+* **Ergebnis:** `data/lod2_buildings.geojson`, **364 echte Grundrisse**,
+  4,9 × 3,2 km, Flächen 10–17 059 m² (Median 261 m²), Höhen 4,3–63,0 m
+  (Median 19,3 m).
+
+**Der Datensatz war zu 85 % Müll — das fiel erst durch Nachmessen auf.** 1 991
+der 2 355 Features sind Fragmente von je ~2,4 m², verstreut über 3 × 3 km; ihre
+`footprint_m2`-Eigenschaft behauptet dagegen bis zu 3 311 m². Geometrie und
+Eigenschaften passen bei 174 Features nicht zusammen (Faktor > 2). Das sind
+Extraktionsartefakte, keine Gebäude: in Berlin gibt es keine 2,4-m²-Häuser, und
+Garagen liegen bei 15–20 m². Der Konverter verwirft sie mit `--min-area 10`
+(Default). Ohne den Filter lag der Median-Grundriss bei 2,4 m² und die
+Median-Höhe bei 3,0 m — mit Filter 261 m² und 19,3 m.
+* **Lizenz pro Feature:** jedes Feature trägt `license: DL-DE-Zero-2.0` —
+  nicht nur der Dateikopf. Sobald ein Datensatz aus mehreren Quellen kommt,
+  ist die Dateiebene zu grob.
+
+**Der Datensatz ist ein Auszug, kein Vollbestand.** Nach dem Artefaktfilter
+bleiben 364 Gebäude auf 4,9 × 3,2 km. Für die **tatsächlich spielbare**
+1,5 × 1,5 km = 2,25 km² große Welt gemessen:
+
+| Kennzahl | Wert |
+|---|---|
+| echte LoD2-Gebäude in der Spielwelt | **119** von 364 |
+| Grundfläche gesamt | 100 969 m² = **4,5 %** der 2,25 km² |
+| Median-Grundriss | 235 m² |
+| im Bake platziert | 119 in **29** von 100 Chunks |
+| nach Fluss-/Platzfilter insgesamt | 346 Gebäude (18 verworfen) |
+
+> **Korrektur 2026-12-01.** Hier standen „64 Gebäude / 6,1 % der 1 km² /
+> 81 Chunks" — drei Zahlen, die alle aus derselben falschen Annahme kamen:
+> einer 1-km²-Welt mit 100-m-Chunks. Die Welt war damals 1,5 km breit
+> (`CHUNK_SIZE = 150`, `GRID_DIM = 10` → 2,25 km²). Der Fehler steckte auch im
+> Test (`const CHUNK_SIZE := 100.0`), weshalb er sich selbst bestätigte.
+>
+> **Nachtrag 2026-12-03:** Diese Messung gilt für die alte 1,5-km-Welt. Bei
+> 1:1 (`CHUNK_SIZE = 250`, `GRID_DIM = 174`, 5 762 gültige Chunks) muss die
+> LoD2-Abdeckung neu gemessen werden — die 364 Gebäude des Auszugs verteilen
+> sich auf 4,9 × 3,2 km mitten in einer 43 × 38 km großen Stadt.
+
+**Gefundener Platzierungsfehler (2026-12-01).** `_load_lod2()` rechnete die
+Chunk-lokale Position ohne die halbe Chunkbreite, die `chunk_to_world()`
+genau wegen der Straßen auf den Chunk-Kanten hat. Folge: **252 von 348**
+LoD2-Gebäuden standen genau **75 m** neben ihrer Chunk-Platte, also in der
+Nachbarzelle. Am GLB war das nicht zu sehen, weil Boden, Wasser und Gebäude
+denselben Versatz trugen — sichtbar war nur, dass Häuser über Chunk-Kanten
+hingen (gemessen **97** Gebäude). Aufgefallen ist es erst beim Bau eines
+Draufsicht-Renders (`tools/render_lod2_overview.py`), der den Datensatz gegen
+den Boden legt statt gegen die Gebäude.
+
+Behoben durch `to_chunk_local()` als **einzigen** Umrechenweg (vorher stand
+die Subtraktion an zwei Stellen und driftete). Danach: 0 Gebäude außerhalb
+ihrer Platte, 36 statt 97 mit Kantenüberstand, und ein Nebenbefund fiel mit
+weg — zwei Häuser standen mitten auf der Spree, weil der Bake `is_river_only()`
+nutzte (erlaubt Fluss **unter Brücken**, richtig für Fußgänger, falsch für
+Bauten); jetzt `is_river()`.
+
+`test_lod2_bake_consistency` prüft seither: alle Gebäude-Mitten in ±75 m
+(**rot** gegen die alte Bake-Ausgabe, 89 Verstöße), kein Haus überwiegend
+über einer `Water_*`-Fläche, und die Konstanten 150/750.**
+
+**Alternativen geprüft, keine bessere gefunden.** Systematisch durchsucht:
+GitHub (`berlin lod2`, `berlin gebaeude geojson`, `alkis berlin geojson`),
+npm (`lod2`, `citygml`, `geojson buildings`, `osm buildings berlin`). Der
+einzige weitere LoD2-Fund ist `Klotzkette/isometric-berlin` — ein
+isometrischer Viewer für das Regierungsviertel (≈ 2,5 km²), dessen Daten als
+`.json.gz`-Pakete pro Bauwerk vorliegen (`NOASSERTION`-Lizenz), ohne
+GeoJSON-Flächengeometrie und ohne nutzbaren Vollbestand. Kein Ersatz. Deshalb wird die prozedurale Bebauung **nicht
+ersetzt, sondern ergänzt** (`parcels_for_chunk`): LoD2 zuerst, dann die
+prozeduralen Parzellen, deren Mitte in keinem LoD2-Grundriss liegt. Ersetzen
+dünnte die Stadt aus — gemessen fiel Chunk (4,5) von 8 auf 1 Gebäude.
+Ergebnis: **753 → 858 Gebäude**, 29 von 100 Chunks mit echten Footprints.
+
+**Konflikt mit dem älteren Weltlayout.** Das synthetische Raster ist älter als
+die echten Grundrisse. Gefiltert wird nur, wo das Layout **Physik** hat:
+Fluss (14 Gebäude) und Alexanderplatz (0). Straßen bewusst **nicht** — 589 von
+2 355 Gebäuden „liegen auf der Straße", das ist ein Artefakt der Nicht-
+Deckung, kein Konflikt; Straßen sind flach. Der volle `can_build_at()`-Filter
+würfe 603 Gebäude weg (26 %).
+
+Ohne diesen Filter brach die zentrale Kollisionszusicherung: ein LoD2-Dach lag
+**26,57 m über der Spree** an (−150, −353), `ground_height()` sagte Wasser.
+Jetzt prüft `tests/test_lod2_bake_consistency.gd` direkt am GLB, dass kein
+Gebäude-Node über einer `Water_*`-Fläche liegt — nicht am Filtercode, also
+auch gegen Filterfehler robust.
+
+**Abgrenzung Bake ↔ Laufzeit.** `chunk_streamer` bevorzugt
+`worlds/chunks/*.glb`; `WorldBuilder.get_parcels()` ist nur der Fallback und
+kennt LoD2 nicht. Deshalb bleibt `test_parcel_density` bei **753** (reine
+Fallback-Referenz), und der neue Test hält fest, dass alle 100 GLBs gebacken
+sind und jeder LoD2-Chunk eine GLB hat. Vorher war genau diese Lücke offen:
+ein Bake ohne LoD2 wäre unbemerkt geblieben.
+
+**Was von der Abnahme erfüllt ist:** Kollision deckt alle Grundrisse
+(`test_lod2_bake_consistency`), keine Gebäude über Wasser, alle LoD2-Chunks
+gebacken, **jedes Gebäude steht in seiner Chunk-Platte** (seit 2026-12-01
+auch geprüft, nicht nur behauptet).
+
+**Was noch fehlt:** der *visuelle* Beleg. Alle bisherigen Prüfungen sind
+Zahlen am GLB. `tools/render_lod2_overview.py` rendert eine Draufsicht der
+gebackenen Chunks und legt die LoD2-Grundrisse deckungsgleich darüber — damit
+ist „steht an seinem Platz" am Bild ablesbar statt an Koordinaten.
+
+**Was offen bleibt:** „Gebäudezahl weicht < 5 % von der amtlichen Statistik
+ab" ist mit diesem Auszug nicht erfüllbar — 23 statt ~2 000 Gebäude/km². Dafür
+bräuchte es den amtlichen Vollbestand (`gdi.berlin.de`, in der Sandbox
+gesperrt). Die Abnahme ist damit **nicht** erfüllt; erfüllt ist „LoD2-Gebäude
+sind echt, vermessen und stehen an ihrem Platz".
+
+---
+
+### 3.8 Was die 1:1-Umstellung im Untergrund kaputtgemacht hat — ERLEDIGT
+
+Nach dem Maßstabswechsel auf 1:1 waren 38 Tests „pending" (fehlende GLBs) statt
+rot. Nach dem Bake kamen **drei echte Fehler** zum Vorschein, alle gemessen:
+
+| Befund | Messung | Ursache |
+|---|---|---|
+| Jolt-Limit gesprengt | „Failed to create underlying Jolt Physics body … Maximum is 10240" | 8 024 Aussparungen; jeder Bodenstreifen lief durch alle Rechtecke |
+| 272 Bodenboxen je Chunk | Schwelle war 200; 27 200 für 100 Chunks | dieselben Aussparungen zerschnitten jeden Streifen in Bänder |
+| 2 Props unter dem Boden | y < −1,0 bei 1 049 Props | 55 m breites Band ohne Kollision |
+
+**1. Aussparungen indiziert.** `carve_rects` (8 024 Rechtecke) bekommt einen
+räumlichen Index über 100-m-Zellen (`ChunkCollision.carve_near()`). Ein
+Bodenstreifen sieht damit 1–4 statt 8 024 Rechtecke. Der Index wird über
+`_carve_version` und die Listenlänge invalidiert — nötig, weil Tests
+`carve_rects` direkt zuweisen und der Index sonst stehen bleibt (gemessen:
+0 von 208 Treffern, die Rampe fehlte im Kollisionstest).
+
+**2. Schächte nur im Radius.** `TransitNetwork.BUILD_RADIUS = 900 m`;
+`ensure_around()` baut alle 2 s nach, was der Spieler zu Fuß erreicht. Vorher
+lagen alle 8 024 Bodies auf einmal in der Welt.
+
+**3. Band nicht mehr ganz verworfen.** `_add_ground()` hatte ein
+`if is_river(wx, wz): continue` — es warf das ganze 62,5-m-Band weg, sobald
+seine *Mitte* im Fluss lag (Fluss 110 m breit, selten bandbündig). An x = 918
+fehlte so das Band z 437,5..500, obwohl der Fluss erst bei 492,5 beginnt.
+Ausgespart wird jetzt ausschließlich über `_river_spans()` an den echten
+Flusskanten.
+
+**Nebenbefund:** `chunk_generator._build_ground()` legte zusätzlich eine
+250 × 250-m-Platte über den Chunk — sie deckte die Zugangsgräben wieder zu
+(Ray in die Grabmitte: 0,00 m statt −1,2 m). Sie kommt jetzt aus
+`ChunkCollision._add_ground()`.
+
+**Bodengranularität:** `GROUND_STRIP` 10 m → 25 m. Die Spree ist 110 m breit,
+ihre Krümmung auf 25 m liegt weit unter 1 m — die feinere Auflösung kostete
+nur Bodies.
+
+Nachweise: `tests/test_chunk_collision.gd` (8), `test_transit_network.gd` (13),
+`test_transit_ride.gd` (10), `test_repo_hygiene.gd` (7). Gesamtsuite
+**497/516**; die 8 verbleibenden sind die schon vorher roten (Fluss/Brücken,
+Texturen, LOD2-Bake, `test_gang_zum_bahnsteig_ist_begehbar`) — geprüft durch
+`git stash` und Gegenprobe auf dem Basisstand.
+
+---
+
+## 3. Bewusst NICHT geplant
+
+* **Multiplayer.** Kein Bedarf, und die Physik-Architektur (Jolt, Ragdolls,
+  feste Autoloads) ist nicht darauf ausgelegt.
+* **Echte Sprachausgabe / Dialoge.** `AudioDirector` synthetisiert; alles
+  andere bräuchte Assets, die es im Repo nicht gibt (und nicht geben soll).
+* **Mehr Gewalt als Dismemberment.** Das Spiel hat eine klare Grenze: Ragdoll,
+  Blut, Abtrennen — aber keine Folter-Mechaniken. Die Postal-2-Vorbilder in
+  Abschnitt 1 sind bewusst die **harmlosen** (Pinkeln, Feuer, Skateboard).
+* **Fotorealistische Texturen.** CC0-prozedural, 600×600, das bleibt.
+
+---
+
+## 4. Reihenfolge (Vorschlag)
+
+1. ~~**2.1 MultiMesh-Props**~~ — **erledigt** (130 → 120 Draw Calls, gemessen).
+2. ~~**1.1 Ego-Ansicht**~~ — **erledigt** (3,40 m ↔ 0,00 m, Blickachse `dot = 1,00`).
+3. ~~**1.2 Pinkeln**~~ — **erledigt** (2,51 s Strahl, 6 Pfützen, +1 Stern öffentlich).
+4. ~~**1.3 Brennbare Spur**~~ — **erledigt** (6 m/s, 8 s, Kettenreaktion über `apply_hit`).
+5. ~~**1.4 Skateboard**~~ — **erledigt** (1,8× Tempo, Feder-Schlepp 0,7–0,9 m).
+6. ~~**2.2 Brücken/Fluss**~~ — **erledigt** (Wasser −1,2 m, Deck 0,0 m, 0 Lücken).
+7. ~~**3.1 Untergrund**~~ — **erledigt** (329 Zugangspunkte, 171 begehbare
+   Graeben, 137 statt 5 722 Draw Calls).
+8. ~~**3.2 Tag/Nacht, Wetter, Spielstand**~~ — **erledigt** (drei MIT-Addons,
+   Wetter und Spielstand selbst; 138 Draw Calls, Regen +0,21 ms).
+9. ~~**3.3 ÖPNV benutzbar**~~ — **erledigt**: `TransitRide` hält an den
+   gebauten Bahnsteigen, Ein-/Aussteigen mit F, Bremsformel (Abweichung
+   < 5 cm am Halt), Wenden am Linienende, Stationen zählen für Missionen.
+   Vorher war das Netz reine Kulisse (0 Treffer für `board|ride|passenger`).
+10. ~~**3.4 Gang-Rekrutierung**~~ — **erledigt**: bis zu 3 Mitglieder,
+    700 EUR je Kopf, Folgen über `set_nav_direction`, Mitkämpfen nur bei
+    Fahndung, HUD-Leiste. Vorher: 0 Treffer für `crew|recruit|gang_member`.
+11. ~~**3.5 Grafik: PBR + HDRI**~~ — **erledigt**: 7 ambientCG-Sets
+    (Color/Normal/Roughness, 2K → 512 px, 1,37 MB) und 2 Poly-Haven-HDRIs,
+    CC0 über `asset_fetch.py --targets pbr_berlin`. Vorher: nur prozedurale
+    256-px-Kacheln **ohne Normal** — gemessen `normal_enabled=false` auf
+    Boden, Pflaster und Fassade.
+12. **3.6 Missionen: Sequenzen für Heists** — das Missionssystem kann jetzt
+    Ereignisse (`ride_transit`, `survive_wanted`, `earn_money`) und Zustände
+    (`recruit_gang`), aber keine mehrstufigen Ketten mit Bedingungen zwischen
+    den Schritten. Das ist die Voraussetzung für Heists und der nächste
+    sinnvolle Schritt.
+13. **2.3 / 2.4** — Aufräumen und Daten, wenn Kapazität da ist.
+
+Jeder Punkt wird erst begonnen, wenn der vorherige **gemessen** abgenommen ist.
+Ein Feature, das nur im Code steht, zählt nicht.
+
+---
+
+## 5. Release-Pfad — ERLEDIGT (Stand: 249 Tests / 4 737 Asserts)
+
+Drei Blocker, alle drei gefunden, weil der *frische Klon* geprüft wurde und
+nicht der Arbeitsbaum:
+
+| Blocker | Wirkung | Behebung |
+|---|---|---|
+| `buses/default_bus_layout` zeigt auf gitignorierte, nirgends erzeugte Datei | **kein Ton im Release**, Tests trotzdem grün | `audio_director.gd::_ensure_sfx_bus()` legt den Bus zur Laufzeit an |
+| `scaling_3d/mode=1` (FSR1) im Mobile-Renderer | Godot verwirft den Modus bei jedem Start; `scale = 0.85` (der dokumentierte Performance-Hebel) wirkt nicht | `mode=0` (Bilinear) + Test Renderer × Upscaler |
+| `export_presets.cfg` gitignored, `geojson` ist für Godot ein `TextFile` | Release hätte **ohne LoD2** gebaut, mit prozeduralen Ersatzgebäuden | `export_presets.example.cfg` mit `include_filter` |
+
+Gemeinsam ist allen drei: eine Konfiguration, die niemand liest, ein Log, das
+niemand liest, eine Suite, die beides nicht abdeckt. Deshalb sind die
+Gegenmaßnahmen Tests, nicht Kommentare:
+
+* `test_projektdatei_verweist_nur_auf_vorhandene_pfade` — jeder `res://`-Pfad
+  in `project.godot` gegen das Dateisystem,
+* `test_sfx_bus_existiert_und_die_pool_player_haengen_daran`,
+* `test_projektdatei_setzt_keinen_upscaler_den_der_renderer_verwirft`,
+* `test_export_vorlage_nennt_alle_laufzeit_daten`.
+
+### Missionen: startbar und abschließbar
+
+Zwei Löcher derselben Klasse wie oben — Funktionalität, die im Code steht und
+im Spiel nie erreicht wird:
+
+* **`start_mission()` ohne Aufrufer.** Vier Aufträge in `data/missions.json`,
+  vollständiges `MissionSystem`, keine Möglichkeit sie zu starten. Jetzt
+  TAB-Auftragsauswahl im HUD (`toggle_mission_menu()`), Liste aus
+  `available_missions()`, Klick startet.
+* **`steal_vehicle` ohne Melder.** `taxi_wars` verlangt es, gemeldet wurden nur
+  `kill_count`/`dismember_count`. Jetzt an `player.entered_vehicle` gehängt.
+
+Nachweise: `test_missionsmenue_listet_und_startet_einen_auftrag`,
+`test_steal_vehicle_ziel_ist_erreichbar` (nimmt den echten Signalweg, nicht
+`report_event` — ein Test gegen die Methode wäre grün geblieben).
+
+### Missionsfortschritt im Spielstand
+
+`GameState.missions` wurde gespeichert und geladen, `MissionSystem.completed`
+nie daraus gefüllt — nach F9 waren alle Aufträge wieder offen. Beim Reparieren
+zeigte sich, dass `start_mission()` auch `completed` nicht prüfte: **320 € pro
+Klick**. Jetzt `restore_from_game_state()` (aus `setup()` und nach jedem
+Laden) plus Wiederhol-Sperre.
+
+Nachweise: `test_abgeschlossene_missionen_ueberleben_das_laden`,
+`test_abgeschlossene_mission_ist_nicht_wiederholbar`.
+
+### Ziele und Höhen gegen die echte Geometrie
+
+* `taxi_wars` zeigte auf (150, 1, 50) — die Taxi-Routen laufen nur auf jeder
+  **zweiten** Chunk-Kante (`range(0, count, 2)`), bei z = 50 ist die nächste
+  Achse 100 m weg. Ziel jetzt (150, 1, 150). Der erste Fix (z = 75) war falsch
+  und wurde vom neuen Test in derselben Minute widerlegt.
+* LoD2-Höhen gingen ungeprüft in den Bake: min 1,9 m, max 63,0 m über 364
+  Gebäude. Jetzt auf 3–90 m geklemmt.
+
+Nachweise: `test_ziele_liegen_nicht_abseits_der_fahrbahn`,
+`test_lod2_hoehen_sind_im_gebaeckten_chunk_begehbar`.
+
+### Waffenbalance gemessen, nicht gelesen
+
+Feuerraten im echten Spiel gemessen: Machete 131 DPS gegen Pistole 39 und
+Schrotflinte 34 — der Nahkampf war die beste Fernkampfwaffe. Feuerrate und
+Schaden lagen in zwei getrennten Tabellen. Jetzt eine Tabelle, alle drei
+Schusswaffen bei 100 DPS.
+
+Dabei zwei weitere Defekte gefunden: der Cooldown-Timer lief in
+`_physics_process` statt `_process` (gegengemessen: 14,49/s statt 7,69/s bei
+doppeltem Timer), und der Spielstand überschrieb beim Laden das komplette
+Waffen-Dictionary samt Schaden.
+
+Nachweis: `test_feuerrate_entspricht_den_waffendaten`,
+`test_schusswaffen_sind_staerker_als_der_nahkampf`,
+`test_laden_ueberschreibt_nur_die_munition_nicht_das_ganze_wafficht`.
+
+**Was ein Export aus dem frischen Klon bewusst nicht enthält:**
+`worlds/chunks/` (prozeduraler Fallback), `assets/textures/`,
+`assets/audio/`. Gemessen: PCK 2 406 568 B mit `include_filter` +
+`exclude_filter="tests/*"`, 0 `res://tests/` im Log. Details in
+`RUN_AND_OPTIMIZE.md`, Abschnitt 5b.

@@ -1,0 +1,276 @@
+{
+  "version": 1,
+  "note": "Waffen, Aufsaetze und Werkbank-Rezepte. Reine Daten, keine Assets: jedes Modell entsteht prozedural in scripts/game/weapon_builder.gd. Quelle fuer Stats sind die `base`-Werte hier, nicht GameState.WEAPONS (das ist die Laufzeit-Kopie).",
+  "attachment_slots": [
+    "optic",
+    "muzzle",
+    "underbarrel",
+    "magazine",
+    "stock"
+  ],
+  "attachments": [
+    {
+      "id": "optic_reddot",
+      "name": "Red Dot",
+      "slot": "optic",
+      "craft_cost": 220,
+      "mods": {
+        "ads_fov_scale": 0.82,
+        "spread_deg": -0.35
+      },
+      "note": "Schnelles Zielen, kaum Zoom. Kleines Gehaeuse auf der Rail."
+    },
+    {
+      "id": "optic_scope",
+      "name": "Zielfernrohr 2.5x",
+      "slot": "optic",
+      "craft_cost": 480,
+      "mods": {
+        "ads_fov_scale": 0.45,
+        "spread_deg": -0.6,
+        "handling": -0.12
+      },
+      "note": "Starker Zoom, langsameres Handling."
+    },
+    {
+      "id": "muzzle_suppressor",
+      "name": "Schalldaempfer",
+      "slot": "muzzle",
+      "craft_cost": 640,
+      "mods": {
+        "noise_radius": 0.0,
+        "damage": -2.0,
+        "recoil": -0.25,
+        "handling": -0.05
+      },
+      "note": "Der eigentliche Gewinn: Polizei wird nicht alarmiert. Kostet etwas Schaden."
+    },
+    {
+      "id": "muzzle_compensator",
+      "name": "Kompenstator",
+      "slot": "muzzle",
+      "craft_cost": 300,
+      "mods": {
+        "recoil": -0.35
+      },
+      "note": "Rueckstoss runter, Laerm bleibt."
+    },
+    {
+      "id": "underbarrel_grip",
+      "name": "Vertikalgriff",
+      "slot": "underbarrel",
+      "craft_cost": 260,
+      "mods": {
+        "recoil": -0.2,
+        "handling": 0.08
+      },
+      "note": "Mehr Kontrolle, etwas schwerer."
+    },
+    {
+      "id": "underbarrel_laser",
+      "name": "Laser",
+      "slot": "underbarrel",
+      "craft_cost": 340,
+      "mods": {
+        "spread_deg": -0.9
+      },
+      "note": "Streuung fast weg, dafuer sichtbar."
+    },
+    {
+      "id": "magazine_extended",
+      "name": "Extended Mag",
+      "slot": "magazine",
+      "craft_cost": 380,
+      "mods": {
+        "ammo_bonus": 1.0,
+        "handling": -0.1
+      },
+      "note": "Doppeltes Magazin, langsameres Handling."
+    },
+    {
+      "id": "magazine_quick",
+      "name": "Quickdraw Mag",
+      "slot": "magazine",
+      "craft_cost": 300,
+      "mods": {
+        "handling": 0.18,
+        "cooldown": 0.04
+      },
+      "note": "Schnellerer Nachschub nach jedem Schuss."
+    },
+    {
+      "id": "stock_heavy",
+      "name": "Schwerer Schaft",
+      "slot": "stock",
+      "craft_cost": 320,
+      "mods": {
+        "recoil": -0.4,
+        "handling": -0.15
+      },
+      "note": "Liegt ruhig, ist traege."
+    },
+    {
+      "id": "stock_folding",
+      "name": "Klappschaft",
+      "slot": "stock",
+      "craft_cost": 280,
+      "mods": {
+        "handling": 0.22
+      },
+      "note": "Kompakt und schnell."
+    }
+  ],
+  "gunsmith_compatible": [
+    "pistol",
+    "shotgun",
+    "smg"
+  ],
+  "melee_parts": [
+    {
+      "id": "part_bat",
+      "name": "Baseballschlaeger",
+      "role": "handle",
+      "damage": 42.0,
+      "reach": 1.9,
+      "dismember": 0.35
+    },
+    {
+      "id": "part_pipe",
+      "name": "Stahlrohr",
+      "role": "handle",
+      "damage": 36.0,
+      "reach": 2.1,
+      "dismember": 0.25
+    },
+    {
+      "id": "part_mallet",
+      "name": "Schlegel",
+      "role": "handle",
+      "damage": 48.0,
+      "reach": 1.8,
+      "dismember": 0.4
+    },
+    {
+      "id": "part_broom",
+      "name": "Besenstiel",
+      "role": "handle",
+      "damage": 22.0,
+      "reach": 2.4,
+      "dismember": 0.1
+    },
+    {
+      "id": "part_knife",
+      "name": "Kuechenmesser",
+      "role": "head",
+      "damage": 26.0,
+      "reach": 0.5,
+      "dismember": 0.55,
+      "kind": "blade"
+    },
+    {
+      "id": "part_machete",
+      "name": "Macheteblatt",
+      "role": "head",
+      "damage": 34.0,
+      "reach": 0.9,
+      "dismember": 0.8,
+      "kind": "blade"
+    },
+    {
+      "id": "part_hatchet",
+      "name": "Beilkopf",
+      "role": "head",
+      "damage": 30.0,
+      "reach": 0.4,
+      "dismember": 0.6,
+      "kind": "blade"
+    },
+    {
+      "id": "part_nails",
+      "name": "Nagelbrett",
+      "role": "head",
+      "damage": 18.0,
+      "reach": 0.4,
+      "dismember": 0.2,
+      "kind": "spike"
+    },
+    {
+      "id": "part_taser",
+      "name": "Taser",
+      "role": "head",
+      "damage": 12.0,
+      "reach": 0.4,
+      "dismember": 0.0,
+      "kind": "shock"
+    },
+    {
+      "id": "part_grenade",
+      "name": "Handgranate",
+      "role": "head",
+      "damage": 95.0,
+      "reach": 0.3,
+      "dismember": 0.9,
+      "kind": "blast",
+      "single_use": true
+    },
+    {
+      "id": "part_torch",
+      "name": "Taschenlampe",
+      "role": "head",
+      "damage": 8.0,
+      "reach": 0.3,
+      "dismember": 0.0,
+      "kind": "light"
+    }
+  ],
+  "combo_rules": {
+    "note": "Jede Kombi = Griff + Kopf. Schaden = Griff + 0,6 * Kopf (das Aufsatzteil bringt Reichweite und Wirkung, nicht die volle Masse), Reichweite = Griff + halber Kopf, Abtrenn-Chance = Maximum der Teile, Cooldown = Griff + 0,08 s (die Kombi ist schwerer). Ein Teil mit `single_use` (Granate) macht die Kombi zur Einmalwaffe.",
+    "handle_cooldown": 0.42,
+    "light_handle_cooldown": 0.36,
+    "durability_hits": 40,
+    "head_damage_factor": 0.6,
+    "extra_cooldown": 0.08
+  },
+  "known_combos": [
+    {
+      "id": "combo_spear",
+      "name": "Speer",
+      "handle": "part_broom",
+      "head": "part_knife",
+      "special": "thrust",
+      "note": "Reichweite ist der Punkt: 2,65 m gegen Nahkaempfer."
+    },
+    {
+      "id": "combo_nailbat",
+      "name": "Nagelschlaeger",
+      "handle": "part_bat",
+      "head": "part_nails",
+      "special": "bleed",
+      "note": "Mehr Abtrenn-Chance als der reine Schlaeger."
+    },
+    {
+      "id": "combo_shockhammer",
+      "name": "Schockhammer",
+      "handle": "part_mallet",
+      "head": "part_taser",
+      "special": "shock",
+      "note": "Betaeubt: Gegner bleiben stehen, statt zu fliehen."
+    },
+    {
+      "id": "combo_pipebomb",
+      "name": "Rohr-Bombe",
+      "handle": "part_pipe",
+      "head": "part_grenade",
+      "special": "blast",
+      "note": "Ein Schlag, dann ist das Rohr verbogen. Explosion mit Radius."
+    },
+    {
+      "id": "combo_axepole",
+      "name": "Axtstange",
+      "handle": "part_broom",
+      "head": "part_hatchet",
+      "special": "chop",
+      "note": "Leicht und schnell, aber wenig Masse."
+    }
+  ]
+}

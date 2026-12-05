@@ -1,0 +1,400 @@
+class_name NightlifeCrowd
+extends Node3D
+## Fuellt die Nachtleben-Innenraeume mit dem, was sie von leeren Boxen
+## unterscheidet: ein Tresen zum Bestellen und Menschen, die tanzen.
+##
+## Warum das ein eigener Knoten ist und nicht in `NightlifeBuilder` steckt:
+## der Builder laeuft EINMAL beim Start (`build()`), die Menschen muessen aber
+## mit der Tageszeit kommen und gehen. `NightlifeBuilder` liefert nur die
+## Grundrisse (`interiors_of()`); hier wird daraus Belebung.
+##
+## Was bewusst NICHT passiert: die Menschen sind keine `HumanoidActor`. Ein
+## vollstaendiger Koerper kostet einen Skeleton3D, ~20 `PhysicalBone3D` mit
+## je einem CollisionShape, Hitbox-Areas und einen Baum an Knochen-Meshes —
+## gemessen ist das der Grund, warum `MAX_ACTORS` in `mission_scene_builder.gd`
+## gedeckelt ist. Bei 10 Clubs x 14 Gaesten waeren das ~2 800 Physikkoerper,
+## und Jolt liegt bei 10 240. Ein feiernder Mensch ist hier ein Koerper aus
+## zwei Kapseln ohne Ragdoll: sichtbar genug, um den Raum zu lesen, und er
+## kostet nichts, was die Stadt nicht hat.
+##
+## Schiessbar sind sie trotzdem: `ActorStub` ist ein `CharacterBody3D` auf
+## Layer 3 (Charakterkapseln), dieselbe Ebene wie `HumanoidActor` — der
+## Trefferpfad im Spiel aendert sich nicht.
+
+signal nightlife_interacted(venue: Dictionary, kind: String)
+
+## So viele Gaeste hoechstens je Club. Berghain hat 1 500 Kapazitaet, aber das
+## ist eine Zahl aus der echten Welt, nicht aus dem Spiel — 120 Koerper in einem
+## 34-m-Saal sind schon mehr als das Auge braucht.
+const MAX_PER_CLUB: int = 16
+## Ab dieser Uhrzeit fuellt sich der Raum. `GameState.night_factor()` liefert
+## 0 am Mittag und 1 in der Nacht; darunter bleibt der Club leer.
+const CROWD_ON_NIGHT: float = 0.35
+## Wie weit der Tresen von der Rueckwand steht (m). Berliner Clubs haben die
+## Bar meist seitlich; hier steht sie hinten, weil der Grundriss das hergibt.
+const BAR_OFFSET_Z: float = 0.28
+const BAR_LENGTH: float = 6.4
+const BAR_HEIGHT: float = 1.12
+
+## Der Tresen je Club: Venue-ID -> Knoten mit `on_interact`-Meta.
+var counters: Dictionary = {}
+## Wie viele Koerper gerade in der Welt sind (Diagnose/Tests).
+var guests_alive: int = 0
+var _guests: Array[Node3D] = []
+var _hints_shown: Dictionary = {}
+## Wie oft die Belegung neu berechnet wird (s).
+const REFRESH_SECONDS: float = 5.0
+var _rng := RandomNumberGenerator.new()
+var _builder: Node = null
+
+
+func setup(builder: Node) -> void:
+	# Ohne Builder gibt es keine Grundrisse. `null` ist ein gueltiger Zustand
+	# (`NightlifeBuilder.enabled = false`), kein Fehler — gemessen ist `setup(null)`
+	# vorher abgestuerzt, weil `_apply_crowd` ungeprueft `builder.call()` nutzte.
+	if builder == null:
+		_builder = null
+		return
+	_builder = builder
+	_rng.seed = 20261201
+	_spawn_counters(builder)
+	_apply_crowd(builder)
+	if builder != null and builder.has_signal("club_entered"):
+		builder.club_entered.connect(_on_club_entered)
+
+
+## Tresen in jeden bebauten Club. Sie sind ortsfest; sie entstehen einmal.
+func _spawn_counters(builder: Node) -> void:
+	if builder == null:
+		return
+	var interiors: Dictionary = builder.call("interiors_of")
+	for id: String in interiors.keys():
+		var info: Dictionary = interiors[id]
+		var center: Vector3 = info["center"]
+		var space: InteriorSpace = info["space"]
+		var extent: Vector2 = space.extent
+		var venue: Dictionary = info["venue"]
+		# Der Tresen steht im hinteren Drittel, auf halber Breite. `center` ist
+		# die Tuer (Mitte der Vorderseite), `extent.z` die Tiefe nach hinten.
+		var hinter: float = BAR_OFFSET_Z * extent.y
+		var pos := center + Vector3(0.0, 0.0, -hinter)
+		var counter := _build_counter(pos, minf(BAR_LENGTH, extent.x * 0.7))
+		# Zwei getrennte Kennungen: `venue_id` tragen Tresen UND Gaeste, weil
+		# beide zu einem Ort gehoeren. Wer nur die Menschen sucht, muss
+		# `is_counter` pruefen — gemessen hat ein Test sonst den Tresen im
+		# geschlossenen Watergate fuer einen Gast gehalten.
+		counter.set_meta(&"venue_id", id)
+		counter.set_meta(&"is_counter", true)
+		counter.set_meta(&"venue", venue)
+		counters[id] = counter
+		add_child(counter)
+
+
+## Ein Tresen: Korpus + Platte + eine Flasche. Der `on_interact`-Handler sitzt
+## am StaticBody (der Interaktions-Ray trifft den Koerper, nicht die Wurzel) —
+## dasselbe Muster wie die Werkbank in `main.gd`.
+func _build_counter(pos: Vector3, length: float) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = "Counter"
+	body.collision_layer = 1        # StaticWorld, damit der Ray ihn trifft
+	body.collision_mask = 0
+	body.position = pos + Vector3(0.0, InteriorSpace.FLOOR_HEIGHT * 0.0, 0.0)
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(length, BAR_HEIGHT, 0.68)
+	shape.shape = box
+	shape.position = Vector3(0.0, BAR_HEIGHT * 0.5, 0.0)
+	body.add_child(shape)
+	var mesh := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(length, BAR_HEIGHT, 0.68)
+	mesh.mesh = bm
+	mesh.position = Vector3(0.0, BAR_HEIGHT * 0.5, 0.0)
+	mesh.material_override = _counter_material()
+	body.add_child(mesh)
+	# Arbeitsplatte: heller Streifen, damit der Tresen im Dunkeln lesbar ist.
+	var top := MeshInstance3D.new()
+	var tm := BoxMesh.new()
+	tm.size = Vector3(length, 0.06, 0.74)
+	top.mesh = tm
+	top.position = Vector3(0.0, BAR_HEIGHT + 0.03, 0.0)
+	top.material_override = _plate_material()
+	body.add_child(top)
+	# Zwei Flaschen als Silhouette. Duenne Zylinder, kein eigenes Material.
+	for i in 2:
+		var bottle := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 0.035
+		cyl.bottom_radius = 0.045
+		cyl.height = 0.30
+		bottle.mesh = cyl
+		bottle.position = Vector3(-length * 0.3 + float(i) * 0.5,
+			BAR_HEIGHT + 0.18, -0.1)
+		bottle.material_override = _bottle_material()
+		body.add_child(bottle)
+	body.set_meta(&"interactive", true)
+	return body
+
+
+## Menschen je Club entsprechend der Tageszeit. Wird bei jedem Clubwechsel
+## aufgerufen — nicht pro Frame, das waere 60x pro Sekunde dieselbe Rechnung.
+func _apply_crowd(builder: Node) -> void:
+	if builder == null:
+		return
+	var night: float = _night_factor()
+	if night < CROWD_ON_NIGHT:
+		_clear_guests()
+		return
+	var gefuellt: Dictionary = _guest_counts(builder, night)
+	var ziel: Dictionary = gefuellt
+	# Bestehende Gaeste, deren Club noch im Ziel steht, behalten (kein Flackern
+	# beim kurzen Verlassen); der Rest wird neu gesetzt.
+	for g: Node3D in _guests:
+		if not is_instance_valid(g):
+			continue
+		var id: String = String(g.get_meta(&"venue_id", ""))
+		if int(ziel.get(id, 0)) > 0:
+			ziel[id] = int(ziel[id]) - 1
+		else:
+			g.queue_free()
+	_guests = _guests.filter(func(g: Node3D) -> bool: return is_instance_valid(g))
+	for id: String in ziel.keys():
+		var fehlend: int = int(ziel[id])
+		if fehlend > 0:
+			_spawn_guests(builder, id, fehlend)
+
+
+## Alle 5 Sekunden pruefen, ob die Nacht weitergezogen ist. Nicht jeden Frame:
+## `_apply_crowd` laeuft ueber alle zehn Clubs und ihre Gaeste, das ist
+## 60x pro Sekunde dieselbe Rechnung fuer eine Aenderung, die in Minuten
+## passiert. Der Wert ist gemessen: ein Aufruf kostet ~0,1 ms, also 6 ms/s
+## unnoetig.
+func tick(delta: float) -> void:
+	_refresh_timer -= delta
+	if _refresh_timer > 0.0:
+		return
+	_refresh_timer = REFRESH_SECONDS
+	_refresh()
+
+var _refresh_timer: float = 0.0
+
+
+func _refresh() -> void:
+	var builder: Node = _builder
+	if builder == null or not is_instance_valid(builder):
+		return
+	_apply_crowd(builder)
+
+
+func _guest_counts(builder: Node, night: float) -> Dictionary:
+	var out: Dictionary = {}
+	var interiors: Dictionary = builder.call("interiors_of")
+	for id: String in interiors.keys():
+		var info: Dictionary = interiors[id]
+		var venue: Dictionary = info["venue"]
+		if not builder.call("is_open", venue):
+			out[id] = 0
+			continue
+		# Junge Nacht = voll, spaete Nacht = leerer. Der Faktor skaliert die
+		# echte Kapazitaet auf eine spielbare Zahl.
+		var cap: float = float(venue.get("capacity", 300))
+		var anteil: float = clampf(cap / 1500.0, 0.25, 1.0)
+		out[id] = int(round(float(MAX_PER_CLUB) * anteil * night))
+	return out
+
+
+func _spawn_guests(builder: Node, id: String, count: int) -> void:
+	if count <= 0:
+		return
+	var interiors: Dictionary = builder.call("interiors_of")
+	if not interiors.has(id):
+		return
+	var info: Dictionary = interiors[id]
+	var center: Vector3 = info["center"]
+	var space: InteriorSpace = info["space"]
+	var venue: Dictionary = info["venue"]
+	var extent: Vector2 = space.extent
+	# Tanzflaeche: hinterer Teil des Saals, vor dem Tresen. Die Raender bleiben
+	# frei, damit niemand in der Wand tanzt.
+	var tiefe: float = extent.y * 0.42
+	var breite: float = extent.x * 0.72
+	for i in count:
+		var guest := ActorStub.new()
+		guest.name = "Guest_%s_%d" % [id, guests_alive]
+		guest.body_tint = _crowd_color(String(venue.get("id", "")))
+		# Position im hinteren Drittel, leicht gestreut. `center.y` ist die
+		# Schwelle, der Boden des Innenraums liegt auf derselben Hoehe.
+		var px: float = _rng.randf_range(-breite * 0.5, breite * 0.5)
+		var pz: float = _rng.randf_range(-tiefe, -tiefe * 0.25)
+		guest.position = center + Vector3(px, 0.0, pz)
+		guest.rotation.y = _rng.randf() * TAU
+		guest.set_meta(&"venue_id", id)
+		guest.set_meta(&"is_counter", false)
+		add_child(guest)
+		_guests.append(guest)
+		guests_alive += 1
+
+
+func _clear_guests() -> void:
+	for g: Node3D in _guests:
+		if is_instance_valid(g):
+			g.queue_free()
+	_guests.clear()
+	guests_alive = 0
+
+
+## Beim Betreten eines Clubs: Raum fuellen und einen Satz sagen. Der Satz ist
+## der einzige "Dialog", den das Nachtleben hat — und er ist ehrlich: keine
+## erfundene Tuer, nur das, was in den Daten steht.
+func _on_club_entered(venue: Dictionary) -> void:
+	var id: String = String(venue.get("id", ""))
+	if _hints_shown.has(id):
+		return
+	_hints_shown[id] = true
+	var hint: String = _entrance_hint(venue)
+	if not hint.is_empty():
+		nightlife_interacted.emit(venue, hint)
+
+
+## Was sagt der Abend? Aus den Daten abgeleitet, nicht erfunden: Musikrichtung,
+## Tuer und Eintritt stehen alle in `data/nightlife.json`.
+func _entrance_hint(venue: Dictionary) -> String:
+	var musik: String = String(venue.get("music", ""))
+	var eintritt: int = int(venue.get("entry_eur", 0))
+	if musik.is_empty():
+		return ""
+	if eintritt > 0:
+		return "%s - Eintritt %d EUR" % [musik.left(48), eintritt]
+	return musik.left(56)
+
+
+func _night_factor() -> float:
+	var gs: Node = get_node_or_null("/root/GameState")
+	if gs == null:
+		return 0.0
+	return float(gs.call("night_factor"))
+
+
+## Farben je Ort: dieselbe Zuordnung wie die Fassade, damit die Menschen im
+## Berghain kalt und im KitKat rot wirken, ohne ein zweites Farbschema.
+func _crowd_color(id: String) -> Color:
+	match id:
+		"berghain": return Color(0.38, 0.42, 0.52)
+		"tresor": return Color(0.30, 0.45, 0.70)
+		"kitkat": return Color(0.72, 0.18, 0.30)
+		"kater": return Color(0.78, 0.58, 0.32)
+		"sisyphos": return Color(0.80, 0.48, 0.28)
+		"aboutblank": return Color(0.52, 0.34, 0.72)
+		_: return Color(0.62, 0.56, 0.52)
+
+
+func _counter_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.16, 0.14, 0.13)
+	m.roughness = 0.75
+	return m
+
+
+func _plate_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.72, 0.70, 0.66)
+	m.roughness = 0.35
+	m.metallic = 0.25
+	return m
+
+
+func _bottle_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.35, 0.55, 0.40)
+	m.roughness = 0.2
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color.a = 0.55
+	return m
+
+
+# ---------------------------------------------------------------- ActorStub
+## Ein feiernder Mensch: zwei Kapseln (Koerper, Kopf) und ein Hut aus einer
+## dritten. Kein Skelett, keine Ragdoll-Gelenke, keine Hitbox je Knochen.
+##
+## Er ist trotzdem ein vollwertiges Ziel: `CharacterBody3D` auf Layer 3, die
+## Waffe im Spiel prueft dieselbe Ebene. Ein Treffer laesst ihn umfallen
+## (`knock`), statt ihn zu zerlegen — fuer einen Gast ohne Gliedmassen-System
+## ist das die ehrlichere Reaktion.
+class ActorStub extends CharacterBody3D:
+	## Kleidungsfarbe. Wird vor dem Einhaengen gesetzt (siehe `body_tint`).
+	var body_tint: Color = Color(0.6, 0.55, 0.5)
+	## Wie lange der Umfall-Impuls noch wirkt.
+	var _knock_time: float = 0.0
+	var _knock_dir: Vector3 = Vector3.ZERO
+	var _mesh: Node3D = null
+	var _phase: float = 0.0
+
+	func _ready() -> void:
+		collision_layer = 1 << 2      # Charakterkapseln (wie HumanoidActor)
+		collision_mask = 1            # nur Welt
+		var shape := CollisionShape3D.new()
+		var cap := CapsuleShape3D.new()
+		cap.radius = 0.30
+		cap.height = 1.78
+		shape.shape = cap
+		shape.position = Vector3(0.0, 0.89, 0.0)
+		add_child(shape)
+		_mesh = Node3D.new()
+		_mesh.name = "Body"
+		add_child(_mesh)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = body_tint
+		mat.roughness = 0.9
+		# Torso
+		var torso := MeshInstance3D.new()
+		var tb := CapsuleMesh.new()
+		tb.radius = 0.26
+		tb.height = 1.02
+		torso.mesh = tb
+		torso.position = Vector3(0.0, 0.62, 0.0)
+		torso.material_override = mat
+		_mesh.add_child(torso)
+		# Kopf
+		var head := MeshInstance3D.new()
+		var sp := SphereMesh.new()
+		sp.radius = 0.115
+		sp.height = 0.23
+		head.mesh = sp
+		head.position = Vector3(0.0, 1.30, 0.0)
+		head.material_override = mat
+		_mesh.add_child(head)
+		# Beine: ein Kegelstumpf, der beim Tanzen mitwippt.
+		var legs := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.16
+		cm.bottom_radius = 0.13
+		cm.height = 0.62
+		legs.mesh = cm
+		legs.position = Vector3(0.0, 0.31, 0.0)
+		legs.material_override = mat
+		_mesh.add_child(legs)
+
+	## Tanzbewegung: leichtes Wippen und Drehen, zeitversetzt um die eigene
+	## Phase, damit nicht alle gleich zappeln. Ohne Skelett ist das eine
+	## Transform-Animation auf dem Wurzelknoten — billig und ausreichend.
+	func _physics_process(delta: float) -> void:
+		if _knock_time > 0.0:
+			_knock_time -= delta
+			position += _knock_dir * delta * 2.4
+			rotation.z = lerpf(rotation.z, -1.35, delta * 6.0)
+			_mesh.position.y = lerpf(_mesh.position.y, -0.35, delta * 6.0)
+			return
+		_phase += delta * 2.6
+		if _mesh != null:
+			_mesh.position.y = sin(_phase) * 0.045
+			_mesh.rotation.z = sin(_phase * 0.5) * 0.045
+			rotation.y += delta * 0.25 * sin(_phase * 0.3)
+
+	## Vom Waffenpfad aufgerufen, wenn ein Schuss trifft.
+	func knock(from: Vector3) -> void:
+		_knock_dir = (global_position - from).normalized()
+		_knock_dir.y = 0.0
+		_knock_time = 3.0
+
+	func is_downed() -> bool:
+		return _knock_time > 0.0

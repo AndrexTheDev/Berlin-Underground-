@@ -1,0 +1,103 @@
+# --- Godot / Engine -------------------------------------------------------
+.godot/
+*.translation
+export.cfg
+export_presets.cfg
+# Godot-Import-Metadaten: werden aus den Assets erzeugt, nie von Hand gepflegt.
+# (*.import-Dateien von Addons bleiben getrackt, weil die Addons Quellcode sind.)
+/assets/**/*.import
+/worlds/**/*.import
+*.import
+!addons/**/*.import
+
+# --- Build / Tooling ------------------------------------------------------
+build/
+tools/vendor/
+*.log
+
+# --- Toolchain-Binaries (gross, per Skript reproduzierbar) ----------------
+# Frueher lag hier die 57-MB-Godot-xz und 50 MB Python-Wheels im Git. Das ist
+# kein Quellcode: `tools/bootstrap_toolchain.sh` holt beides in Sekunden.
+/toolchains/*.xz
+/toolchains/*.tar.gz
+/toolchains/wheels/
+/toolchains/bpy/
+/toolchains/py/
+
+# --- Spiel-Assets: erzeugt, nicht eingecheckt ------------------------------
+# Alles hier entsteht aus tools/build_chunks.py, tools/blender_export.py und
+# tools/blender_bake_textures.py. Lizenzen, Quellen und SHA256 stehen in
+# ASSETS_LICENSE_MANIFEST.md; regeneriert wird nach SETUP.md.
+/worlds/chunks/
+/worlds/*.manifest.json
+/assets/**
+!/assets/README.md
+
+# --- Bildschirmfotos der Docs (Cycles-Renderings, reproduzierbar) ---------
+/docs/shots/
+
+# --- Schwere Daten / Rohdatensaetze --------------------------------------
+# LoD2-Rohdaten, OSM-Dumps, Textur-Atlanten und Audio-Streams bleiben lokal.
+/data_local/
+/assets_external/
+
+# --- Binaerformate: pauschal, egal wo sie landen -------------------------
+# Die Verzeichnismuster oben decken den Normalfall. Diese Liste ist der
+# Rueckfall, falls eine Datei woanders auftaucht (z. B. ein versehentlicher
+# Export nach /scripts oder /docs). `tests/test_repo_hygiene.gd` prueft sie.
+# Addons bleiben ausgenommen: deren Fonts/Beispiele gehoeren zum Quellcode.
+*.glb
+*.gltf
+*.fbx
+*.obj
+*.blend
+*.dae
+*.stl
+*.ply
+*.gml
+*.citygml
+*.las
+*.laz
+*.png
+*.jpg
+*.jpeg
+*.tga
+*.exr
+*.hdr
+*.ktx2
+*.dds
+*.psd
+*.tif
+*.wav
+*.mp3
+*.ogg
+*.flac
+*.mp4
+*.webm
+*.mkv
+*.xz
+*.whl
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+*.exe
+*.apk
+*.dmg
+*.iso
+
+# Ausnahmen: die muessen getrackt bleiben.
+!addons/**/*.png
+!addons/**/*.ttf
+!addons/**/*.jpg
+!addons/**/*.svg
+!icon.svg
+!/tools/**/*.py
+!*.gdshader
+
+# --- Python / OS ----------------------------------------------------------
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

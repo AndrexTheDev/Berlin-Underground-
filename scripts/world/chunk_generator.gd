@@ -1,0 +1,509 @@
+class_name ChunkGenerator
+extends Node3D
+## Prozeduraler Chunk-Generator: 150x150 m Berliner Stadtkachel.
+##
+## Erzeugt pro Chunk:
+##   * Bodenplatte (Asphalt / Buergersteig / Platz / Wasser / Park)
+##   * Gebaeudebloecke aus WorldBuilder-Parzellen, als EIN MultiMeshInstance3D
+##     pro Stil (4 Draw Calls statt 30), damit selbst iGPUs 9 Chunks tragen
+##   * Fassaden-Detail nur fuer Gebaeude nahe der Chunkmitte (culling via
+##     visibility_range)
+##   * Strassenmarkierungen als MultiMesh (gestrichelte Mittellinie)
+##   * Strassenlaternen, Baeume, Poller als MultiMesh mit visibility_range
+##   * optional OccluderInstance3D fuer geschlossene Bloecke (Mobile-Occlusion)
+##
+## Alles deterministisch aus (cx, cy) — kein Speichern noetig, kein Netz.
+## Die gebackene GLB-Variante (tools/build_chunks.py) nutzt exakt dieselbe
+## Parzellenlogik ueber einen Dump aus WorldBuilder, damit Asset und Runtime
+## deckungsgleich bleiben.
+
+const MAX_DECO_INSTANCES_PER_CHUNK: int = 96
+const LOD_NEAR: float = 140.0
+const LOD_FAR: float = 420.0
+
+var coord: Vector2i = Vector2i.ZERO
+var building_count: int = 0
+## Wie viele Gebaeude in diesem Chunk auf Club-Hoehe gekappt wurden (Diagnose).
+var club_capped_buildings: int = 0
+var prop_count: int = 0
+## Ampel-Linsenpositionen (Weltkoordinaten) mit Farbe — fuer das Ticken beim
+## Umschalten. Der Generator kennt die Linsen, der AudioDirector spielt sie.
+var ampel_lenses: Array[Vector3] = []
+var ampel_lens_green: Array[bool] = []
+## Anzahl der Pflasterstreifen (Nebenstrassen) in diesem Chunk.
+var side_street_instances: int = 0
+## Anzahl der Strassenmoebel je Art (aus `StreetFurniture.counts`).
+var furniture_count: Dictionary = {}
+## Absolute Laternenpositionen (Weltkoordinaten) dieses Chunks.
+##
+## Sie werden hier mitgeschrieben, statt sie spaeter aus dem
+## `Lamps`-MultiMesh zu lesen: `MultiMesh.get_instance_transform()` liefert im
+## Headless-/Dummy-Renderer nur Nullwerte (gemessen: 3 Instanzen, alle
+## `(0,0,0)`), weil die Instanzpuffer im RenderingServer liegen. Die
+## Lichtsteuerung (`LightZones`) braucht die Positionen aber genau dort.
+var lamp_positions: Array[Vector3] = []
+var chunk_root: Node3D = null
+
+
+func generate(chunk_coord: Vector2i) -> void:
+	coord = chunk_coord
+	name = "Chunk_%d_%d" % [coord.x, coord.y]
+	position = WorldBuilder.chunk_to_world(coord.x, coord.y)
+	chunk_root = Node3D.new()
+	chunk_root.name = "Geometry"
+	add_child(chunk_root)
+	_build_ground()
+	_build_side_streets()
+	_build_buildings()
+	_build_road_markings()
+	_build_decor()
+	_build_street_furniture()
+	_build_occluders()
+
+
+# ------------------------------------------------------------------ Boden
+func _build_ground() -> void:
+	var size: float = WorldBuilder.CHUNK_SIZE
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(size, size)
+	plane.subdivide_width = 1
+	plane.subdivide_depth = 1
+	var mi := MeshInstance3D.new()
+	mi.name = "Ground"
+	mi.mesh = plane
+	mi.position = Vector3(0, 0, 0)
+	mi.material_override = _ground_material()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	chunk_root.add_child(mi)
+
+	# Die Kollision kommt aus `ChunkCollision._add_ground()`, NICHT aus einer
+	# 250x250-Platte. Die Platte deckte die U-Bahn-Zugaenge zu: `ChunkCollision`
+	# spart die Graeben im Boden aus, die Platte legte sie wieder darueber.
+	# Gemessen (2026-12-01): ein Ray in die Grabmitte traf bei y = 0,00 auf
+	# `GroundBody` mit 250 x 0,4 x 250 m — der Spieler lief ueber den Graben,
+	# statt die Rampe hinunterzugehen (5 Tests in `test_transit_network` rot).
+	# Nur der Boden: die Gebaeudeboxen baut `_build_buildings()` selbst, sonst
+	# staenden sie doppelt (und die Props-Pruefung in `main.gd` saehe jede Wand
+	# zweimal).
+	var origin := Vector2(position.x, position.z)
+	ChunkCollision._add_ground(chunk_root, size, origin)
+	ChunkCollision._add_water(chunk_root, origin, size)
+
+
+## Materialien werden ueber alle Chunks geteilt: 100 Chunks x eigenes Material
+## = 100 Materialien und entsprechend viele Draw Calls, die Godot nicht batchen
+## kann. Vorher legte JEDER Chunk sein eigenes Boden- und Fassadenmaterial an.
+static var _shared_materials: Dictionary = {}
+
+
+## Nässe-Grad des geteilten Bodenmaterials setzen (`Atmosphere` ruft das aus
+## `main.gd` zweimal pro Sekunde). Weil das Material **geteilt** ist, genügt ein
+## einziger Aufruf für alle geladenen Chunks — es entstehen keine neuen
+## Materialien und damit keine zusätzlichen Draw Calls.
+##
+## Aufruf ohne gebauten Chunk (Tests) ist ein No-op.
+static func apply_wetness(night: float) -> void:
+	if not _shared_materials.has("ground"):
+		return
+	var mat: StandardMaterial3D = _shared_materials["ground"]
+	Atmosphere.wet_asphalt_material(mat, night)
+
+
+## Nur für Tests/Diagnose: das geteilte Bodenmaterial, falls schon gebaut.
+static func shared_ground_material() -> StandardMaterial3D:
+	return _shared_materials.get("ground", null)
+
+
+func _ground_material() -> StandardMaterial3D:
+	if _shared_materials.has("ground"):
+		return _shared_materials["ground"]
+	var mat := StandardMaterial3D.new()
+	# Prozedurierte Asphalt-Textur (256 px, ~0,3 ms): auf einer Onboard-GPU
+	# billiger als eine geladene 2K-Karte (16 MB) und passt farblich zu nassem
+	# Berliner Wetter statt zu hellem Wuestenasphalt.
+	# ECHTE PBR-Karte statt prozeduralem Grau: `PbrTextures.apply` setzt Albedo,
+	# Normal und Rauheit aus `assets/textures/asphalt021_*` (CC0, ambientCG).
+	# Vorher hatte der Asphalt nur ein Albedo — ohne Normal bricht das Licht
+	# nicht an Korn und Flicken, und die Fahrbahn sah aus wie graue Pappe.
+	# Fehlt die Datei (Thin-Repo), bleibt es beim prozeduralen Muster.
+	if not PbrTextures.apply(mat, "asphalt021"):
+		mat.albedo_texture = ProceduralTextures.asphalt(256, false)
+	mat.albedo_color = Color(0.62, 0.63, 0.66)
+	mat.roughness = 0.94
+	mat.metallic = 0.0
+	mat.metallic_specular = 0.35
+	mat.uv1_scale = Vector3(24, 24, 1)
+	_shared_materials["ground"] = mat
+	return mat
+
+
+## Kopfsteinpflaster der Innenblock-Nebenstrassen als eigene, geteilte
+## Materialinstanz. Sie liegt 2 cm ueber dem Asphalt: ohne diese Winzigkeit
+## flackern die beiden deckungsgleichen Flaechen (Z-Fighting), weil der
+## Chunkboden eine durchgehende Platte ist.
+## Muss `WorldBuilder.SIDE_STREET_LIFT` entsprechen: der Boden und die
+## Fussposition kommen aus derselben Hoehe, sonst schweben Fuesse 2 cm.
+##
+## Als `var`, nicht `const`: ein Zugriff auf ein Autoload-Feld ist in GDScript
+## kein konstanter Ausdruck ("Assigned value for constant isn't a constant
+## expression"). Ein Test haelt beide Werte zusammen.
+var side_street_lift: float = WorldBuilder.SIDE_STREET_LIFT
+
+
+func _side_street_material() -> StandardMaterial3D:
+	if _shared_materials.has("side_street"):
+		return _shared_materials["side_street"]
+	var mat := StandardMaterial3D.new()
+	# Kopfsteinpflaster: `bricks066` ist eine unregelmaessige Ziegel-/Pflaster-
+	# karte und kommt dem Berliner Kleinpflaster naeher als das alte prozedurale
+	# Rautenmuster — vor allem bringt sie ein Normal mit.
+	if not PbrTextures.apply(mat, "bricks066"):
+		mat.albedo_texture = ProceduralTextures.cobblestone(256)
+	# Berliner Pflaster ist grau-braun, nicht sandgelb; die Textur bringt nur
+	# Korn und Fugen, die Farbe kommt hier.
+	mat.albedo_color = Color(0.52, 0.50, 0.47)
+	mat.roughness = 0.88
+	mat.metallic = 0.0
+	mat.metallic_specular = 0.30
+	mat.uv1_scale = Vector3(6, 6, 1)
+	_shared_materials["side_street"] = mat
+	return mat
+
+
+## Die beiden Nebenstrassen eines Chunks: zwei gekreuzte Streifen, die genau
+## auf den Achsen aus `WorldBuilder.is_inner_street()` liegen. EIN MultiMesh
+## (2 Instanzen) statt zwei MeshInstance3D — und weil das Material geteilt ist,
+## kostet der ganze Chunk einen zusaetzlichen Draw Call.
+##
+## Die Streifen laufen ueber die volle Chunkbreite: an der Chunkkante treffen
+## sie auf die Hauptstrasse, und dort endet die Nebenstrasse im Asphalt. Optik
+## wie in Berlin: die Pflastergasse muendet in die Hauptstrasse.
+func _build_side_streets() -> void:
+	var size: float = WorldBuilder.CHUNK_SIZE
+	var half: float = size * 0.5
+	var breite: float = WorldBuilder.SIDE_STREET_WIDTH
+	var streifen: Array[Transform3D] = []
+	# Quer (entlang X) und laengs (entlang Z) je ein Streifen durch die Mitte.
+	streifen.append(Transform3D(Basis.IDENTITY.scaled(Vector3(size, 1.0, breite)),
+		Vector3(0.0, side_street_lift, 0.0)))
+	streifen.append(Transform3D(Basis.IDENTITY.scaled(Vector3(breite, 1.0, size)),
+		Vector3(0.0, side_street_lift, 0.0)))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var quad := PlaneMesh.new()
+	quad.size = Vector2.ONE
+	quad.orientation = PlaneMesh.FACE_Y
+	mm.mesh = quad
+	mm.instance_count = streifen.size()
+	for i in streifen.size():
+		mm.set_instance_transform(i, streifen[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "SideStreets"
+	mmi.multimesh = mm
+	mmi.material_override = _side_street_material()
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	chunk_root.add_child(mmi)
+	# Die Flaeche ist nur Optik: die Kollision liefert die Bodenplatte aus
+	# `_build_ground()`, die ohnehin den ganzen Chunk abdeckt. Zusaetzliche
+	# Bodies waeren 100 Chunks x 2 StaticBody3D ohne Nutzen.
+	side_street_instances = streifen.size()
+
+
+## Hoehe, bis zu der ein prozedurales Haus im Club-Grundriss stehen darf. Muss
+## unter `InteriorSpace.FLOOR_HEIGHT` + Clubwand bleiben, damit die Decke des
+## Innenraums frei liegt. 8 m = zwei Etagen Fassade um den Club herum.
+const CLUB_ROOF_CLEARANCE: float = 8.0
+
+
+# --------------------------------------------------------------- Gebaeude
+func _build_buildings() -> void:
+	var parcels: Array = WorldBuilder.get_parcels(coord.x, coord.y)
+	building_count = parcels.size()
+	if parcels.is_empty():
+		return
+	# Gruppierung nach Stil -> je ein MultiMesh (1 Draw Call pro Stil).
+	var by_style: Dictionary = {}
+	for p: Dictionary in parcels:
+		var style: StringName = p["style"]
+		if not by_style.has(style):
+			by_style[style] = []
+		by_style[style].append(p)
+
+	# Gebaeude, die in einem CLUB stehen, bekommen kein Dach: sie werden sonst
+	# zu einer Bodenplatte ueber dem Innenraum und der Spieler steckt im Club
+	# unter einem fremden Haus. Sie bleiben als Fassade stehen (Berliner
+	# Hinterhof-Logik: der Club ist im Erdgeschoss eines Wohnhauses), aber nur
+	# bis zur Clubhoehe — darueber ist offener Himmel.
+	#
+	# Gezaehlt wird das getrennt, damit die Bake-Referenz-Tests weiter die
+	# Gesamtzahl aller Parzellen sehen.
+	var capped: int = 0
+	for p: Dictionary in parcels:
+		var limit: float = WorldBuilder.club_height_limit(
+			float(p["center"]["x"]), float(p["center"]["z"]),
+			float(p["size"].x) * 0.5, float(p["size"].y) * 0.5)
+		if limit > 0.0 and float(p["height"]) > limit:
+			p["height"] = limit
+			capped += 1
+	club_capped_buildings = capped
+	for style: StringName in by_style.keys():
+		var list: Array = by_style[style]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		var box := BoxMesh.new()
+		box.size = Vector3.ONE
+		mm.mesh = box
+		mm.instance_count = list.size()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(Vector2i(coord.x * 31 + 7, coord.y * 17 + 3))
+		for i in list.size():
+			var p: Dictionary = list[i]
+			var size: Vector2 = p["size"]
+			var height: float = p["height"]
+			var xf := Transform3D()
+			xf.origin = Vector3(float(p["center"]["x"]), height * 0.5, float(p["center"]["z"]))
+			xf = xf.rotated(Vector3.UP, float(p["yaw"]))
+			xf = xf.scaled(Vector3(size.x, height, size.y))
+			mm.set_instance_transform(i, xf)
+			mm.set_instance_color(i, _facade_color(style, rng))
+		var mmi := MultiMeshInstance3D.new()
+		mmi.name = "Buildings_%s" % String(style)
+		mmi.multimesh = mm
+		mmi.material_override = _facade_material(style)
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		chunk_root.add_child(mmi)
+
+	# Kollision: pro Gebaeude eine Box (bewusst StaticBody pro Gebaeude,
+	# weil Jolt so die breite Phase ideal beschneidet).
+	var bodies := Node3D.new()
+	bodies.name = "BuildingCollision"
+	chunk_root.add_child(bodies)
+	for p: Dictionary in parcels:
+		var size: Vector2 = p["size"]
+		var height: float = p["height"]
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		body.collision_mask = 0
+		body.position = Vector3(float(p["center"]["x"]), height * 0.5, float(p["center"]["z"]))
+		var cs := CollisionShape3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(size.x, height, size.y)
+		cs.shape = shape
+		body.add_child(cs)
+		bodies.add_child(body)
+
+
+func _facade_color(style: StringName, rng: RandomNumberGenerator) -> Color:
+	match style:
+		&"altbau":
+			# Altbau-Putz: warme Cremetoene mit Variation.
+			return Color(0.82, 0.76, 0.66).lerp(Color(0.72, 0.64, 0.55), rng.randf()).darkened(rng.randf() * 0.08)
+		&"klinker":
+			# Klinker: tiefes Rotbraun.
+			return Color(0.42, 0.19, 0.14).lerp(Color(0.33, 0.16, 0.12), rng.randf())
+		&"plattenbau":
+			# Plattenbau: grau-beige Waschbeton.
+			return Color(0.66, 0.64, 0.60).lerp(Color(0.55, 0.54, 0.52), rng.randf())
+		&"lod2":
+			return Color(0.70, 0.68, 0.65)
+		_:
+			return Color(0.58, 0.57, 0.55).lerp(Color(0.48, 0.47, 0.46), rng.randf())
+
+
+func _facade_material(style: StringName) -> StandardMaterial3D:
+	var cache_key: String = "facade_%s" % String(style)
+	if _shared_materials.has(cache_key):
+		return _shared_materials[cache_key]
+	var mat := StandardMaterial3D.new()
+	# Putz-Textur als Albede-Multiplikator: die eigentliche Fassadenfarbe kommt
+	# weiter aus der Vertex-Farbe (jede Parzelle ihre), die Textur liefert nur
+	# Flecken und Schmutzfahnen. So bleibt die Farbvarianz erhalten, aber die
+	# Wand ist keine flache Flaeche mehr.
+	# Fassade: echte Putz-/Klinkerkarte mit Normal. Die Parzellenfarbe kommt
+	# weiter aus der Vertex-Farbe (`vertex_color_use_as_albedo`), die Textur
+	# liefert Korn, Fugen und Schmutz — vorher war die Wand nur ein Flecken-
+	# muster ohne Relief.
+	match style:
+		&"klinker":
+			if not PbrTextures.apply(mat, "bricks066"):
+				mat.albedo_texture = ProceduralTextures.plaster(128)
+		&"plattenbau":
+			if not PbrTextures.apply(mat, "concrete012"):
+				mat.albedo_texture = ProceduralTextures.plaster(128)
+		_:
+			if not PbrTextures.apply(mat, "concrete012"):
+				mat.albedo_texture = ProceduralTextures.plaster(128)
+	mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.82
+	mat.metallic = 0.02
+	match style:
+		&"altbau", &"klinker":
+			mat.uv1_scale = Vector3(0.5, 0.35, 0.5)
+		&"plattenbau":
+			mat.uv1_scale = Vector3(0.35, 0.5, 0.35)
+		_:
+			mat.uv1_scale = Vector3(0.5, 0.5, 0.5)
+	_shared_materials[cache_key] = mat
+	return mat
+
+
+## Berliner Strassenmoebel (Ampeln mit Ampelmännchen, BSR-Mülleimer, Poller,
+## Fahrradbügel, Graffiti) als MultiMesh — 7 Draw Calls fuer den ganzen Chunk.
+## Die Positionen kommen aus derselben `WorldBuilder`-Geometrie wie Boden und
+## Gebaeude, deshalb steht keine Ampel im Fluss.
+func _build_street_furniture() -> void:
+	var furniture := StreetFurniture.new()
+	chunk_root.add_child(furniture)
+	furniture.build(coord, position, WorldBuilder)
+	furniture_count = furniture.counts.duplicate()
+	ampel_lenses.clear()
+	ampel_lens_green.clear()
+	for xf: Vector3 in furniture.ampel_lens_positions:
+		ampel_lenses.append(position + xf)
+	ampel_lens_green.assign(furniture.ampel_lens_green)
+
+
+# ------------------------------------------------------ Strassenmarkierung
+func _build_road_markings() -> void:
+	var marks: Array[Transform3D] = []
+	var step: float = 9.0
+	var dash_len: float = 3.2
+	var half: float = WorldBuilder.CHUNK_SIZE * 0.5
+	var z: float = -half + step
+	while z < half:
+		marks.append(Transform3D(Basis.IDENTITY.scaled(Vector3(0.22, 0.02, dash_len)), Vector3(0, 0.021, z)))
+		z += step
+	var x: float = -half + step
+	while x < half:
+		marks.append(Transform3D(Basis.IDENTITY.scaled(Vector3(dash_len, 0.02, 0.22)), Vector3(x, 0.021, 0)))
+		x += step
+	if marks.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	mm.mesh = box
+	mm.instance_count = marks.size()
+	for i in marks.size():
+		mm.set_instance_transform(i, marks[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "RoadMarkings"
+	mmi.multimesh = mm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.78, 0.77, 0.70)
+	mat.roughness = 0.85
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_end = LOD_FAR
+	chunk_root.add_child(mmi)
+
+
+# ------------------------------------------------------------------ Deko
+func _build_decor() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(coord.x + 101, coord.y + 211))
+	var lamps: Array[Transform3D] = []
+	var trees: Array[Transform3D] = []
+	var bollards: Array[Transform3D] = []
+	var half: float = WorldBuilder.CHUNK_SIZE * 0.5
+	var attempts: int = 0
+	while (lamps.size() + trees.size() + bollards.size()) < MAX_DECO_INSTANCES_PER_CHUNK and attempts < 400:
+		attempts += 1
+		var lx: float = rng.randf_range(-half, half)
+		var lz: float = rng.randf_range(-half, half)
+		var wx: float = position.x + lx
+		var wz: float = position.z + lz
+		if WorldBuilder.is_river(wx, wz):
+			continue
+		var xf := Transform3D(Basis.IDENTITY, Vector3(lx, 0, lz))
+		if WorldBuilder.is_sidewalk(wx, wz):
+			if rng.randf() < 0.55:
+				lamps.append(Transform3D(Basis.IDENTITY, Vector3(lx, 4.6, lz)))
+			else:
+				bollards.append(Transform3D(Basis.IDENTITY, Vector3(lx, 0.5, lz)))
+		elif WorldBuilder.can_build_at(wx, wz) and rng.randf() < 0.18:
+			trees.append(Transform3D(Basis.IDENTITY.rotated(Vector3.UP, rng.randf() * TAU), Vector3(lx, 2.4, lz)))
+	prop_count = lamps.size() + trees.size() + bollards.size()
+	lamp_positions.clear()
+	for xf: Transform3D in lamps:
+		lamp_positions.append(position + xf.origin)
+	_add_multimesh("Lamps", lamps, _lamp_mesh(), _simple_mat(Color(0.12, 0.12, 0.13), 0.6, 0.35), 0.0, LOD_FAR)
+	_add_multimesh("Trees", trees, _tree_mesh(), _simple_mat(Color(0.16, 0.28, 0.12), 0.9, 0.0), 0.0, LOD_FAR)
+	_add_multimesh("Bollards", bollards, _bollard_mesh(), _simple_mat(Color(0.20, 0.20, 0.22), 0.7, 0.5), 0.0, LOD_NEAR)
+
+
+func _add_multimesh(node_name: String, transforms: Array[Transform3D], mesh: Mesh, mat: Material, range_begin: float, range_end: float) -> void:
+	if transforms.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = transforms.size()
+	for i in transforms.size():
+		mm.set_instance_transform(i, transforms[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = node_name
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visibility_range_begin = range_begin
+	mmi.visibility_range_end = range_end
+	chunk_root.add_child(mmi)
+
+
+func _lamp_mesh() -> Mesh:
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.08
+	cyl.bottom_radius = 0.12
+	cyl.height = 4.6
+	cyl.radial_segments = 6
+	cyl.rings = 1
+	return cyl
+
+
+func _tree_mesh() -> Mesh:
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.55
+	cyl.bottom_radius = 0.75
+	cyl.height = 2.4
+	cyl.radial_segments = 6
+	cyl.rings = 1
+	return cyl
+
+
+func _bollard_mesh() -> Mesh:
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.09
+	cyl.bottom_radius = 0.09
+	cyl.height = 1.0
+	cyl.radial_segments = 5
+	cyl.rings = 1
+	return cyl
+
+
+func _simple_mat(color: Color, roughness: float, metallic: float) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = roughness
+	mat.metallic = metallic
+	return mat
+
+
+# --------------------------------------------------------------- Occluder
+func _build_occluders() -> void:
+	# Occlusion wird fuer iGPUs sehr sparsam gebacken: wenige, grosse Boxen
+	# (geschlossene Bloecke) statt jedes Gebaeude einzeln.
+	var parcels: Array = WorldBuilder.get_parcels(coord.x, coord.y)
+	if parcels.size() < 4:
+		return
+	var occ := OccluderInstance3D.new()
+	occ.name = "ChunkOccluder"
+	var shape := BoxOccluder3D.new()
+	shape.size = Vector3(WorldBuilder.CHUNK_SIZE * 0.72, 16.0, WorldBuilder.CHUNK_SIZE * 0.72)
+	occ.occluder = shape
+	occ.position = Vector3(0, 8, 0)
+	# Mobile-Renderer: keine Backface-Occluder, nur solide Bloecke -> billig.
+	chunk_root.add_child(occ)
