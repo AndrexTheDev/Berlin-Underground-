@@ -19,7 +19,7 @@
 ```
 
 * **Gebacked** (`worlds/chunks/*.glb`): Laden im Worker-Thread, kein
-  Main-Thread-Hitch. Datei pro 150-m-Kachel ≈ 9,5 KB.
+  Main-Thread-Hitch. Datei pro **250-m**-Kachel (Massstab 1:1) ≈ 15–30 KB.
 * **Prozedural** (`chunk_generator.gd`): immer verfügbar, 0 Byte Assets,
   identisches Layout. Greift, wenn kein GLB vorhanden ist oder das Laden
   fehlschlägt (Selbstheilung).

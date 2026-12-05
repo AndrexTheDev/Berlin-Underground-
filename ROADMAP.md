@@ -561,9 +561,14 @@ bleiben 364 Gebäude auf 4,9 × 3,2 km. Für die **tatsächlich spielbare**
 
 > **Korrektur 2026-12-01.** Hier standen „64 Gebäude / 6,1 % der 1 km² /
 > 81 Chunks" — drei Zahlen, die alle aus derselben falschen Annahme kamen:
-> einer 1-km²-Welt mit 100-m-Chunks. Die Welt ist 1,5 km breit
+> einer 1-km²-Welt mit 100-m-Chunks. Die Welt war damals 1,5 km breit
 > (`CHUNK_SIZE = 150`, `GRID_DIM = 10` → 2,25 km²). Der Fehler steckte auch im
 > Test (`const CHUNK_SIZE := 100.0`), weshalb er sich selbst bestätigte.
+>
+> **Nachtrag 2026-12-03:** Diese Messung gilt für die alte 1,5-km-Welt. Bei
+> 1:1 (`CHUNK_SIZE = 250`, `GRID_DIM = 174`, 5 762 gültige Chunks) muss die
+> LoD2-Abdeckung neu gemessen werden — die 364 Gebäude des Auszugs verteilen
+> sich auf 4,9 × 3,2 km mitten in einer 43 × 38 km großen Stadt.
 
 **Gefundener Platzierungsfehler (2026-12-01).** `_load_lod2()` rechnete die
 Chunk-lokale Position ohne die halbe Chunkbreite, die `chunk_to_world()`

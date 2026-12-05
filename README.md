@@ -1,17 +1,27 @@
 # Berlin Underground
 
-3D-Open-World-Actionspiel im GTA-Stil, Setting **Berlin-Mitte** (Startsektor
-Alexanderplatz, 1,5 × 1,5 km). Half-Life-2-Objektphysik (Jolt), Postal-2-artiges
-Dismemberment und HL2-Optik (PBR + AgX + Distanznebel) — gebaut für Laptops mit
-iGPU und 8 GB RAM.
+3D-Open-World-Actionspiel im GTA-Stil, Setting **ganz Berlin im Massstab 1:1**
+(43,4 × 38,4 km, Ursprung Alexanderplatz). Half-Life-2-Objektphysik (Jolt),
+Postal-2-artiges Dismemberment und HL2-Optik (PBR + AgX + Distanznebel) —
+gebaut für Laptops mit iGPU und 8 GB RAM.
 
 * **Engine:** Godot 4.7.2 (nativ Jolt Physics 3D), Mobile-Renderer mit
   getestetem Fallback auf Compatibility / OpenGL 3
 * **Assets:** 100 % lizenzsicher — alles im Repo ist generiert (CC0).
   CC0-Quellen für die nächste Ausbaustufe sind dokumentiert, aber nicht
   eingecheckt. Keine Mixamo-/Sonniss-Daten, kein `figurophobia/gore`.
-* **Stadt:** deterministische 10×10-Chunk-Kacheln à 150 m, Spree mit Brücken,
-  Altbau/Klinker/Plattenbau/Beton, Streaming mit 3×3-Grid
+* **Stadt:** ganz Berlin 1:1 — 174 × 174 Chunk-Kacheln à 250 m, **766 echte
+  Straßenachsen** (davon 49 Hauptachsen mit realen Koordinaten und Breiten),
+  echte Stadtgrenze, 8 Seen, 6 Waldgebiete, der mäandernde Spree-Verlauf mit
+  Brücken an den echten Querungen, Altbau/Klinker/Plattenbau/Beton,
+  Streaming mit 9×9-Grid (2,25 km Sichtfenster)
+* **Parks:** 12 echte Parks (973 ha) nach amtlichen Flächen — Tiergarten,
+  Tempelhofer Feld, Treptower Park, Volkspark Friedrichshain, Görlitzer Park,
+  Hasenheide, Mauerpark, Viktoriapark, Gleisdreieck, Jungfernheide,
+  Boxhagener Platz, Monbijoupark — mit Terrain, Vegetation, Wegen, Wasser,
+  Licht und **datengetriebenen Kriminalitätszonen** (PKS-Zahlen)
+* **Maßstab:** 1:1 und nichts anderes. Entfernungen im Spiel sind die echten:
+  Berghain liegt 2 326 m vom Alex, Sisyphos 4 735 m
 
 ## Schnellstart
 
@@ -23,6 +33,31 @@ export GODOT_BIN=/pfad/zu/godot-4.7.2
 ```
 
 Ausführlich: **[RUN_AND_OPTIMIZE.md](RUN_AND_OPTIMIZE.md)**
+
+## Maßstab und Geodaten
+
+Die Welt ist **1:1**. Ursprung ist der Alexanderplatz, Norden ist `-z`, Osten
+ist `+x`:
+
+```
+x = (lon − 13,413537) · cos(52,521522°) · 111 320
+z = −(lat − 52,521522) · 111 320
+```
+
+Chunk (0,0) liegt auf dem Alex; `chunk_to_world(cx, cy) = (cx · 250, 0, cy · 250)`
+und `world_to_chunk(p) = (round(p.x / 250), round(p.z / 250))`.
+
+Die Geometrie steht als Konstanten im Repo (`berlin_geo.gd`, `street_grid.gd`,
+`data/parks.json`) — kein Download nötig, kein Netz zur Laufzeit. Quellen:
+OpenStreetMap (ODbL 1.0) für Straßenverläufe und Breiten, amtliche
+Parkflächen, PKS-Zahlen des Berliner Abgeordnetenhauses für die
+Kriminalitätszonen. Details in `ASSETS_LICENSE_MANIFEST.md` und
+`docs/ATTRIBUTION.md`.
+
+**Warum Konstanten und kein OSM-Import zur Laufzeit:** ein vollständiges
+Straßennetz wären ~26 000 Wege und eine Routing-Datenbank. Hier stehen die
+Achsen, die eine Stadt lesbar machen (Ring, Radialen, große Ost-West-Achsen)
+plus ein 110-m-Nebennetz aus den echten Blockgrößen.
 
 ## Steuerung (Auszug)
 
@@ -57,7 +92,7 @@ Die Bilder werden nicht nachgebaut, sondern mit Blender/Cycles-CPU aus den
 > tools/blender/run_bpy.sh tools/render_lod2_overview.py -- --out docs/shots/lod2_overview.png
 > ```
 >
-> Erwartete Dateien: `world_aerial.png` (5 × 5 gestreamte Chunks, 750 × 750 m),
+> Erwartete Dateien: `world_aerial.png` (gestreamte Chunks im Sichtfenster),
 > `city_shot.png` (Blockrand, Fensterraster, Spree mit Brücke),
 > `props_shot.png`, `gibs_shot.png`, `hero_shot.png`, `vehicles_shot.png`,
 > `gore_mask.png`. Details: `docs/ASSET_PIPELINE.md`.
@@ -75,7 +110,7 @@ keine Engine-Binaries, keine Wheel-Sammlungen.
 
 | Wird erzeugt | Von | Läuft ohne? |
 |---|---|---|
-| `worlds/chunks/*.glb` (100 Chunks) | `tools/build_chunks.py` | **ja** — `chunk_streamer` baut dann prozedural (`_build_procedural`) |
+| `worlds/chunks/*.glb` | `tools/build_chunks.py` | **ja** — `chunk_streamer` baut dann prozedural (`_build_procedural`) |
 | `assets/**/*.glb` | `tools/blender_export.py` | ja — Platzhalter/Prozedural |
 | `assets/textures/*.png` | `tools/blender_bake_textures.py` | ja — Farbfaktor statt Textur (`--no-textures`) |
 | `docs/shots/*.png` | `tools/render_shots.py` | — (nur Doku) |
@@ -92,7 +127,7 @@ lässt sich mit zwei Befehlen auf die gebackene Fassung heben. Siehe
 | `RUN_AND_OPTIMIZE.md` | Engine-Build, Start, Tests, Performance-Stellschrauben, Messwerte |
 | `ASSETS_LICENSE_MANIFEST.md` | Jede Datei mit Quelle und Lizenz; Verbotsliste |
 | `CHANGELOG_AUTONOMOUS.md` | Arbeitsprotokoll inkl. Selbstheilungs-Ereignissen |
-| `ROADMAP.md` | Geplante Features (Ego-Ansicht, Pinkeln, Feuerspur, Skateboard) mit Abnahmekriterien; erledigte Punkte sind als solche markiert |
+| `ROADMAP.md` | Geplante Features mit Abnahmekriterien; erledigte Punkte sind als solche markiert. Aktueller Stand: **0a Ganz Berlin 1:1 (fertig)** |
 | `docs/ASSET_PIPELINE.md` | Wie Chunks, Props, Gibs entstehen (inkl. bpy-Renderings) |
 | `docs/MCP_NOTES.md` | Status der `@satelliteoflove/godot-mcp`-Anbindung |
 | `docs/ATTRIBUTION.md` | Attributionsblock für Auslieferung mit OSM/LoD2 |
@@ -102,6 +137,9 @@ lässt sich mit zwei Befehlen auf die gebackene Fassung heben. Siehe
 ```
 scenes/main.tscn           dünne Szene, Welt wird in main.gd aufgebaut
 scripts/world/             WorldBuilder, ChunkStreamer, ChunkGenerator, LoD2-Import
+  berlin_geo.gd            Stadtgrenze, Seen, Wälder, Spree, Höhen, 12 Bezirke
+  street_grid.gd           766 Straßenachsen (49 Hauptachsen, echte Koordinaten)
+  park_builder.gd          12 Parks: Terrain, Vegetation, Wege, Kriminalität
 scripts/physics/           PhysicsProp3D (HL2), GravityCarryComponent
 scripts/actors/            PlayerController, HumanoidActor (Ragdoll + Dismemberment)
 scripts/combat/            GorePoolManager (50 Decals / 25 Gibs, hart gedeckelt)
@@ -110,8 +148,10 @@ scripts/ai/                PoliceDirector (Fahndungssterne)
 scripts/game/              GameState, AudioDirector (synthetisch), MissionSystem
 scripts/ui/hud.gd          HUD + Minimap ohne Asset-Abhängigkeit
 shaders/blood_splat.gdshader   Mobile + Compatibility tauglicher Splat
-tools/                     build_chunks.py, blender_export.py, asset_fetch.py,
-                           geo_fetch.py, bench_headless.gd, run_tests.sh
+tools/                     build_chunks.py, build_nightlife.py, build_parks.py,
+                           blender_export.py, asset_fetch.py, geo_fetch.py,
+                           bench_headless.gd, run_tests.sh
 tests/                     GUT-Suite (Pflicht-Abnahme + Zusatztests)
 worlds/chunks/             gebackene GLB-Kacheln (optional, generiert)
+data/                      Straßennetz, Parks, Nachtleben, Missionen (JSON)
 ```
