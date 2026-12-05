@@ -337,12 +337,120 @@ func is_park_at(x: float, z: float) -> bool:
 
 
 ## Darf an dieser Position ein Gebaeude stehen?
+## Flaechen, auf denen KEIN prozedurales Gebaeude stehen darf, weil dort ein
+## echtes Bauwerk hin soll (Clubs, Partymeilen). Gefuellt von
+## `NightlifeBuilder`, gelesen von `get_parcels()` UND von `can_build_at()`.
+##
+## Warum es das braucht: die Parzellen entstehen VOR den Clubs (Chunk-Generator
+## laeuft beim Streaming, Clubs beim Start). Ohne Reservierung standen Berghain
+## & Co. in prozeduralen Wohnhaeusern — gemessen: eine Parzelle hat 28 m
+## Kantenlaenge, ein Club bis 34 m.
+##
+## `static`, weil `WorldBuilder` ein Autoload ist und die Chunks (auch
+## asynchron nachgeladene) dieselbe Liste sehen muessen.
+static var _reserved: Array[Rect2] = []
+
+
+## Reserviert ein Rechteck (Weltkoordinaten x/z) gegen Bebauung. `margin` wird
+## dazugerechnet, damit die Fassade nicht in der Nachbarparzelle klebt.
+func reserve_area(center_x: float, center_z: float, half_x: float,
+		half_z: float, margin: float = 2.0) -> void:
+	_reserved.append(Rect2(center_x - half_x - margin, center_z - half_z - margin,
+		(half_x + margin) * 2.0, (half_z + margin) * 2.0))
+
+
+## Ist die Flaeche fuer prozedurale Bebauung gesperrt?
+func is_reserved(x: float, z: float) -> bool:
+	for r: Rect2 in _reserved:
+		if r.has_point(Vector2(x, z)):
+			return true
+	return false
+
+
+## Grundflaechen der Clubs (Weltkoordinaten-Rechteck). Sie sind NICHT
+## gesperrt — ein prozedurales Haus darf dort stehen —, aber es darf kein Dach
+## ueber den Club legen. Gelesen von `chunk_generator.gd`.
+static var _club_footprints: Array[Rect2] = []
+## Club-Hoehen parallel zu `_club_footprints` (gleicher Index). Das Dach-Kappen
+## in `chunk_generator.gd` braucht die Hoehe, bis zu der ein Haus stehen darf.
+static var _club_heights: Array[float] = []
+
+
+## Meldet eine Club-Grundflaeche an (Mittelpunkt + Kantenlaengen).
+func mark_club_footprint(center_x: float, center_z: float, size_x: float,
+		size_z: float, height: float = 8.0) -> void:
+	_club_footprints.append(Rect2(
+		center_x - size_x * 0.5, center_z - size_z * 0.5, size_x, size_z))
+	_club_heights.append(height)
+
+
+## Schneidet das Rechteck ein Club-Grundriss? Dann darf hier kein Haus mit
+## Dach hin (sonst steht der Spieler im Club unter einer fremden Bodenplatte).
+func intersects_club(cx: float, cz: float, half_x: float, half_z: float) -> bool:
+	var test := Rect2(cx - half_x, cz - half_z, half_x * 2.0, half_z * 2.0)
+	for r: Rect2 in _club_footprints:
+		if r.intersects(test):
+			return true
+	return false
+
+
+## Bis zu welcher Hoehe darf ein Haus hier stehen? Berghain hat 12 m, ein
+## 30-m-Wohnhaus daneben wuerde die Decke des Innenraums verdecken.
+## -1.0 = kein Club, unbegrenzt.
+func club_height_limit(cx: float, cz: float, half_x: float, half_z: float) -> float:
+	var test := Rect2(cx - half_x, cz - half_z, half_x * 2.0, half_z * 2.0)
+	var limit: float = -1.0
+	for i: int in _club_footprints.size():
+		if _club_footprints[i].intersects(test):
+			limit = maxf(limit, _club_heights[i])
+	return limit
+
+
+## Anzahl der angemeldeten Club-Grundrisse (Tests).
+func club_footprint_count() -> int:
+	return _club_footprints.size()
+
+
+func clear_club_footprints() -> void:
+	_club_footprints.clear()
+	_club_heights.clear()
+
+
+## Ueberlappt ein Rechteck (Mittelpunkt + halbe Kanten) eine Reservierung?
+##
+## Warum nicht vier Eckpunkte pruefen: Parzellen sind NICHT quadratisch (eine
+## gemessene war 18,6 x 31,7 m), und die Gebaeude innerhalb einer Parzelle
+## stehen bis zu 17 m versetzt. Eine Eckpunkt-Pruefung mit einer einzigen
+## Kantenlaenge uebersieht genau diesen Fall — gemessen blieb eine Parzelle
+## im Berghain stehen, weil ihr Mittelpunkt 10 x 19 m entfernt lag, ihre
+## Flaeche den Club aber schnitt.
+func is_reserved_rect(cx: float, cz: float, half_x: float, half_z: float) -> bool:
+	var test := Rect2(cx - half_x, cz - half_z, half_x * 2.0, half_z * 2.0)
+	for r: Rect2 in _reserved:
+		if r.intersects(test):
+			return true
+	return false
+
+
+## Nur fuer Tests/Neustart: Reservierungen verwerfen.
+func clear_reserved() -> void:
+	_reserved.clear()
+	clear_club_footprints()
+
+
+## Anzahl der Reservierungen (Tests).
+func reserved_count() -> int:
+	return _reserved.size()
+
+
 func can_build_at(x: float, z: float) -> bool:
 	if is_street(x, z) or is_sidewalk(x, z) or is_inner_street(x, z):
 		return false
 	if is_river_only(x, z):
 		return false
 	if is_plaza(x, z):
+		return false
+	if is_reserved(x, z):
 		return false
 	return true
 
@@ -384,12 +492,20 @@ func get_parcels(cx: int, cy: int) -> Array[Dictionary]:
 			var lz: float = origin.z + (float(iz) + 0.5 - float(half_lots) * 0.5) * step
 			if not can_build_at(lx, lz):
 				continue
+			# Reservierte Lots (Clubs, Partymeilen) werden UEBERSPRUNGEN, bevor
+			# Zufall gezogen wird — genau in der Reihenfolge von
+			# `tools/build_chunks.py`. Sonst verbraucht eine Sprache weniger
+			# Zufallszahlen als die andere und ab dem naechsten Lot driften
+			# Stile und Groessen: gemessen 719 (Godot) gegen 744 (Python) und
+			# 8 abweichende Chunks. Der Test prueft die Zahl gegen den Bake.
+			if is_reserved(lx, lz):
+				continue
 			# Jede Parzelle bekommt 1-3 Gebaeude, bei Plattenbau 1 grosses.
 			var style: StringName = _pick_style(rng, lx, lz)
+			var buildings_in_lot: int = rng.randi_range(2, 3)
 			# WICHTIG: randi_range wird fuer JEDEN Stil aufgerufen (auch Plattenbau),
 			# damit die Zufallsfolge exakt der Python-Back-Pipeline
 			# (tools/build_chunks.py) entspricht. Sonst driften GLB und Runtime.
-			var buildings_in_lot: int = rng.randi_range(2, 3)
 			if style == &"plattenbau":
 				buildings_in_lot = 1
 			for b in buildings_in_lot:
@@ -401,8 +517,11 @@ func get_parcels(cx: int, cy: int) -> Array[Dictionary]:
 					)
 				var bx: float = lx + offset.x
 				var bz: float = lz + offset.y
-				if not can_build_at(bx, bz):
-					continue
+				# Der Gebaeudemittelpunkt muss ebenfalls frei sein — der Lot-Test
+				# oben prueft nur die Parzellenflaeche, und ein Haus an der
+				# Parzellenecke kann in einen Club ragen. Genau wie in
+				# `tools/build_chunks.py`; der Test `test_nightlife_bake_sync`
+				# haelt beide Zahlen zusammen.
 				var depth: float = rng.randf_range(lot_size * 0.42, lot_size * 0.78)
 				var width: float = rng.randf_range(lot_size * 0.42, lot_size * 0.78)
 				# Disjunkte Zeilenzellen — identisch zu tools/build_chunks.py.
@@ -418,6 +537,11 @@ func get_parcels(cx: int, cy: int) -> Array[Dictionary]:
 				var jitter_z: float = maxf(0.0, 0.5 * lot_size - 0.5 * depth - 0.2)
 				bx = centre_x + clampf(offset.x, -jitter_x, jitter_x)
 				bz = lz + clampf(offset.y, -jitter_z, jitter_z)
+				# ERST nach dem Klemmen pruefen: der rohe Versatz kann neben dem
+				# Club liegen, das geklemmte Haus aber darin. Python macht die
+				# Pruefung an derselben Stelle der Zufallsfolge.
+				if not can_build_at(bx, bz):
+					continue
 				var floors: int = _floors_for(style, rng)
 				parcels.append({
 					"center": Vector3(bx, 0.0, bz),

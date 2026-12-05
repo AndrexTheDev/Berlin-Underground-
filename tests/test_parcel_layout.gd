@@ -90,7 +90,8 @@ func test_parcel_layout_is_deterministic() -> void:
 ## geworden — 753 statt 763 Gebäude.
 ##
 ## Zweite Ableitung (Innenblock-Nebenstraßen): die vier Blöcke je Chunk sind um
-## den 7-m-Steg kleiner, liegen dafür näher an der Mitte. Ergebnis **755**,
+## den 7-m-Steg kleiner, liegen dafür näher an der Mitte. Ergebnis war **755**,
+## seit der Nachtleben-Reservierung **747** (8 Lots fallen an Clubs/Meilen weg).
 ## GDScript und Python identisch (nachgemessen mit `tools/build_chunks.py`).
 const PY_CHECKSUMS := {
 	Vector2i(0, 0): 7,
@@ -116,7 +117,7 @@ func test_total_building_count_matches_bake() -> void:
 	for cx in WorldBuilder.get_grid_dim():
 		for cy in WorldBuilder.get_grid_dim():
 			total += WorldBuilder.get_parcels(cx, cy).size()
-	assert_eq(total, 755, "Gesamtzahl Gebaeude muss dem Bake entsprechen (tools/build_chunks.py)")
+	assert_eq(total, 747, "Gesamtzahl Gebaeude muss dem Bake entsprechen (tools/build_chunks.py)")
 
 
 ## Regression: Bebauung und Strassennetz muessen dasselbe Raster benutzen.

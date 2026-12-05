@@ -5,10 +5,12 @@ extends GutTest
 ## (753 statt 763 Gebaeude). Die offene Frage war: Luecke gewollt (Park/Platz)
 ## oder Artefakt der Korrektur?
 ##
-## Stand nach den Innenblock-Nebenstrassen: **755**. Die vier Bloecke je Chunk
+## Stand nach den Innenblock-Nebenstrassen: **755**, seit der Nachtleben-
+## Reservierung (echte Clubs sperren ihre Grundflaeche) **747**.
+## Die vier Bloecke je Chunk
 ## sind um 7 m kleiner geworden (der Steg), dafuer liegen sie jetzt naeher an
 ## der Chunkmitte — zwei vorher verworfene Lots sind dadurch bebaubar. Die Zahl
-## ist gegen `tools/build_chunks.py` gegengeprueft (identisch 755).
+## ist gegen `tools/build_chunks.py` gegengeprueft (identisch 747).
 ##
 ## Antwort: beide leeren Chunks sind die zwei bewusst gesetzten Parks aus
 ## `WorldBuilder.is_park()`. Kein Artefakt.
@@ -19,7 +21,7 @@ extends GutTest
 ## LoD2-Footprints drin — das prueft `test_lod2_bake_consistency.gd`.
 ## Hier bleibt die Zahl deshalb die reine Fallback-Referenz.
 
-const ERWARTETE_GEBAEUDE: int = 755
+const ERWARTETE_GEBAEUDE: int = 747
 
 
 func _alle_chunks() -> Dictionary:
@@ -63,7 +65,7 @@ func test_gebaeudezahl_ist_stabil() -> void:
 	for coord: Vector2i in _alle_chunks():
 		gesamt += int(_alle_chunks()[coord])
 	assert_eq(gesamt, ERWARTETE_GEBAEUDE,
-		"755 prozedurale Fallback-Gebaeude wie nach der Korrektur")
+		"747 prozedurale Fallback-Gebaeude (755 minus 8 durch die Nachtleben-Reservierung)")
 
 
 func test_parkflaeche_hat_boden_und_keine_kollisionsluecke() -> void:

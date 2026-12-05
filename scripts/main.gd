@@ -36,6 +36,9 @@ var transit: TransitNetwork = null
 var transit_ride: TransitRide = null
 ## Gang: bis zu drei rekrutierte Mitglieder, die folgen und mitkaempfen.
 var gang: GangSystem = null
+## Berlins echtes Nachtleben: Clubs als begehbare Gebaeude, Partymeilen als
+## Strassenzuege. Daten aus `data/nightlife.json` (echte Adressen, 1:6 verdichtet).
+var nightlife: NightlifeBuilder = null
 ## Tag/Nacht-Zyklus (Sky3D) oder null, wenn das Addon fehlt/abgeschaltet ist.
 var sky: Node = null
 var weather: WeatherSystem = null
@@ -487,6 +490,19 @@ func _build_systems() -> void:
 		transit_ride.setup(transit)
 		if player != null:
 			player.transit_ride = transit_ride
+	# Nachtleben VOR dem Verkehr: die Clubs sind Gebaeude, die Fahrzeuge
+	# sollen nicht durch ihre Fassaden fahren. `_build_systems` laeuft nach
+	# `_build_containers`, `player` und `actor_root` stehen also schon.
+	nightlife = NightlifeBuilder.new()
+	nightlife.name = "Nightlife"
+	# `enabled = false`: sonst baut `_ready()` beim `add_child()` schon einmal
+	# und `build()` darunter ein zweites Mal (doppelte Meshes, doppelte Bodies
+	# fuer einen Frame) — derselbe Fehler wie beim U-Bahn-Netz.
+	nightlife.enabled = false
+	add_child(nightlife)
+	nightlife.setup(player)
+	nightlife.build()
+
 	traffic = TrafficManager.new()
 	traffic.name = "Traffic"
 	add_child(traffic)
@@ -536,6 +552,7 @@ func _build_systems() -> void:
 	# HUD braucht den Zug und die Gang fuer Anzeige und Tasten.
 	hud.transit_ride = transit_ride
 	hud.gang = gang
+	hud.nightlife = nightlife
 	if hud.has_signal("pause_save_requested"):
 		hud.connect("pause_save_requested", Callable(self, "_save_game"))
 	# Die Werkbank aendert Aufsaetze am Sichtmodell; das HUD kennt den Player
@@ -551,6 +568,8 @@ func _process(delta: float) -> void:
 		missions.tick(delta)
 	if gang != null:
 		gang.tick(delta)
+	if nightlife != null:
+		nightlife.tick(delta)
 	# Atmosphaere: Nebel, Lichtfarbe und Glow folgen der Tageszeit. 2x pro
 	# Sekunde reicht — ein langsamer Tageslauf braucht keine Framegenauigkeit,
 	# und jede Neuberechnung setzt Materialeigenschaften neu.

@@ -13,6 +13,8 @@ var police: PoliceDirector = null
 var transit_ride: Node3D = null
 ## Gang-System (Rekrutierung). Wird von `main.gd` gesetzt; null ist erlaubt.
 var gang: Node = null
+## Nachtleben (`NightlifeBuilder`). Zeigt an, in welchem Club man steht.
+var nightlife: Node = null
 
 var _minimap: Control = null
 var _hp_bar: ProgressBar = null
@@ -32,6 +34,8 @@ var _crosshair: Control = null
 var _gang_label: Label = null
 ## Zeile fuer den OePNV-Zustand (am Bahnsteig / im Zug / naechster Halt).
 var _transit_label: Label = null
+## Zeile fuer das Nachtleben: Clubname, Stilrichtung, Tuerpolitik.
+var _club_label: Label = null
 ## Wird vom Pausenmenue ausgeloest; `main.gd` haengt sich daran.
 signal pause_save_requested()
 ## Missionsauswahl: `start_mission()` hatte vorher KEINEN Aufrufer ausserhalb
@@ -156,6 +160,16 @@ func _build_ui() -> void:
 	_gang_label.modulate = Color(0.78, 0.86, 0.95)
 	root.add_child(_gang_label)
 
+	# --- Nachtleben-Zeile (oben Mitte, unter dem Hinweis)
+	_club_label = Label.new()
+	_club_label.name = "Club"
+	_club_label.position = Vector2(320, 120)
+	_club_label.size = Vector2(640, 44)
+	_club_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_club_label.add_theme_font_size_override("font_size", 17)
+	_club_label.modulate = Color(0.95, 0.60, 0.85)
+	root.add_child(_club_label)
+
 	# --- OePNV-Zeile (unten Mitte, ueber der Missionszeile)
 	_transit_label = Label.new()
 	_transit_label.name = "Transit"
@@ -249,6 +263,7 @@ func _process(delta: float) -> void:
 	_update_weapon_text()
 	_update_gang_text()
 	_update_transit_text()
+	_update_club_text()
 	_minimap.queue_redraw()
 
 
@@ -272,6 +287,31 @@ func _update_gang_text() -> void:
 			int(row.get("kills", 0)),
 		])
 	_gang_label.text = "\n".join(lines)
+
+
+## Nachtleben-Zeile: Name, Stilrichtung und Tuerpolitik des Clubs, in dem der
+## Spieler steht. Ohne Club in Reichweite bleibt sie leer — das HUD soll nicht
+## dauerhaft "berghain" anzeigen, waehrend man am Alex steht.
+##
+## Die Tuerpolitik ist der einzige Spielwert, den ein Club aus den Daten hat,
+## ohne dass es dafuer eine Mechanik gibt (Tueren filtern nicht). Sie steht
+## hier als Text, NICHT als erfundene Zahl — ehrlicher als ein "Erfolgsquote
+## 20 %"-Balken, der nichts tut.
+func _update_club_text() -> void:
+	if _club_label == null:
+		return
+	if nightlife == null or not is_instance_valid(nightlife):
+		_club_label.text = ""
+		return
+	if player == null or not is_instance_valid(player):
+		_club_label.text = ""
+		return
+	var here: Dictionary = nightlife.call("venue_at", player.global_position)
+	if here.is_empty():
+		_club_label.text = ""
+		return
+	_club_label.text = "%s  ·  %s" % [
+		String(here.get("name", "")), String(here.get("music", "")).left(60)]
 
 
 ## OePNV-Zeile: im Zug den naechsten Halt, am Bahnsteig die Einladung

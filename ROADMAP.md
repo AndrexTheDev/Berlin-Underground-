@@ -433,6 +433,37 @@ Nachweise: `tests/test_chunk_merger.gd` (4 Tests). Stand damals 199 Tests /
 davon 27 „Pending" (gebackene Chunks fehlen im frischen Klon, siehe
 `assets/README.md`), 0 Engine-Fehler, `gdlint` sauber.
 
+### 3.7 Berlins echtes Nachtleben — ERLEDIGT
+
+Der Auftrag war, das reale Nachtleben der Stadt ins Spiel zu holen. Vorher gab
+es keines: `grep -rEi "club|bar|nachtleben|party"` in `scripts/` und `data/`
+ergab null Treffer, und auch kein begehbares Gebaeude (`interior|begehbar` = 0).
+Die Stadt war reine Fassade.
+
+**Ergebnis:** 17 echte Orte an ihren Adressen, sieben Partymeilen, zehn Clubs mit
+**4 638 m2 begehbarer Innenflaeche**.
+
+| Aspekt | Entscheidung | Begruendung |
+|---|---|---|
+| Massstab | **1:6** | Echte Adressen bei 1:1 sprengen die 1,5-km-Welt (Sisyphos 4,7 km). Ein Sweep ueber fuenf Massstaebe zeigte: erst 1:6 passt alles hinein. Richtung bleibt echt, Wege gestaucht. |
+| Koordinaten | aus Adressen gerechnet, nicht getippt | `tools/build_nightlife.py` mit demselben Geo-Anker wie `build_transit_stops.py`; Test prueft PLZ gegen Bezirk |
+| Innenraeume | Geometrie-Beschreibung ohne Physik (`InteriorSpace`) | testbar ohne Renderer; der Builder baut daraus Meshes/Bodies |
+| Watergate | bleibt leeres graues Gebaeude | geschlossen am 31.12.2024 — Clubsterben ist Teil der Stadt |
+| Nacht | echte `open_days` je Ort | Samstag 00:00: 16 von 17 offen. Ein Spieltag = 96 min, die Woche laeuft mit. |
+| Tuer | Text im HUD, **kein** Wuerfel | Berghains Auswahlregel ist unbekannt; ein zufaelliges "abgelehnt" waere erfunden |
+| Reservierung | Clubflaeche sperrt Parzellen + Dach-Regel | sonst steht Berghain in einem Wohnhaus. Gemessen: 2 Haeuser im Club der Visionaere, auf 3,6 m gekappt (Hinterhof-Logik) |
+
+Der wichtigste Nebeneffekt war ein Fehler, der schon vorher da war: der
+Parzellen-Generator in Godot und `tools/build_chunks.py` liefen **nicht**
+identisch (Zufallsfolge durch einen frueheren `can_build_at`-Test verschoben).
+Erst nach drei Korrekturen: **747 = 747 Gebaeude, 0 abweichende Chunks**.
+`tests/test_nightlife_bake_sync.gd` ruft das Python-Modul direkt auf und haelt
+die Zahl dauerhaft.
+
+Offen bleibt: keine Tuer-Mechanik, kein Getraenke-/Geld-Zyklus in den Clubs,
+keine Musikrichtung als Hoerprobe. Die Raeume sind begehbar, aber noch leer —
+Moebel und Menschen fehlen.
+
 ### 2.3 Bebauungsdichte nach der Ursprungs-Korrektur — ERLEDIGT
 
 Frage war: sind die zwei leeren Blockmitten (753 statt 763 Gebäude) gewollt

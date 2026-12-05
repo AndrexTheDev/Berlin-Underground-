@@ -129,12 +129,97 @@ def is_park(cx: int, cy: int) -> bool:
     return (cx == 1 and cy == 7) or (cx == 7 and cy == 2)
 
 
+# --------------------------------------------------------------------------
+# Nachtleben-Reservierungen
+# --------------------------------------------------------------------------
+# Die echten Berliner Clubs (siehe `tools/build_nightlife.py` und
+# `data/nightlife.json`) stehen als begehbare Gebaeude in der Stadt. Der
+# prozedurale Generator darf an ihren Standorten nichts bauen, sonst steht der
+# Club in einem Wohnhaus. Dieselbe Information muss hier UND in
+# `WorldBuilder.reserve_area()` stehen — sonst driften gebackene GLBs und die
+# Laufzeit-Welt auseinander, und `test_total_building_count_matches_bake`
+# faellt zu Recht um.
+#
+# Gelesen wird `data/nightlife.json` direkt: eine Quelle, zwei Sprachen. Die
+# Datei ist eingecheckt, der Bake ist damit reproduzierbar.
+def _nightlife_reservations():
+    """Rechtecke (x0, z0, x1, z1), auf denen kein prozedurales Haus stehen darf.
+
+    Gespiegelt aus `NightlifeBuilder._build_club()`:
+      * Club-Mitte, 1 m Halbkante (der Club selbst belegt den Rest; ein Haus
+        direkt auf dem Mittelpunkt waere im Innenraum)
+      * Barzeilen der Partymeilen: Laenge `(bars-1)*9/2 + 6`, Tiefe 4 m,
+        Rueckversatz `BAR_SETBACK` = 13 m, Rand 1 m.
+    """
+    here = os.path.dirname(os.path.abspath(__file__))
+    path = os.path.join(os.path.dirname(here), "data", "nightlife.json")
+    if not os.path.exists(path):
+        return []
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from build_nightlife import club_size
+
+    rects = []
+    for venue in data.get("venues", []):
+        if venue.get("kind") != "area":
+            continue
+        count = min(BARS_PER_AREA, int(venue.get("bars", BARS_PER_AREA)))
+        # Genau die Barpositionen aus `NightlifeBuilder._build_party_area()`:
+        # die Bars stehen auf einer Linie entlang x, Rueckversatz BAR_SETBACK in
+        # z. Gesperrt wird NUR der Mittelpunkt jeder Bar (1 m Halbkante) — ein
+        # ganzes Band wuerde die halbe Meile unbebaubar machen.
+        half = (count - 1) * BAR_SPACING * 0.5
+        for i in range(count):
+            bx = venue["world_x"] - half + i * BAR_SPACING
+            bz = venue["world_z"] + BAR_SETBACK
+            rects.append((bx - 1.0, bz - 1.0, bx + 1.0, bz + 1.0))
+    for venue in data.get("venues", []):
+        if venue.get("kind") != "club":
+            continue
+        if str(venue.get("id", "")) == "watergate":
+            # Geschlossen, aber das Gebaeude steht — der Fallback braucht trotzdem
+            # Platz, sonst waechst ein Wohnhaus ueber den leeren Bau.
+            pass
+        cx = venue["world_x"]
+        cz = venue["world_z"]
+        # Die ECHTE Clubflaeche, aus derselben Formel wie in GDScript. Ein
+        # willkuerlich grosses Rechteck (vorher 12 x 12 m) verwarf zu viele
+        # Lots: gemessen 21 Gebaeude Unterschied zwischen Bake und Laufzeit.
+        # +3 m Rand wie `WorldBuilder.reserve_area(..., margin = 3.0)`: sonst
+        # haengt die Entscheidung an einem Lot, das 20 cm neben der Fassade
+        # liegt, und Bake und Laufzeit zaehlen unterschiedlich.
+        w, d = club_size(venue)
+        rects.append((cx - w * 0.5 - 3.0, cz - d * 0.5 - 3.0,
+                      cx + w * 0.5 + 3.0, cz + d * 0.5 + 3.0))
+    return rects
+
+
+# Muss zu `NightlifeBuilder.BARS_PER_AREA`, `BAR_SPACING` und `BAR_SETBACK`
+# passen. Der Test `test_nightlife.gd` prueft die Gleichheit, damit die Zahlen
+# hier nicht still veralten.
+BARS_PER_AREA = 8
+BAR_SPACING = 9.0
+BAR_SETBACK = 13.0
+
+NIGHTLIFE_RECTS = _nightlife_reservations()
+
+
+def is_nightlife_reserved(x: float, z: float) -> bool:
+    for x0, z0, x1, z1 in NIGHTLIFE_RECTS:
+        if x0 <= x <= x1 and z0 <= z <= z1:
+            return True
+    return False
+
+
 def can_build_at(x: float, z: float) -> bool:
     if is_street(x, z) or is_sidewalk(x, z):
         return False
     if is_river_only(x, z):
         return False
     if is_plaza(x, z):
+        return False
+    if is_nightlife_reserved(x, z):
         return False
     return True
 
@@ -361,8 +446,6 @@ def get_parcels(cx: int, cy: int):
                     dx = rng.randf_range(-lot * 0.28, lot * 0.28)
                     dz = rng.randf_range(-lot * 0.28, lot * 0.28)
                 bx, bz = lx + dx, lz + dz
-                if not can_build_at(bx, bz):
-                    continue
                 depth = rng.randf_range(lot * 0.42, lot * 0.78)
                 width = rng.randf_range(lot * 0.42, lot * 0.78)
                 # Disjunkte Zeilenzellen: die Parzelle wird in `count` Streifen
@@ -380,6 +463,11 @@ def get_parcels(cx: int, cy: int):
                 jitter_z = max(0.0, 0.5 * lot - 0.5 * depth - 0.2)
                 bx = centre_x + _clampf(dx, -jitter_x, jitter_x)
                 bz = lz + _clampf(dz, -jitter_z, jitter_z)
+                # Erst nach dem Klemmen pruefen (identisch zu WorldBuilder):
+                # der rohe Versatz kann neben dem Club liegen, das geklemmte
+                # Haus aber darin.
+                if not can_build_at(bx, bz):
+                    continue
                 floors = floors_for(style, rng)
                 out.append(
                     {

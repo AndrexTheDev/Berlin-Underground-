@@ -23,6 +23,8 @@ const LOD_FAR: float = 420.0
 
 var coord: Vector2i = Vector2i.ZERO
 var building_count: int = 0
+## Wie viele Gebaeude in diesem Chunk auf Club-Hoehe gekappt wurden (Diagnose).
+var club_capped_buildings: int = 0
 var prop_count: int = 0
 ## Ampel-Linsenpositionen (Weltkoordinaten) mit Farbe — fuer das Ticken beim
 ## Umschalten. Der Generator kennt die Linsen, der AudioDirector spielt sie.
@@ -206,6 +208,12 @@ func _build_side_streets() -> void:
 	side_street_instances = streifen.size()
 
 
+## Hoehe, bis zu der ein prozedurales Haus im Club-Grundriss stehen darf. Muss
+## unter `InteriorSpace.FLOOR_HEIGHT` + Clubwand bleiben, damit die Decke des
+## Innenraums frei liegt. 8 m = zwei Etagen Fassade um den Club herum.
+const CLUB_ROOF_CLEARANCE: float = 8.0
+
+
 # --------------------------------------------------------------- Gebaeude
 func _build_buildings() -> void:
 	var parcels: Array = WorldBuilder.get_parcels(coord.x, coord.y)
@@ -220,6 +228,23 @@ func _build_buildings() -> void:
 			by_style[style] = []
 		by_style[style].append(p)
 
+	# Gebaeude, die in einem CLUB stehen, bekommen kein Dach: sie werden sonst
+	# zu einer Bodenplatte ueber dem Innenraum und der Spieler steckt im Club
+	# unter einem fremden Haus. Sie bleiben als Fassade stehen (Berliner
+	# Hinterhof-Logik: der Club ist im Erdgeschoss eines Wohnhauses), aber nur
+	# bis zur Clubhoehe — darueber ist offener Himmel.
+	#
+	# Gezaehlt wird das getrennt, damit die Bake-Referenz-Tests weiter die
+	# Gesamtzahl aller Parzellen sehen.
+	var capped: int = 0
+	for p: Dictionary in parcels:
+		var limit: float = WorldBuilder.club_height_limit(
+			float(p["center"]["x"]), float(p["center"]["z"]),
+			float(p["size"].x) * 0.5, float(p["size"].y) * 0.5)
+		if limit > 0.0 and float(p["height"]) > limit:
+			p["height"] = limit
+			capped += 1
+	club_capped_buildings = capped
 	for style: StringName in by_style.keys():
 		var list: Array = by_style[style]
 		var mm := MultiMesh.new()

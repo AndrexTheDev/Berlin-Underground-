@@ -1,3 +1,123 @@
+## Echtes Berliner Nachtleben: 17 begehbare Orte, sieben Partymeilen
+
+Der Auftrag: das reale Berliner Nachtleben in die Stadt holen — die grossen
+Partymeilen, die Clubs, Bars — und mehr begehbare Gebaeude. Recherche war Teil
+des Auftrags, also steht zuerst die Messung.
+
+### Ausgangslage (gemessen, nicht geschaetzt)
+
+`grep -rEi "club|bar|nachtleben|party"` in `scripts/` und `data/` ergab **nichts**:
+es gab kein Nachtleben, und `interior|begehbar` ebenfalls nichts — **kein
+Gebaeude der Stadt war betretbar**. Die Stadt war eine Fassade mit Strassen davor.
+
+### 1. Das Problem, das den Massstab entschieden hat
+
+Echte Adressen in eine 1,5-km-Welt zu setzen geht nicht bei 1:1. Aus dem
+Alexanderplatz-Anker (`52.521522 / 13.413537`, identisch zu
+`tools/build_transit_stops.py`) und den echten Koordinaten:
+
+| Ort | echte Distanz vom Alex | bei 1:1 |
+|---|---|---|
+| Kater | 1 390 m | ausserhalb (Weltkante 750 m) |
+| Berghain | 2 327 m | weit ausserhalb |
+| Sisyphos | 4 733 m | 6x ausserhalb |
+
+Ein Skalen-Sweep (1:3,4 / 1:4,6 / 1:5,0 / 1:5,8 / 1:6,0) mit allen 17 Orten
+zeigte: **erst 1:6,0 passt alles hinein** (max |x| 706,31 m, max |z| 685,05 m).
+Entscheidung: **1 Spielmeter = 6 reale Meter**. Die Richtung und die relative
+Lage bleiben echt (Friedrichshain oestlich, Kreuzberg suedwestlich, Neukoelln
+suedlich), die Wege sind gestaucht. Gebaeude behalten spielbare Groesse
+(12-34 m), nur die Abstaende schrumpfen. Der Massstab steht in
+`data/nightlife.json` und in den Kommentaren — nicht implizit im Code.
+
+### 2. Die Orte sind echt, mit Adresse und Pruefung
+
+`tools/build_nightlife.py` (neu) rechnet echte Koordinaten in Weltkoordinaten um
+und schreibt `data/nightlife.json` (eingecheckt, reproduzierbar). 17 Orte:
+
+* **Clubs**: Berghain/Panorama Bar (Am Wriezener Bahnhof), Tresor (Köpenicker
+  Str. 70), KitKatClub (Köpenicker Str. 76), Kater (Pflügerstr. 31), Sisyphos
+  (Hauptstr. 15), Wilde Renate (Alt-Stralau 70), ://about blank (Markgrafendamm
+  10), Watergate (Falckensteinstr. 49), Ritter Butzke (Ritterstr. 24), Club der
+  Visionäre (Am Flutgraben 1)
+* **Partymeilen**: Simon-Dach-Strasse, Boxhagener Platz, RAW-Gelaende,
+  Oranienstrasse, Weserstrasse, Warschauer Strasse, Kottbusser Tor
+
+Jeder Ort traegt Adresse, Bezirk, Musikrichtung, Tuerpolitik (1-5), Kapazitaet,
+Eintritt, Oeffnungstage und die echte Distanz. Der Test prueft die Postleitzahl
+gegen den Bezirk — gewuerfelte Koordinaten fallen damit durch.
+
+**Watergate bleibt bewusst ein leeres graues Gebaeude**: der Club hat am
+31.12.2024 geschlossen. Das Clubsterben ist Teil der Stadt, nicht ein Fehler.
+
+### 3. Begehbare Innenraeume
+
+`scripts/world/interior_space.gd` (neu) beschreibt Grundrisse als reine
+Geometrie — ohne Physik, damit es testbar ist:
+
+* `room()`: ein Saal mit Tuer (1,8 x 2,3 m), Waenden, Decke, Lichtpunkten
+* `two_floor()`: Berghain-Prinzip — grosse Halle unten, Galerie oben
+  (Panorama Bar) mit **Rampe** (begehbar, keine Leiter) und Bruestung
+* `labyrinth()`: KitKat und Renate — Gang mit Seitenraeumen
+
+Zuordnung nach Datenlage, nicht nach Gefallen: Berghain `two_floor` (House oben
+in der Panorama Bar), KitKat + Renate `labyrinth`, Sisyphos ein groesseres
+Labyrinth, der Rest `room`. Gesamt **4 638 m2 begehbare Innenflaeche** in zehn
+Clubs. `NightlifeBuilder` (neu) baut daraus Meshes, StaticBodies und Lichter.
+
+### 4. Der Fehler, der die halbe Stadt gekostet haette
+
+Die Parzellen des Chunk-Generators entstehen unabhaengig von den Clubs — Berghain
+stand in einem Wohnhaus. Zwei Loesungen waren falsch, die dritte ist es:
+
+1. **Alles sperren**: kostete 36 Gebaeude (755 -> 719) und brach die
+   Bake-Gleichheit.
+2. **Nur den Mittelpunkt sperren**: ein Haus an der Parzellenecke ragte trotzdem
+   in den Club (gemessen: eine Parzelle blieb im Berghain).
+3. **Sperren + Dach-Regel**: die Clubflaeche sperrt die Parzelle
+   (`WorldBuilder.is_reserved_rect`, echtes Rechteck-Intersekt), und ein Haus,
+   das trotzdem im Club steht, wird auf Clubhoehe gekappt
+   (`chunk_generator.gd`). Ergebnis: Berliner Hinterhof-Logik — der Club liegt im
+   Erdgeschoss, darueber offener Himmel. Gemessen: 2 Haeuser im Club der
+   Visionaere, beide auf 3,6 m gekappt.
+
+### 5. Bake und Laufzeit bleiben synchron
+
+Die Reservierung veraendert die **Gebaeudezahl der ganzen Stadt**. Bake
+(`tools/build_chunks.py`) und Laufzeit (`WorldBuilder`) muessen dieselbe Zahl
+liefern, sonst zeigen die gebackenen GLBs Clubs woanders als das Spiel. Dabei
+kamen drei echte Fehler heraus, alle gemessen:
+
+| Fehler | Wirkung | Fix |
+|---|---|---|
+| Reservierungs-Test lag VOR dem Zufallszug | Godot uebersprang einen `randf` pro gesperrtem Lot, danach andere Stile/Groessen | Test vor dem Stil, wie Python |
+| Test auf rohem statt geklemmtem Versatz | 3 abweichende Chunks | Test nach dem Klemmen |
+| Clubgroesse in zwei Sprachen getippt | 723 vs 749 | `club_size()` in `build_nightlife.py` als einzige Quelle |
+
+Endstand: **747 = 747 Gebaeude, 0 abweichende Chunks von 100**. Der Test
+`tests/test_nightlife_bake_sync.gd` ruft das Python-Modul direkt auf und haelt
+die Zahl — eine zweite Liste im Test waere beim naechsten Club veraltet.
+
+### 6. Die Nacht ist eine Mechanik, keine Lichtfarbe
+
+Clubs haben echte Oeffnungstage (`open_days` in den Daten, 0 = Montag) und
+oeffnen nur nachts. Gemessen am Samstag um 00:00: **16 von 17 Orten offen**, nur
+Watergate zu. Ein Spieltag dauert 96 Minuten, also laeuft die Woche mit.
+
+Die Tuerpolitik steht als Text im HUD und **nicht** als Wuerfelmechanik: wir
+kennen Berghains Auswahlregel nicht, ein zufaelliges "abgelehnt" waere erfunden.
+
+### 7. Anbindung
+
+`main.gd` baut das Nachtleben vor dem Verkehr (Fahrzeuge sollen nicht durch
+Fassaden fahren) und ruft `tick()`. HUD zeigt oben die Mitte den Club, in dem
+man steht, mit Musikrichtung. `NightlifeBuilder.enabled = false` stellt die Stadt
+exakt wie vorher wieder her.
+
+**Tests**: 488 gesamt, 450 bestanden, 0 rot, 38 pending, 7 405 Asserts. Zwei neue
+Dateien (`test_nightlife.gd` 20 Tests, `test_nightlife_bake_sync.gd` 6 Tests).
+Start ohne Fehler und Warnungen (`--quit-after 500`).
+
 ## GTA-5-Abgleich: ÖPNV benutzbar, Gang rekrutierbar, echte PBR-Texturen
 
 Der Auftrag war ein Abgleich mit GTA 5 in vier Punkten. Die Bestandsaufnahme

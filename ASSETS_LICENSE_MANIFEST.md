@@ -248,6 +248,50 @@ nur flacher aus. `tests/test_pbr_textures.gd` prüft beide Wege.
 
 ---
 
+## 2a4. Berliner Nachtleben — reine Geodaten, **keine Assets**
+
+Die 17 Nachtleben-Orte (`data/nightlife.json`) enthalten **keine** uebernommenen
+Dateien: nur Adressen, Koordinaten, Oeffnungstage und Beschreibungen. Gebaeude
+und Innenraeume werden vollstaendig prozedural gebaut
+(`scripts/world/nightlife_builder.gd`, `interior_space.gd`) — es gibt kein
+importiertes Mesh, keine Textur und keine Audiodatei aus diesem Abschnitt.
+
+### Woher die Angaben stammen
+
+Recherchiert am 2026-12-01 aus frei zugaenglichen Quellen (Websuche zu den
+Partymeilen und Clubverzeichnissen); uebernommen wurden ausschliesslich
+Tatsachenangaben — keine Texte, keine Bilder, kein Kartenmaterial.
+
+| Ort | Adresse | Beleg |
+|---|---|---|
+| Berghain / Panorama Bar | Am Wriezener Bahnhof, 10243 Berlin | Clubverzeichnis + eigene Website |
+| Tresor | Köpenicker Str. 70, 10179 Berlin | eigene Website |
+| KitKatClub | Köpenicker Str. 76, 10179 Berlin | Clubverzeichnis |
+| Kater | Pflügerstr. 31, 12047 Berlin | Clubverzeichnis |
+| Sisyphos | Hauptstr. 15, 10317 Berlin | Clubverzeichnis |
+| Wilde Renate | Alt-Stralau 70, 10245 Berlin | Clubverzeichnis |
+| ://about blank | Markgrafendamm 10, 10245 Berlin | Clubverzeichnis |
+| Watergate | Falckensteinstr. 49, 10997 Berlin | Presse (Schliessung 31.12.2024) |
+| Ritter Butzke | Ritterstr. 24, 10969 Berlin | eigene Website |
+| Club der Visionäre | Am Flutgraben 1, 12435 Berlin | Clubverzeichnis |
+
+Partymeilen (Simon-Dach-Strasse, Boxhagener Platz, RAW-Gelaende,
+Oranienstrasse, Weserstrasse, Warschauer Strasse, Kottbusser Tor): Strassenzuege
+und Kiezgrenzen aus oeffentlichen Karten bzw. Presseberichten, nur als
+Koordinaten uebernommen.
+
+### Warum das hier steht, obwohl keine Datei betroffen ist
+
+Weil die Regel „keine Assets ohne nachweisbare Herkunft" auch fuer Daten gilt.
+Wer die Adressen bezweifelt, soll nachpruefen koennen, woher sie kommen — und
+`tools/build_nightlife.py` ist die einzige Stelle, an der sie stehen.
+
+Der Massstab **1:6** ist eine eigene Entscheidung, keine Angabe aus einer Quelle:
+die echten Abstaende sprengen die 1,5-km-Welt. Sie ist in den Daten (`scale`) und
+im Konverter dokumentiert, damit niemand die Koordinaten fuer echte Meter haelt.
+
+---
+
 ## 2b. Eingebundene Drittanbieter-Addons (Stand 2026-12-02)
 
 Alle vier sind **MIT** und wurden gegen die GitHub-API und die LICENSE-Datei
