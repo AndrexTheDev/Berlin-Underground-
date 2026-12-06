@@ -364,8 +364,18 @@ func _graffiti_color(rng: RandomNumberGenerator) -> Color:
 func _ampel_mesh() -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append_cylinder(st, 0.07, 3.5, Vector3(0, 1.75, 0), 8)
-	_append_box(st, Vector3(0.34, 0.86, 0.24), Vector3(0, 3.62, 0))
+	# Mast: 12 statt 8 Segmente. Bei 0.07 m Radius ist das der Unterschied
+	# zwischen einem sichtbaren Achteck und einem runden Rohr.
+	_append_cylinder(st, 0.07, 3.5, Vector3(0, 1.75, 0), 12)
+	# Sockel am Fuss: der Berliner Ampelmast steht auf einem Gussfuss.
+	_append_cylinder(st, 0.13, 0.12, Vector3(0, 0.06, 0), 12)
+	# Kopfgehaeuse: leicht nach vorn versetzt, wie im Original.
+	_append_box(st, Vector3(0.30, 0.78, 0.22), Vector3(0, 3.55, 0))
+	# Schutzdach ueber dem Kopf — ohne das wirkt jede Ampel wie ein Kasten
+	# auf einer Stange. Berliner Ampeln haben das Blechdach.
+	_append_box(st, Vector3(0.34, 0.04, 0.28), Vector3(0, 3.95, 0))
+	# Rueckwand-Verstaerkung: gibt dem Kopf Tiefe statt einer flachen Platte.
+	_append_box(st, Vector3(0.08, 0.70, 0.06), Vector3(0, 3.55, 0.15))
 	st.generate_normals()
 	return st.commit()
 
@@ -393,9 +403,22 @@ func _poller_mesh() -> Mesh:
 func _buegel_mesh() -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_append_cylinder(st, 0.035, 0.80, Vector3(-0.28, 0.40, 0), 6)
-	_append_cylinder(st, 0.035, 0.80, Vector3(0.28, 0.40, 0), 6)
-	_append_box(st, Vector3(0.62, 0.06, 0.06), Vector3(0, 0.78, 0))
+	# Zwei Standrohre mit 8 statt 6 Segmenten (runder) und ein Bogen oben
+	# statt eines geraden Stegs: der Berliner Fahrradbuegel ist ein U.
+	_append_cylinder(st, 0.035, 0.78, Vector3(-0.28, 0.39, 0), 8)
+	_append_cylinder(st, 0.035, 0.78, Vector3(0.28, 0.39, 0), 8)
+	# Bogen: sieben Segmente eines Halbkreises zwischen den Rohren.
+	var seg: int = 7
+	for i in seg:
+		var a0: float = PI * float(i) / float(seg)
+		var a1: float = PI * float(i + 1) / float(seg)
+		var r: float = 0.28
+		var p0 := Vector3(-cos(a0) * r, 0.78 + sin(a0) * 0.18, 0)
+		var p1 := Vector3(-cos(a1) * r, 0.78 + sin(a1) * 0.18, 0)
+		# Querschnitt als kleines Quad in Z-Richtung.
+		for dz: float in [-0.035, 0.035]:
+			_tri(st, p0 + Vector3(0, 0, dz), p1 + Vector3(0, 0, dz), p1 + Vector3(0, -0.04, dz))
+			_tri(st, p0 + Vector3(0, 0, dz), p1 + Vector3(0, -0.04, dz), p0 + Vector3(0, -0.04, dz))
 	st.generate_normals()
 	return st.commit()
 

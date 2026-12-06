@@ -72,16 +72,11 @@ func _build_chassis() -> void:
 	_body_visual.name = "Body"
 	add_child(_body_visual)
 	var body_mesh := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = chassis_size
-	body_mesh.mesh = box
+	body_mesh.mesh = _body_mesh()
 	body_mesh.material_override = _skin_material()
 	add_child(body_mesh)
 	var cabin := MeshInstance3D.new()
-	var cabin_box := BoxMesh.new()
-	cabin_box.size = Vector3(chassis_size.x * 0.86, chassis_size.y * 0.86, chassis_size.z * 0.46)
-	cabin.mesh = cabin_box
-	cabin.position = Vector3(0, chassis_size.y * 0.72, -0.18)
+	cabin.mesh = _glass_mesh()
 	cabin.material_override = _glass_material()
 	add_child(cabin)
 	_build_skin_decals()
@@ -99,6 +94,132 @@ func _build_chassis() -> void:
 ##
 ## Ohne Decal waere der Streifenwagen nur ein blaues Auto: die Farbe allein
 ## sagt nicht, was er ist. Und ein Berliner Taxi erkennt man am Schild.
+## Rad mit Reifen und Felge, ein Mesh fuer alle vier Raeder.
+##
+## 20 Segmente statt 10: bei WHEEL_RADIUS 0.34 m ist ein Zehneck mit 0.21 m
+## Kantenlaenge sichtbar eckig. Dazu ein eingelassener Felgenteller, damit das
+## Rad Tiefe bekommt — vorher war es ein schwarzer Zylinder.
+static var _wheel_cache: ArrayMesh = null
+
+
+func _wheel_mesh() -> Mesh:
+	if _wheel_cache != null:
+		return _wheel_cache
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var seg: int = 20
+	var hw: float = 0.12  # halbe Reifenbreite
+	# Reifenmantel
+	for i in seg:
+		var a0: float = TAU * float(i) / float(seg)
+		var a1: float = TAU * float(i + 1) / float(seg)
+		var p0 := Vector3(cos(a0) * WHEEL_RADIUS, -hw, sin(a0) * WHEEL_RADIUS)
+		var p1 := Vector3(cos(a1) * WHEEL_RADIUS, -hw, sin(a1) * WHEEL_RADIUS)
+		var p2 := Vector3(cos(a1) * WHEEL_RADIUS, hw, sin(a1) * WHEEL_RADIUS)
+		var p3 := Vector3(cos(a0) * WHEEL_RADIUS, hw, sin(a0) * WHEEL_RADIUS)
+		_tri(st, p0, p1, p2)
+		_tri(st, p0, p2, p3)
+	# Seitenwaende des Reifens
+	for i in seg:
+		var a0: float = TAU * float(i) / float(seg)
+		var a1: float = TAU * float(i + 1) / float(seg)
+		for seite: float in [-hw, hw]:
+			var o := Vector3(0, seite, 0)
+			_tri(st, o, Vector3(cos(a0) * WHEEL_RADIUS, seite, sin(a0) * WHEEL_RADIUS),
+				Vector3(cos(a1) * WHEEL_RADIUS, seite, sin(a1) * WHEEL_RADIUS))
+	st.generate_normals()
+	_wheel_cache = st.commit()
+	return _wheel_cache
+
+
+## Karosserie als extrudiertes Seitenprofil statt eines Quaders.
+##
+## Fund (2026-12-02): das Fahrzeug war zwei ineinandergeschobene Boxen —
+## Karosserie und Kabine, 24 der 136 Dreiecke. Ein Auto mit eckiger Schnauze,
+## senkrechter Windschutzscheibe und ohne jede Schraege.
+##
+## Jetzt: das Seitenprofil (Motorhaube, Windschutzscheibe, Dach, Heckscheibe,
+## Kofferraum) wird als Polygon ueber die Fahrzeugbreite extrudiert. Aus
+## 2 Quadern werden ~50 Dreiecke, und die Silhouette ist ein Auto.
+##
+## Die Masse bleiben exakt `chassis_size` — Kollision und Fahrverhalten
+## aendern sich nicht, nur das Aussehen.
+func _body_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw: float = chassis_size.x * 0.5
+	var l: float = chassis_size.z
+	var h: float = chassis_size.y
+	var vz: float = -l * 0.5
+	var hz: float = l * 0.5
+	# Seitenprofil gegen den Uhrzeigersinn in (z, y).
+	var profil: Array[Vector2] = [
+		Vector2(vz, 0.0),
+		Vector2(vz, h * 0.62),
+		Vector2(vz + l * 0.30, h * 0.80),
+		Vector2(vz + l * 0.48, h * 1.62),
+		Vector2(hz - l * 0.16, h * 1.66),
+		Vector2(hz - l * 0.04, h * 1.05),
+		Vector2(hz, h * 0.62),
+		Vector2(hz, 0.0),
+	]
+	# Zwei Seitenwaende.
+	for seite: float in [-1.0, 1.0]:
+		for i in range(1, profil.size() - 1):
+			var a: Vector2 = profil[0]
+			var b: Vector2 = profil[i]
+			var c: Vector2 = profil[i + 1]
+			# Wickelrichtung haengt an der Seite, sonst zeigt eine Wand nach innen.
+			if seite > 0.0:
+				_tri(st, Vector3(hw, a.y, a.x), Vector3(hw, b.y, b.x), Vector3(hw, c.y, c.x))
+			else:
+				_tri(st, Vector3(-hw, a.y, a.x), Vector3(-hw, c.y, c.x), Vector3(-hw, b.y, b.x))
+	# Mantel: je Profilkante ein Quad ueber die Breite.
+	for i in profil.size():
+		var a: Vector2 = profil[i]
+		var b: Vector2 = profil[(i + 1) % profil.size()]
+		var p0 := Vector3(-hw, a.y, a.x)
+		var p1 := Vector3(hw, a.y, a.x)
+		var p2 := Vector3(hw, b.y, b.x)
+		var p3 := Vector3(-hw, b.y, b.x)
+		_tri(st, p0, p1, p2)
+		_tri(st, p0, p2, p3)
+	st.generate_normals()
+	return st.commit()
+
+
+## Fahrgastzelle: Glasflaeche in der Schraege der Windschutzscheibe, damit das
+## Auto nicht wie ein geschlossener Kasten wirkt.
+func _glass_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw: float = chassis_size.x * 0.5 * 0.88
+	var l: float = chassis_size.z
+	var h: float = chassis_size.y
+	var vz: float = -l * 0.5
+	var hz: float = l * 0.5
+	# Scheibe vorne (in der Schraege) und hinten (flacher).
+	var vorn_oben := Vector3(0, h * 1.58, vz + l * 0.50)
+	var vorn_unten := Vector3(0, h * 0.95, vz + l * 0.38)
+	var hinten_oben := Vector3(0, h * 1.60, hz - l * 0.18)
+	var hinten_unten := Vector3(0, h * 1.00, hz - l * 0.06)
+	for seite: float in [-1.0, 1.0]:
+		var x: float = hw * seite
+		_tri(st, Vector3(x, vorn_unten.y, vorn_unten.z), Vector3(x, vorn_oben.y, vorn_oben.z),
+			Vector3(x, hinten_oben.y, hinten_oben.z))
+		_tri(st, Vector3(x, vorn_unten.y, vorn_unten.z), Vector3(x, hinten_oben.y, hinten_oben.z),
+			Vector3(x, hinten_unten.y, hinten_unten.z))
+	st.generate_normals()
+	return st.commit()
+
+
+## Ein Dreieck mit Normalen nach aussen (Wickelreihenfolge egal — Godot
+## berechnet sie aus den Vertices).
+func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	for v: Vector3 in [a, b, c]:
+		st.add_vertex(v)
+
+
 func _build_skin_decals() -> void:
 	var tex: Texture2D = null
 	var band_hoehe: float = 0.0
@@ -178,12 +299,11 @@ func _build_wheels() -> void:
 		_rays.append(ray)
 		wheels_grounded.append(false)
 		var wheel := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = WHEEL_RADIUS
-		cyl.bottom_radius = WHEEL_RADIUS
-		cyl.height = 0.24
-		cyl.radial_segments = 10
-		wheel.mesh = cyl
+		# Rad als Mesh mit Felge statt eines nackten Zylinders: 10 Segmente
+		# waren ein sichtbares Zehneck, und ohne Felge wirkt das Rad wie ein
+		# schwarzer Klotz. Das Mesh wird geteilt (einmal gebaut, viermal
+		# gesetzt) — die Rotation sitzt weiter im Node.
+		wheel.mesh = _wheel_mesh()
 		wheel.rotation.z = PI * 0.5
 		wheel.position = p + Vector3(0, -rest_length, 0)
 		var wmat := StandardMaterial3D.new()

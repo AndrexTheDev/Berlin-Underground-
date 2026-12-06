@@ -252,21 +252,29 @@ func _build_vegetation(root: Node3D, park: Dictionary, outline: Array,
 	var trunks := MultiMesh.new()
 	trunks.transform_format = MultiMesh.TRANSFORM_3D
 	trunks.use_colors = true
+	# Stamm: 10 statt 6 Segmente. Bei 0.42 m Radius ist ein Sechseck mit
+	# 0.44-m-Kanten deutlich kantig, und Parkbaeume stehen oft in der
+	# Nahsicht (die Krone schattet auf den Weg, an dem der Spieler laeuft).
 	var trunk := CylinderMesh.new()
 	trunk.top_radius = 0.28
 	trunk.bottom_radius = 0.42
 	trunk.height = 9.0
-	trunk.radial_segments = 6
-	trunk.rings = 1
+	trunk.radial_segments = 10
+	trunk.rings = 2
 	trunks.mesh = trunk
 	var crowns := MultiMesh.new()
 	crowns.transform_format = MultiMesh.TRANSFORM_3D
 	crowns.use_colors = true
+	# Krone: 12 x 6 statt 8 x 4. Eine 8.4-m-Kugel aus 8 Segmenten hat Facetten
+	# von ueber einem Meter — aus der Naehe sieht das nach einem Ballon aus,
+	# nicht nach einer Baumkrone. 12 x 6 kostet das 2,4-fache an Dreiecken
+	# (144 statt 60 je Baum) und ist der Punkt, an dem Parkbaeume glaubwuerdig
+	# werden.
 	var crown := SphereMesh.new()
 	crown.radius = 4.2
 	crown.height = 7.5
-	crown.radial_segments = 8
-	crown.rings = 4
+	crown.radial_segments = 12
+	crown.rings = 6
 	crowns.mesh = crown
 	var gesetzt: int = 0
 	var versuche: int = 0

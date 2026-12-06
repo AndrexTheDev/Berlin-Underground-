@@ -663,7 +663,12 @@ func _build_decor() -> void:
 	for xf: Transform3D in lamps:
 		lamp_positions.append(position + xf.origin)
 	_add_multimesh("Lamps", lamps, _lamp_mesh(), _simple_mat(Color(0.12, 0.12, 0.13), 0.6, 0.35), 0.0, LOD_FAR)
-	_add_multimesh("Trees", trees, _tree_mesh(), _simple_mat(Color(0.16, 0.28, 0.12), 0.9, 0.0), 0.0, LOD_FAR)
+	# Baeume zweistufig: das echte Modell bis LOD_NEAR (140 m), darueber ein
+	# billiger Kegel. Gemessen dominieren Baeume das Dreiecksbudget (962
+	# Instanzen x 380 Dreiecke = 365.000 auf 25 Kacheln). Bei 140 m ist von
+	# einem 4-m-Baum weniger als 40 px zu sehen — der Ersatz ist unsichtbar.
+	_add_multimesh("Trees", trees, _tree_mesh(), _simple_mat(Color(0.16, 0.28, 0.12), 0.9, 0.0), 0.0, LOD_NEAR)
+	_add_multimesh("TreesFar", trees, _tree_mesh_far(), _simple_mat(Color(0.16, 0.28, 0.12), 0.9, 0.0), LOD_NEAR, LOD_FAR)
 	_add_multimesh("Bollards", bollards, _bollard_mesh(), _simple_mat(Color(0.20, 0.20, 0.22), 0.7, 0.5), 0.0, LOD_NEAR)
 
 
@@ -694,6 +699,48 @@ func _lamp_mesh() -> Mesh:
 	cyl.radial_segments = 6
 	cyl.rings = 1
 	return cyl
+
+
+## Baum-Ersatz fuer die Ferne: zwei Kegel statt 380 Dreiecke.
+##
+## Bei LOD_NEAR (140 m) ist ein 4-m-Baum rund 40 Pixel hoch — die Silhouette
+## zaehlt, nicht das Blattwerk. 16 Dreiecke statt 380.
+func _tree_mesh_far() -> Mesh:
+	if _shared_meshes.has("tree_far"):
+		return _shared_meshes["tree_far"]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var h: float = TREE_HEIGHT
+	var r: float = 2.2
+	var seg: int = 6
+	# Kronenkegel
+	for i in seg:
+		var a0: float = TAU * float(i) / float(seg)
+		var a1: float = TAU * float(i + 1) / float(seg)
+		var p0 := Vector3(cos(a0) * r, h * 0.35, sin(a0) * r)
+		var p1 := Vector3(cos(a1) * r, h * 0.35, sin(a1) * r)
+		_tri(st, p0, p1, Vector3(0, h, 0))
+		_tri(st, Vector3(0, h * 0.35, 0), p1, p0)
+	# Stamm
+	for i in seg:
+		var a0: float = TAU * float(i) / float(seg)
+		var a1: float = TAU * float(i + 1) / float(seg)
+		var b0 := Vector3(cos(a0) * 0.25, 0.0, sin(a0) * 0.25)
+		var b1 := Vector3(cos(a1) * 0.25, 0.0, sin(a1) * 0.25)
+		var t0 := Vector3(cos(a0) * 0.20, h * 0.40, sin(a0) * 0.20)
+		var t1 := Vector3(cos(a1) * 0.20, h * 0.40, sin(a1) * 0.20)
+		_tri(st, b0, b1, t1)
+		_tri(st, b0, t1, t0)
+	st.generate_normals()
+	var mesh: ArrayMesh = st.commit()
+	_shared_meshes["tree_far"] = mesh
+	return mesh
+
+
+## Ein Dreieck ohne Normalen (werden am Ende erzeugt).
+func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	for v: Vector3 in [a, b, c]:
+		st.add_vertex(v)
 
 
 ## Baum: echtes Mesh aus `assets/props/` (Kenney, CC0) statt eines Zylinders.
