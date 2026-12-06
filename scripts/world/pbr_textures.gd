@@ -42,6 +42,43 @@ static func texture(set_name: String, map: String) -> Texture2D:
 	return tex
 
 
+## Kantenlaenge der Texturkachel in Metern aus `manifest.json`.
+##
+## Das Manifest wurde in Runde I geschrieben und geprueft (Klinker deckt 2.4 m,
+## Beton 3.6 m, Asphalt 9.6 m usw.), aber **kein Skript hat es je gelesen** —
+## die Fassade kodierte ihren UV-Faktor stattdessen fest mit 3.0. Ergebnis:
+## die Klinkertextur lief mit 6.0 m pro Kachel, also 2.5x zu grob; die
+## 24-cm-Ziegelfuge war 20 px breit statt 51 und das Relief verschwand.
+##
+## Rueckgabe 0.0 heisst "unbekannt" — dann darf der Aufrufer keinen
+## metrischen UV setzen.
+static func tile_meters(set_name: String) -> float:
+	if _tile_meters.is_empty():
+		_load_manifest()
+	return float(_tile_meters.get(set_name, 0.0))
+
+
+static var _tile_meters: Dictionary = {}
+
+
+static func _load_manifest() -> void:
+	var f: FileAccess = FileAccess.open("res://assets/textures/manifest.json",
+		FileAccess.READ)
+	if f == null:
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if not parsed is Dictionary:
+		return
+	var mats: Variant = (parsed as Dictionary).get("materials", {})
+	if not mats is Dictionary:
+		return
+	for key: String in (mats as Dictionary):
+		var entry: Variant = (mats as Dictionary)[key]
+		if entry is Dictionary and (entry as Dictionary).has("tile_meters"):
+			_tile_meters[key] = float((entry as Dictionary)["tile_meters"])
+
+
 static func albedo(set_name: String) -> Texture2D:
 	return texture(set_name, "color")
 
@@ -85,3 +122,4 @@ static func apply(mat: StandardMaterial3D, set_name: String,
 ## Nur fuer Tests: Zwischenspeicher leeren.
 static func clear_cache() -> void:
 	_cache.clear()
+	_tile_meters.clear()

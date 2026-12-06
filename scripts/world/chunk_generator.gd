@@ -291,8 +291,11 @@ static func _build_facade_mesh(tiefe: float, breite: float, hoehe: float,
 	var hw: float = 0.5
 	# UV-Faktor: das Mesh ist 1 Einheit gross, die Wand aber `hoehe` Meter.
 	# Damit die Textur metrisch bleibt, muss die UV-Aufloesung AN DER WAND
-	# haengen, nicht am normierten Wuerfel. `uv_kachel` = Wiederholungen.
-	var kachel: float = 3.0
+	# haengen, nicht am normierten Wuerfel. `kachel` = Meter pro
+	# Texturdurchlauf, aus `manifest.json` (`tile_meters`) — vorher stand hier
+	# eine feste 3.0, die zum Klinker (2.4 m) und zum Altbau-Putz (12.0 m)
+	# gleichzeitig nicht passte.
+	var kachel: float = _fassade_kachel(style)
 	var kx: float = breite / kachel
 	var kz: float = tiefe / kachel
 	var ky: float = hoehe / kachel
@@ -541,6 +544,29 @@ func _facade_color(style: StringName, rng: RandomNumberGenerator) -> Color:
 			return Color(0.58, 0.57, 0.55).lerp(Color(0.48, 0.47, 0.46), rng.randf())
 
 
+## Meter pro Texturdurchlauf fuer eine Fassadenstil-Richtung.
+##
+## Die Zuordnung Stil -> Materialsatz steht in `_facade_material`; hier wird
+## nur der passende Kachelmassstab aus dem Manifest geholt. Fehlt ein Wert,
+## faellt die Funktion auf die alte feste 3.0 zurueck, damit ohne Manifest
+## wenigstens nichts kaputtgeht.
+static func _fassade_kachel(style: StringName) -> float:
+	# Das Manifest ist nach Materialsatz benannt (klinker/beton/...), nicht
+	# nach Dateiname; wir gehen deshalb ueber die Stilnamen.
+	var stil_key: String = "beton"
+	match style:
+		&"klinker":
+			stil_key = "klinker"
+		&"altbau":
+			stil_key = "altbau"
+		&"plattenbau":
+			stil_key = "plattenbau"
+	var m: float = PbrTextures.tile_meters(stil_key)
+	if m <= 0.0:
+		return 3.0
+	return m
+
+
 func _facade_material(style: StringName) -> StandardMaterial3D:
 	var cache_key: String = "facade_%s" % String(style)
 	if _shared_materials.has(cache_key):
@@ -567,13 +593,11 @@ func _facade_material(style: StringName) -> StandardMaterial3D:
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.82
 	mat.metallic = 0.02
-	match style:
-		&"altbau", &"klinker":
-			mat.uv1_scale = Vector3(0.5, 0.35, 0.5)
-		&"plattenbau":
-			mat.uv1_scale = Vector3(0.35, 0.5, 0.35)
-		_:
-			mat.uv1_scale = Vector3(0.5, 0.5, 0.5)
+	# Die metrische Skalierung steckt bereits in den UVs des Meshes
+	# (`_build_facade_mesh` liest `tile_meters` aus dem Manifest). Hier darf
+	# deshalb NICHTS mehr multipliziert werden — die frueheren 0.5 waren eine
+	# zweite, unabhaengige Skalierung, die die erste wieder zunichtemachte.
+	mat.uv1_scale = Vector3.ONE
 	_shared_materials[cache_key] = mat
 	return mat
 
