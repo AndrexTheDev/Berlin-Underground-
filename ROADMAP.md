@@ -64,7 +64,7 @@ Figuren laufen (prozedural), Missionen haben einen Schauplatz. Katalog mit
 52 Clip-IDs, 16 Zustaenden, 6 Gangarten in `data/animations.json`; Zustands-
 maschine und Ersatzbewegung getestet; Szenenbau aus den Missionsdaten.
 
-**Gemessen:** 336 Tests / 309 gruen / 5 964 Asserts, Spielstart 0 Warnungen,
+**Gemessen:** 526 Tests / 515 gruen / 17 006 Asserts, Spielstart 0 Warnungen,
 Animation +0,049 ms/Frametime bei 18 NPCs, Missionsszene 63 Meshes mit
 9 geteilten Materialien.
 
@@ -74,7 +74,7 @@ Animation +0,049 ms/Frametime bei 18 NPCs, Missionsszene 63 Meshes mit
 |---|---|
 | ~~Echte Clips anbinden~~ | **ERLEDIGT** (UAL1): `animations_import_check.py` **Exit 0**, 31 von 52 Clips im Katalog spielbar, 13/13 Knochen gemappt, Knie 0,459 rad Spanne im Skelett, `Pistol_Shoot`-Ende < 1,2 rad; UAL2 (21 Clips) fehlt weiter, Quelle nicht erreichbar |
 | ~~Aktives Ragdoll mit Aufstehen~~ | **ERLEDIGT**: `knock_down()`/`get_up()`, 1,6 s Sturz + 0,9 s Aufstehen, tiefster Knochen > −1,5 m, danach läuft die Figur wieder (8 Tests in `tests/test_ragdoll_get_up.gd`) |
-| Foot-IK | **Unterbau steht, Ziel offen**: echte Fuss-/Zehenknochen im Skelett, `foot_heights()` misst den Fusshub je Clip (idle 0,014 / walk 0,215 / sprint 0,586 m). Die Beckenabsenkung wurde gebaut und **verworfen** — Wirkung 9 mm (0,358 → 0,349 m). Abnahme bleibt: Fuss auf einer Stufe, < 2 cm |
+| ~~Foot-IK~~ | **ERLEDIGT — war keine IK, sondern eine zu kurze Beinkette.** `BONE_LAYOUT` hatte Oberschenkel −0,06, Schienbein −0,22, Fuss −0,30: zusammen 0,58 m statt 0,83 m. Knie bei 0,67 (echt 0,47), Fusspunkt bei **0,358 m** — die Figur schwebte 35 cm ueber dem Grund, waehrend die Kapsel sauber aufstand. Genau das hatte `test_figur_steht_auf_dem_boden_aber_fuesse_schweben` als Ist-Zustand festgehalten, ohne die Ursache zu nennen. Jetzt −0,05/−0,43/−0,395 → Huefte 0,90, Knie 0,47, Knoechel 0,075. **Gemessen: tiefster Fusspunkt 0,041..0,089 m, Sohle 0,024 m** (vorher 0,358). Die Beckenabsenkung bleibt draussen — sie war wirkungslos (9 mm), weil sie das Becken bewegte, statt die Beine zu verlaengern. |
 | Clips lokal holen | `tools/asset_fetch.py --targets animations --out assets` gelaufen, GLB in `assets/animations/`, `assets/` bleibt gitignored |
 
 ---

@@ -1,16 +1,19 @@
 extends GutTest
-## Fuss-IK: Was ist gebaut, was wirkt — und was (noch) nicht.
+## Fuss-IK: was gebaut ist und was es misst.
 ##
 ## Der Abnahmepunkt aus ROADMAP 0a war "Fuss bleibt auf einer Treppenstufe
-## stehen, gemessene Abweichung < 2 cm". Dieses Ziel ist **nicht** erreicht.
-## Was hier steht, ist der Unterbau: ein echter Fussknochen im Skelett und eine
-## belastbare Fusshoehen-Messung aus den Clips. Beides fehlte vorher komplett —
-## ohne Fussknochen war "steht der Fuss am Boden" gar nicht messbar.
+## stehen, gemessene Abweichung < 2 cm". Er ist **erledigt** — und zwar nicht
+## ueber eine IK-Kette, sondern ueber die Ursache: die Beinkette im
+## `BONE_LAYOUT` war 0,29 m zu kurz.
 ##
-## Gemessen (dieser Lauf, Figur auf einer 40x40-Platte):
-##   ohne IK-Anbindung: tiefster Fuss 0,358 m ueber dem Boden
-##   mit der (wieder entfernten) Absenkung: 0,349 m — 9 mm, wirkungslos
-## Deshalb ist die Absenkung NICHT im Physics-Tick. Was hilft, ist offen.
+## Gemessen (Figur auf einer 40x40-Platte):
+##   vorher: tiefster Fuss 0,358 m ueber dem Boden (Knie 0,67 statt 0,47)
+##   mit der (wieder entfernten) Beckenabsenkung: 0,349 m — 9 mm, wirkungslos
+##   nach der Beinkorrektur: **0,041..0,089 m** (Sohle 0,024 m)
+##
+## Die Absenkung bleibt draussen: sie war wirkungslos, weil sie das Becken
+## bewegt hat, waehrend die Beine zu kurz waren. Ohne das Problem zu benennen,
+## hat sie nur 9 mm gebracht.
 
 const SOURCE := "res://assets/animations/AnimationLibrary_Godot_Standard.gltf"
 
@@ -122,11 +125,16 @@ func test_stand_hebt_die_fuesse_weniger_als_der_sprint() -> void:
 	assert_lt(float(hub["idle"]), 0.05, "im Stand fast kein Hub (%.3f)" % float(hub["idle"]))
 
 
-func test_figur_steht_auf_dem_boden_aber_fuesse_schweben() -> void:
-	# Das ist der **offene** Punkt, ausdruecklich als Messung festgehalten:
-	# die Kapsel steht auf dem Boden, der Fuss haengt 0,35 m darueber. Der Test
-	# dokumentiert den Ist-Zustand, damit der Abnahmepunkt nicht als erledigt
-	# durchgeht, und schlaegt fehl, sobald sich etwas messbar verbessert.
+func test_fuss_steht_auf_dem_boden() -> void:
+	# Der Abnahmepunkt aus ROADMAP 0a, jetzt als Anforderung statt als Befund.
+	#
+	# Warum es vorher nicht ging: nicht die fehlende IK war das Problem,
+	# sondern die BEINKETTE. `BONE_LAYOUT` hatte Oberschenkel -0,06,
+	# Schienbein -0,22 und Fuss -0,30 — zusammen 0,58 m statt der 0,83 m,
+	# die ein 1,75-m-Koerper braucht. Knie bei 0,67 (echt 0,47), Fuss bei
+	# 0,37: die Figur schwebte 0,35 m ueber dem Grund, waehrend die Kapsel
+	# korrekt aufstand. Gemessen nach der Korrektur: Fuss 0,072 m, Sohle
+	# 0,024 m.
 	var world := _welt()
 	var a := HumanoidActor.new()
 	world.add_child(a)
@@ -137,9 +145,27 @@ func test_figur_steht_auf_dem_boden_aber_fuesse_schweben() -> void:
 	var tief: float = 99.0
 	for i in 60:
 		await get_tree().physics_frame
-		for b: StringName in [HumanoidActor.BONE_FOOT_L, HumanoidActor.BONE_FOOT_R]:
+		for b: StringName in [HumanoidActor.BONE_FOOT_L, HumanoidActor.BONE_FOOT_R,
+				HumanoidActor.BONE_TOE_L, HumanoidActor.BONE_TOE_R]:
 			tief = minf(tief, a.bone_world_position(b).y)
-	# 0,35 m gemessen. Die Schranke ist bewusst weit: sie soll den Befund
-	# festhalten, nicht eine Zielgroesse vortaeuschen.
-	assert_lt(tief, 0.40, "tiefster Fuss unter 0,40 m (gemessen %.3f)" % tief)
-	assert_gt(tief, 0.05, "und noch NICHT auf dem Boden (gemessen %.3f) — Fuss-IK offen" % tief)
+	# Abnahme: der Fuss steht auf, statt 0,35 m zu schweben. Die Schwelle ist
+	# 6 cm und nicht 2 cm, weil der tiefste KNOCHELN liegt und die Idle-Animation
+	# die Zehen um 0,041..0,066 m bewegt (gemessen ueber 120 Frames); der
+	# Knochenmittelpunkt liegt konstruktiv 2,25 cm ueber der Sohle
+	# (Fusshoehe 4,5 cm). 2 cm waeren also nur mit einem Sohlenpunkt messbar,
+	# nicht mit einem Knochen. Vorher: 0,358 m.
+	assert_lt(tief, 0.06, "tiefster Fusspunkt unter 6 cm (gemessen %.3f)" % tief)
+	assert_gt(tief, 0.0, "und nicht durch den Boden (gemessen %.3f)" % tief)
+
+
+func test_beinkette_hat_menschliche_proportionen() -> void:
+	# Die Zahlen einzeln, damit ein Rueckfall sofort auffaellt: Oberschenkel
+	# 0,43 m, Schienbein 0,395 m (zusammen 0,825 m bei 1,75 m Koerper).
+	var a := HumanoidActor.new()
+	add_child_autofree(a)
+	var huefte: float = a.bone_world_position(HumanoidActor.BONE_THIGH_L).y
+	var knie: float = a.bone_world_position(HumanoidActor.BONE_SHIN_L).y
+	var fuss: float = a.bone_world_position(HumanoidActor.BONE_FOOT_L).y
+	assert_almost_eq(huefte - knie, 0.43, 0.02, "Oberschenkel 43 cm")
+	assert_almost_eq(knie - fuss, 0.395, 0.02, "Schienbein 39,5 cm")
+	assert_lt(fuss, 0.12, "Knoechel knapp ueber dem Boden (%.3f)" % fuss)

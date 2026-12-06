@@ -55,13 +55,26 @@ const BONE_LAYOUT := {
 	&"upperarm_r": {"offset": Vector3(0.24, 0.10, 0), "size": Vector3(0.07, 0.16, 0.07), "parent": &"chest", "detachable": true},
 	&"forearm_l": {"offset": Vector3(0, -0.19, 0), "size": Vector3(0.06, 0.15, 0.06), "parent": &"upperarm_l", "detachable": true},
 	&"forearm_r": {"offset": Vector3(0, -0.19, 0), "size": Vector3(0.06, 0.15, 0.06), "parent": &"upperarm_r", "detachable": true},
-	&"thigh_l": {"offset": Vector3(-0.11, -0.06, 0), "size": Vector3(0.09, 0.19, 0.09), "parent": &"pelvis", "detachable": true},
-	&"thigh_r": {"offset": Vector3(0.11, -0.06, 0), "size": Vector3(0.09, 0.19, 0.09), "parent": &"pelvis", "detachable": true},
-	&"shin_l": {"offset": Vector3(0, -0.22, 0), "size": Vector3(0.07, 0.18, 0.07), "parent": &"thigh_l", "detachable": true},
-	&"shin_r": {"offset": Vector3(0, -0.22, 0), "size": Vector3(0.07, 0.18, 0.07), "parent": &"thigh_r", "detachable": true},
+	# Beinkette auf echte Anatomie bei 1,75 m Koerpergroesse: Huefte 0,90,
+	# Knie 0,47, Knoechel 0,075 ueber dem Boden.
+	#
+	# Vorher standen hier -0,06/-0,22/-0,30, zusammen also nur 0,58 m statt
+	# 0,83 m. Das Knie lag bei 0,67 m (echt 0,47) und der Fuss bei 0,37 m —
+	# die Figur schwebte 0,35 m ueber dem Boden, waehrend die Kapsel sauber
+	# aufstand. Genau das war der offene Foot-IK-Punkt aus ROADMAP 0a: es war
+	# keine fehlende IK, sondern eine zu kurze Beinkette. Der Test hat den
+	# Ist-Zustand korrekt festgehalten ("tiefster Fuss 0,358 m, noch NICHT
+	# auf dem Boden"), die Ursache stand aber nirgends.
+	#
+	# `anim_retarget` misst die Kettenlaengen aus dem Skelett, die Fusshoehen
+	# und der Hub skalieren also automatisch mit.
+	&"thigh_l": {"offset": Vector3(-0.11, -0.05, 0), "size": Vector3(0.09, 0.19, 0.09), "parent": &"pelvis", "detachable": true},
+	&"thigh_r": {"offset": Vector3(0.11, -0.05, 0), "size": Vector3(0.09, 0.19, 0.09), "parent": &"pelvis", "detachable": true},
+	&"shin_l": {"offset": Vector3(0, -0.43, 0), "size": Vector3(0.07, 0.18, 0.07), "parent": &"thigh_l", "detachable": true},
+	&"shin_r": {"offset": Vector3(0, -0.43, 0), "size": Vector3(0.07, 0.18, 0.07), "parent": &"thigh_r", "detachable": true},
 	# Fuss steht nach vorn ab (z), Sohle knapp unter der Kapselunterkante.
-	&"foot_l": {"offset": Vector3(0, -0.30, 0.07), "size": Vector3(0.055, 0.045, 0.13), "parent": &"shin_l", "detachable": false},
-	&"foot_r": {"offset": Vector3(0, -0.30, 0.07), "size": Vector3(0.055, 0.045, 0.13), "parent": &"shin_r", "detachable": false},
+	&"foot_l": {"offset": Vector3(0, -0.395, 0.07), "size": Vector3(0.055, 0.045, 0.13), "parent": &"shin_l", "detachable": false},
+	&"foot_r": {"offset": Vector3(0, -0.395, 0.07), "size": Vector3(0.055, 0.045, 0.13), "parent": &"shin_r", "detachable": false},
 	&"toe_l": {"offset": Vector3(0, -0.01, 0.12), "size": Vector3(0.05, 0.035, 0.05), "parent": &"foot_l", "detachable": false},
 	&"toe_r": {"offset": Vector3(0, -0.01, 0.12), "size": Vector3(0.05, 0.035, 0.05), "parent": &"foot_r", "detachable": false},
 }
