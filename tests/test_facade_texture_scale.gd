@@ -70,3 +70,35 @@ func test_fassade_ohne_manifest_faellt_zurueck() -> void:
 	PbrTextures.clear_cache()
 	var k: float = cg.call("_fassade_kachel", &"klinker")
 	assert_gt(k, 0.5, "Rueckfallwert ist brauchbar")
+
+
+func test_nebenstrasse_kachelt_metrisch() -> void:
+	# Dieselbe Falle wie bei der Fassade, nur auf dem Boden: das
+	# Strassen-Quad hat UV 0..1 und wird auf 7 m x 250 m gestreckt. Mit dem
+	# alten festen uv1_scale (6, 6) war eine Pflasterkachel 41.7 m gross —
+	# das 17-fache der gemessenen 2.4 m, also ein verwaschener Fleck.
+	var cg: GDScript = load("res://scripts/world/chunk_generator.gd")
+	var inst: Node = cg.new()
+	add_child_autofree(inst)
+	var mat: StandardMaterial3D = inst.call("_side_street_material")
+	assert_not_null(mat)
+	var kachel: float = PbrTextures.tile_meters("klinker")
+	# Querrichtung: 7 m Strassenbreite
+	var quer: float = WorldBuilder.SIDE_STREET_WIDTH / mat.uv1_scale.x
+	assert_almost_eq(quer, kachel, 0.15, "quer %.2f m je Kachel" % quer)
+	# Laengsrichtung: ganze Chunk-Kante
+	var lang: float = WorldBuilder.CHUNK_SIZE / mat.uv1_scale.y
+	assert_almost_eq(lang, kachel, 0.15, "laengs %.2f m je Kachel" % lang)
+
+
+func test_boden_asphalt_ist_nah_am_manifest() -> void:
+	# Der Boden war schon vorher fast richtig (10.4 statt 9.6 m) — dieser
+	# Test haelt fest, dass er nicht durch eine spaetere Aenderung kippt.
+	var cg: GDScript = load("res://scripts/world/chunk_generator.gd")
+	var inst: Node = cg.new()
+	add_child_autofree(inst)
+	var mat: StandardMaterial3D = inst.call("_ground_material")
+	var kachel: float = WorldBuilder.CHUNK_SIZE / mat.uv1_scale.x
+	var soll: float = PbrTextures.tile_meters("asphalt")
+	assert_lt(absf(kachel - soll) / soll, 0.25,
+		"Bodenkachel %.1f m vs Manifest %.1f m" % [kachel, soll])

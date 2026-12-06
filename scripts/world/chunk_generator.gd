@@ -169,7 +169,21 @@ func _side_street_material() -> StandardMaterial3D:
 	mat.roughness = 0.88
 	mat.metallic = 0.0
 	mat.metallic_specular = 0.30
-	mat.uv1_scale = Vector3(6, 6, 1)
+	# UV: das PlaneMesh-Quad hat UV 0..1 und wird per Transform auf
+	# Strassenbreite x CHUNK_SIZE gestreckt. `uv1_scale` muss also die
+	# WIEDERHOLUNGEN PRO QUAD sein, getrennt fuer Quer- und Laengsrichtung.
+	#
+	# Vorher stand hier (6, 6). Auf einer 250 m langen Nebenstrasse waren das
+	# 41.7 m je Pflasterkachel — beim gemessenen `tile_meters` von 2.4 m also
+	# das 17-fache. Das Kleinpflaster war ein einziger verwaschener Fleck.
+	# Jetzt: Querrichtung ueber die typische Strassenbreite, Laengsrichtung
+	# ueber die ganze Kachel.
+	var kachel: float = PbrTextures.tile_meters("klinker")
+	if kachel <= 0.0:
+		kachel = 2.4
+	mat.uv1_scale = Vector3(
+		maxf(1.0, WorldBuilder.SIDE_STREET_WIDTH / kachel),
+		maxf(1.0, WorldBuilder.CHUNK_SIZE / kachel), 1.0)
 	_shared_materials["side_street"] = mat
 	return mat
 
