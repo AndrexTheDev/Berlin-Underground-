@@ -102,3 +102,31 @@ func test_boden_asphalt_ist_nah_am_manifest() -> void:
 	var soll: float = PbrTextures.tile_meters("asphalt")
 	assert_lt(absf(kachel - soll) / soll, 0.25,
 		"Bodenkachel %.1f m vs Manifest %.1f m" % [kachel, soll])
+
+
+func test_clubfront_kachelt_metrisch() -> void:
+	# Dritte Fundstelle derselben Falle: BoxMesh hat UV 0..1 pro Seite,
+	# `uv1_scale` war fest 0.4 — auf einer 20-m-Wand also 50 m je Kachel
+	# statt 3.6 m. Der Club sah aus wie eine einfarbige Flaeche.
+	var s: GDScript = load("res://scripts/world/nightlife_builder.gd")
+	var inst: Node = s.new()
+	add_child_autofree(inst)
+	var breite: float = float(inst.get("CLUB_FRONT_WIDTH"))
+	var hoehe: float = float(inst.get("CLUB_FRONT_HEIGHT"))
+	for d: String in ["Friedrichshain", "Mitte", "Neukoelln"]:
+		var mat: StandardMaterial3D = inst.call("_facade_material", d)
+		var kw: float = breite / mat.uv1_scale.x
+		var kh: float = hoehe / mat.uv1_scale.y
+		assert_almost_eq(kw, kh, 0.05, "%s: quer und hoch gleich (%.2f/%.2f)" % [d, kw, kh])
+		assert_lt(kw, 6.0, "%s: Kachel ist %.1f m — zu grob" % [d, kw])
+		assert_gt(kw, 1.5, "%s: Kachel ist %.1f m — zu fein" % [d, kw])
+
+
+func test_club_innenraum_kachelt_metrisch() -> void:
+	var s: GDScript = load("res://scripts/world/nightlife_builder.gd")
+	var inst: Node = s.new()
+	add_child_autofree(inst)
+	var mat: StandardMaterial3D = inst.call("_interior_material")
+	var kw: float = float(inst.get("ROOM_WIDTH")) / mat.uv1_scale.x
+	assert_lt(kw, 6.0, "Innenwand-Kachel ist %.1f m" % kw)
+	assert_gt(kw, 1.5, "Innenwand-Kachel ist %.1f m" % kw)

@@ -33,6 +33,13 @@ signal club_left(venue: Dictionary)
 
 ## Standard-Datenpfad. Der tatsaechlich benutzte steht in `data_path` (Export),
 ## damit Tests ihn umbiegen koennen.
+## Typische Clubfront in Metern — Grundlage fuer die metrische UV-Skalierung.
+## Ein Clubhaus ist breit und niedrig; die Zahl muss nicht je Gebaeude exakt
+## sein, weil die Textur ohnehin gekachelt wird.
+const CLUB_FRONT_WIDTH: float = 14.0
+const CLUB_FRONT_HEIGHT: float = 5.0
+## Breite eines Innenraums (siehe `InteriorSpace.room`).
+const ROOM_WIDTH: float = 7.0
 const DATA_PATH: String = "res://data/nightlife.json"
 ## Höhe der Türschwelle über dem Straßenniveau (m). Die Fassade steht auf dem
 ## Bürgersteig (0,18 m); die Schwelle liegt knapp darüber, damit man nicht
@@ -607,9 +614,33 @@ func _facade_material(district: String) -> StandardMaterial3D:
 			PbrTextures.apply(mat, "concrete012")
 			mat.albedo_color = Color(0.48, 0.46, 0.42)
 	mat.roughness = 0.88
-	mat.uv1_scale = Vector3(0.4, 0.4, 0.4)
+	# BoxMesh hat UV 0..1 pro Seite, unabhaengig von der Groesse. `uv1_scale`
+	# ist deshalb "Wiederholungen auf der GANZEN Wand" und muss aus den
+	# echten Clubmassen kommen — mit dem alten festen 0.4 war eine
+	# Betonkachel auf einer 20-m-Wand 50 m gross (Manifest: 3.6 m), also
+	# das 14-fache. Die Wand war eine einfarbige Flaeche mit einem
+	# verwaschenen Fleck.
+	mat.uv1_scale = _metrische_uv(district)
 	_mats[key] = mat
 	return mat
+
+
+## UV-Wiederholungen fuer eine Club-Aussenwand aus ihrer typischen Groesse.
+func _metrische_uv(district: String) -> Vector3:
+	var set_key: String = "klinker"
+	match district:
+		"Friedrichshain", "Rummelsburg":
+			set_key = "klinker"
+		"Mitte":
+			set_key = "beton"
+		_:
+			set_key = "beton"
+	var kachel: float = PbrTextures.tile_meters(set_key)
+	if kachel <= 0.0:
+		kachel = 3.0
+	# Typische Clubfront: breit und nicht sehr hoch.
+	return Vector3(maxf(1.0, CLUB_FRONT_WIDTH / kachel),
+		maxf(1.0, CLUB_FRONT_HEIGHT / kachel), 1.0)
 
 
 ## Innenmaterial: dunkler Beton, kein Glanz. Innenräume sollen nicht spiegeln —
@@ -621,7 +652,11 @@ func _interior_material() -> StandardMaterial3D:
 	PbrTextures.apply(mat, "concrete012")
 	mat.albedo_color = Color(0.26, 0.25, 0.25)
 	mat.roughness = 0.95
-	mat.uv1_scale = Vector3(0.6, 0.6, 0.6)
+	# Innen: der Raum ist 7 x 6 m bei 3.4 m Hoehe; die Wand-UVs laufen 0..1.
+	var k: float = PbrTextures.tile_meters("beton")
+	if k <= 0.0:
+		k = 3.6
+	mat.uv1_scale = Vector3(maxf(1.0, ROOM_WIDTH / k), maxf(1.0, 3.4 / k), 1.0)
 	_mats["night_interior"] = mat
 	return mat
 
