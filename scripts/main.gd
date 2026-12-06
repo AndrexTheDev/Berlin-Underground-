@@ -281,7 +281,7 @@ func _build_atmosphere() -> void:
 ## (Sandbox) ist der Loop ohnehin nicht hoerbar; `_process` startet ihn erst,
 ## wenn die Audioausgabe Treiber meldet.
 func _build_ambience() -> void:
-	var stream: AudioStreamWAV = AudioDirector.get_stream(&"city_ambience")
+	var stream: AudioStream = AudioDirector.get_stream(&"city_ambience")
 	if stream == null:
 		return
 	_ambience = AudioStreamPlayer.new()

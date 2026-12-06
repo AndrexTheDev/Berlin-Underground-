@@ -34,8 +34,6 @@ tools/vendor/
 # `/assets/**` haette auch `/assets/animations/` selbst ausgeschlossen — ein
 # spaeteres `!` kann einen Ordner nicht mehr zurueckholen, den schon ein
 # Muster weggefiltert hat (git wertet Verzeichnisse vorab aus).
-/assets/audio/**
-/assets/props/**
 /assets/skyboxes/**
 !/assets/README.md
 
@@ -131,6 +129,11 @@ tools/vendor/
 !/assets/animations/LICENSE
 !/assets/textures/*.jpg
 !/assets/textures/manifest.json
+!/assets/audio/*.ogg
+!/assets/audio/*.md
+!/assets/props/*.glb
+!/assets/props/colormap.png
+!/assets/props/Textures/*.png
 
 # Import-Metadaten bleiben auch hier draussen (Projektregel oben). Diese
 # Regeln stehen NACH den Ausnahmen, weil in .gitignore die letzte passende

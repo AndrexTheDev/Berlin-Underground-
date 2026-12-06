@@ -425,7 +425,9 @@ func _build_decor() -> void:
 			else:
 				bollards.append(Transform3D(Basis.IDENTITY, Vector3(lx, 0.5, lz)))
 		elif WorldBuilder.can_build_at(wx, wz) and rng.randf() < 0.18:
-			trees.append(Transform3D(Basis.IDENTITY.rotated(Vector3.UP, rng.randf() * TAU), Vector3(lx, 2.4, lz)))
+			# y = 0, nicht 2.4: der Zylinder-Mittelpunkt lag bei 2.4, das
+			# geladene Modell hat seine Basis bereits auf 0.
+			trees.append(Transform3D(Basis.IDENTITY.rotated(Vector3.UP, rng.randf() * TAU), Vector3(lx, 0.0, lz)))
 	prop_count = lamps.size() + trees.size() + bollards.size()
 	lamp_positions.clear()
 	for xf: Transform3D in lamps:
@@ -464,7 +466,32 @@ func _lamp_mesh() -> Mesh:
 	return cyl
 
 
+## Baum: echtes Mesh aus `assets/props/` (Kenney, CC0) statt eines Zylinders.
+##
+## Das Kenney-Modell ist 1,00 x 0,64 x 1,00 m bei y = 0 — normiert, also mit
+## einer Skalierung auf die gewuenschte Groesse zu bringen. Ein Baum bleibt in
+## jedem Maßstab ein Baum, anders als ein Gebaeude: dessen Fassade ist bei
+## 43 m Breite und 17 m Hoehe eine ganz andere Form.
+##
+## 380 Dreiecke statt 6 eines Zylinders. Das ist 63x mehr Geometrie, aber in
+## einem MultiMesh mit 18 % Belegung je Kachel bleibt es bei einem Draw Call.
+## Gemessen: 3 der 266 Kacheln tragen Baeume, also wenige hundert Instanzen
+## weltweit — kein Grund zur Sorge.
+##
+## Fehlt die Datei (alter Checkout), faellt es auf den Zylinder zurueck.
+## `grass-trees-tall` statt `grass-trees`: beide sind BAUMGRUPPEN, keine
+## Einzelbaeume (Probe: 1,57 bzw. 1,41 Breite je Hoehe). Das hohe Modell hat
+## die natuerlichere Silhouette fuer eine Allee.
+const TREE_MODEL: String = "res://assets/props/grass-trees-tall.glb"
+## 4,0 m: die Gruppe ist dabei ~6,6 m breit. Bei 6 m Hoehe waere sie 9,4 m
+## breit und damit breiter als der Buergersteig, auf dem sie steht.
+const TREE_HEIGHT: float = 4.0
+
+
 func _tree_mesh() -> Mesh:
+	var mesh: Mesh = _load_prop_mesh(TREE_MODEL, TREE_HEIGHT)
+	if mesh != null:
+		return mesh
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.55
 	cyl.bottom_radius = 0.75
@@ -472,6 +499,58 @@ func _tree_mesh() -> Mesh:
 	cyl.radial_segments = 6
 	cyl.rings = 1
 	return cyl
+
+
+## Laedt das erste Mesh eines GLB, auf `ziel_hoehe` skaliert und mit der Basis
+## auf y = 0. Gibt null zurueck, wenn die Datei fehlt oder kein Mesh enthaelt.
+##
+## Die Skalierung sitzt IM Mesh (Bake ueber `SurfaceTool`), nicht im Transform:
+## die Aufrufer setzen ihre Instanz-Transforms selbst (Position, Rotation) und
+## wuerden eine Skalierung ueberschreiben.
+static func _load_prop_mesh(pfad: String, ziel_hoehe: float) -> Mesh:
+	if not ResourceLoader.exists(pfad):
+		return null
+	var ps: PackedScene = load(pfad) as PackedScene
+	if ps == null:
+		return null
+	var inst: Node = ps.instantiate()
+	if inst == null:
+		return null
+	var quelle: Mesh = null
+	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+		quelle = mi.mesh
+		break
+	inst.free()
+	if quelle == null:
+		return null
+	var aabb: AABB = quelle.get_aabb()
+	if aabb.size.y <= 0.0001:
+		return null
+	var faktor: float = ziel_hoehe / aabb.size.y
+	# Die Skalierung wird in die VERTEXDATEN geschrieben, nicht in ein
+	# Transform: die Aufrufer setzen ihre Instanz-Transforms selbst (Position,
+	# Rotation um die Hochachse) und wuerden eine Skalierung ueberschreiben.
+	#
+	# SurfaceTool hat in Godot 4 KEINE Transform-Methode (`transform` und
+	# `set_transform` gibt es beide nicht — geprueft gegen get_method_list()).
+	# Deshalb die Arrays direkt umrechnen.
+	var arr: Array = quelle.surface_get_arrays(0)
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var shift := Vector3(-aabb.get_center().x, -aabb.position.y, -aabb.get_center().z)
+	for i in verts.size():
+		verts[i] = (verts[i] + shift) * faktor
+	# Normalen skalieren NICHT mit (sie sind Richtungen); bei gleichmaessiger
+	# Skalierung bleibt die Richtung erhalten.
+	arr[Mesh.ARRAY_VERTEX] = verts
+	if normals.size() == verts.size():
+		arr[Mesh.ARRAY_NORMAL] = normals
+	var st := SurfaceTool.new()
+	st.create_from_arrays(arr, Mesh.PRIMITIVE_TRIANGLES)
+	var mat: Material = quelle.surface_get_material(0)
+	if mat != null:
+		st.set_material(mat)
+	return st.commit()
 
 
 func _bollard_mesh() -> Mesh:

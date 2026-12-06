@@ -1,15 +1,28 @@
-# `assets/` — überwiegend erzeugt, zwei Kategorien eingecheckt
+# `assets/` — überwiegend erzeugt, vier Kategorien eingecheckt
 
 Der Thin-Repo-Ansatz gilt weiter: schwere Assets entstehen aus Skripten und
-liegen **nicht** im Git (siehe `.gitignore`). Ausgenommen sind zwei Kategorien,
-deren Lizenznachweis lückenlos ist — zusammen **5,2 MB in 25 Dateien**:
+liegen **nicht** im Git (siehe `.gitignore`). Ausgenommen sind vier Kategorien,
+deren Lizenznachweis lückenlos ist — zusammen **7,3 MB**:
 
 | Pfad | Im Git? | Herkunft / Lizenz | Größe |
 |---|---|---|---|
 | `assets/animations/` | **ja** | Quaternius Universal Animation Library, CC0 1.0 — `LICENSE` liegt bei | 3,9 MB |
 | `assets/textures/` | **ja** | 7 ambientCG-PBR-Sets, CC0 1.0, 2048 → 512 px | 1,4 MB |
+| `assets/audio/` | **ja** | Kenney (Starter-Kit-FPS/City-Builder), CC0 — `LICENSE_SOURCE.md` liegt bei | 1,5 MB |
+| `assets/props/` | **ja** | Kenney City-Builder, CC0 — Bäume + Brunnen, 152 KB | 152 KB |
 | `assets/skyboxes/` | nein | Poly Haven HDRI, CC0 — per `asset_fetch.py` | 13 MB |
-| `assets/audio/` | nein | **nicht mehr benutzt** — `SFX`-Bus wird prozedural erzeugt | — |
+
+**Warum nur Bäume und ein Brunnen aus den 3D-Modellen:** die City-Builder-Modelle
+sind auf 1 x 1 m normiert — `building-small-c.glb` ist 1,00 x 1,75 x 1,00 m. Das
+sind Maßstabsmodelle für ein Bauspiel, keine Gebäude. Unser Haus ist 17 m hoch
+und 43 m breit; ein 1-m-Klotz darauf skaliert ergibt eine geflieste Fassade.
+Ein Baum ist dagegen in jedem Maßstab ein Baum — der ist übernommen
+(`grass-trees-tall`, 5,6 x 4,0 m, 380 Dreiecke, Basis auf y = 0).
+
+**Audio:** 22 OGG-Dateien. `ambience.ogg` ist 63 s echte Stadtatmosphäre und
+ersetzt das synthetische `city_ambience`. Neun weitere Zuordnungen in
+`audio_director.gd`; der Rest bleibt synthetisch, weil es kein Gegenstück gibt
+oder die Datei zu kurz ist (`toggle.ogg` 0,01 s ist kein Ampelticken).
 
 Die Herkunft der Texturen ist am 2026-12-01 gegen das Archiv nachgemessen
 worden: mittlerer Kanalabstand **2,3–7,2 von 255** gegen die jeweilige

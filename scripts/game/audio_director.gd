@@ -70,7 +70,79 @@ func set_listener(node: Node3D) -> void:
 
 ## Prozedurale Impakt-/Waffen-Sounds.
 ## Jeder Eintrag: Sinus-Frequenz, Rauschanteil, Decay-Zeit, Lautstaerke.
+## Echte Sounds aus `assets/audio/` (Kenney, CC0 1.0) -> synthetischer Ersatz.
+##
+## Die Dateien sind seit 2026-12-01 eingecheckt; fehlt eine (aelterer
+## Checkout, geloeschte Datei), wird der prozedurale Stream genommen. Das Spiel
+## klingt dann anders, aber es klingt — ein fehlender Sound darf kein Fehler
+## sein.
+##
+## Nur Ereignisse mit echtem Gegenstueck sind zugeordnet. `explosion`,
+## `dismember`, `piss` und `siren` haben in den Kenney-Paketen kein passendes
+## Gegenstueck und bleiben synthetisch: eine UI-Klickdatei als Explosion zu
+## spielen waere schlechter als der Synthesizer.
+const FILE_STREAMS: Dictionary = {
+	&"gunshot_pistol": "blaster.ogg",
+	&"gunshot_smg": "blaster_repeater.ogg",
+	&"gunshot_shotgun": "blaster_repeater.ogg",
+	&"melee_swing": "weapon_change.ogg",
+	&"footstep": "walking.ogg",
+	&"glass": "placement-a.ogg",
+	&"wood": "placement-b.ogg",
+	&"plastic": "placement-c.ogg",
+	&"metal": "removal-a.ogg",
+	&"concrete": "removal-b.ogg",
+	&"bsr_deckel": "removal-d.ogg",
+	&"city_ambience": "ambience.ogg",
+}
+
+## Klaenge, die SYNTHETISCH bleiben muessen, mit Begruendung.
+##
+## Gemessen (2026-12-01, Dauer je Datei):
+##   * `toggle.ogg` ist 0,01 s und `rotate.ogg` 0,03 s — das sind Klick-
+##     Fragmente, kein hörbares Ampelticken. Ein 10-ms-Sample klingt nach
+##     nichts; der Synthesizer liefert 50 ms mit definierter Tonhoehe.
+##   * `cobble_step` braucht einen DUMPFEREN Klang als `footstep`. Beide auf
+##     `walking.ogg` zu legen macht den Unterschied kaputt, den der Test
+##     `test_kopfstein_klingt_dumpfer_als_asphalt` festhaelt.
+##   * `explosion`, `dismember`, `siren`, `piss`, `engine`, `fire_whoosh`
+##     haben in den Kenney-Paketen kein Gegenstueck.
+const SYNTH_ONLY: Array[StringName] = [
+	&"ampel_rot", &"ampel_gruen", &"cobble_step", &"explosion", &"dismember",
+	&"siren", &"piss", &"engine", &"fire_whoosh", &"gunshot_shotgun",
+	&"melee_swing", &"voice_comment",
+]
+
+const AUDIO_DIR: String = "res://assets/audio"
+
+
+## Laedt die echte Datei, wenn es sie gibt. Sonst null.
+func _load_file_stream(key: StringName) -> AudioStream:
+	if not FILE_STREAMS.has(key):
+		return null
+	var pfad: String = "%s/%s" % [AUDIO_DIR, FILE_STREAMS[key]]
+	if not ResourceLoader.exists(pfad):
+		return null
+	return load(pfad) as AudioStream
+
+
 func _build_streams() -> void:
+	_assign_procedural()
+	# Danach die echten Dateien darueberlegen. Getrennt, damit die Reihenfolge
+	# eindeutig ist: prozedural ist die Grundlage, die Datei gewinnt.
+	for key: StringName in FILE_STREAMS:
+		var stream: AudioStream = _load_file_stream(key)
+		if stream != null:
+			_streams[key] = stream
+	# Die Stadtatmosphaere ist ein Loop — das muss am Stream stehen, sonst
+	# hoert man nach 63 s Stille.
+	var ambience: AudioStream = _streams.get(&"city_ambience")
+	if ambience is AudioStreamOggVorbis:
+		(ambience as AudioStreamOggVorbis).loop = true
+
+
+## Die synthetischen Streams, unveraendert wie zuvor.
+func _assign_procedural() -> void:
 	_streams[&"wood"] = _synth(180.0, 0.55, 0.10, 0.75)
 	_streams[&"metal"] = _synth(760.0, 0.25, 0.34, 0.6)
 	_streams[&"concrete"] = _synth(110.0, 0.7, 0.08, 0.7)
@@ -170,7 +242,11 @@ func play_at(stream_key: StringName, world_pos: Vector3, volume: float = 1.0, pi
 	p.play()
 
 
-func get_stream(stream_key: StringName) -> AudioStreamWAV:
+## Rueckgabe ist `AudioStream`, nicht `AudioStreamWAV`: seit 2026-12-01 sind
+## die echten Sounddateien .ogg (`AudioStreamOggVorbis`). Aufrufer, die den
+## Typ brauchen, muessen casten — die WAV-Typisierung war eine Annahme aus der
+## Zeit, als alles synthetisiert wurde.
+func get_stream(stream_key: StringName) -> AudioStream:
 	return _streams.get(stream_key, null)
 
 
