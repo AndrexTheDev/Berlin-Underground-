@@ -14,9 +14,10 @@ Die Welt ist **43,4 x 38,4 km** gross, Massstab 1:1, Ursprung Alexanderplatz,
 `CHUNK_SIZE = 250`, `GRID_DIM = 174`, Sichtfenster 9 x 9 (2,25 km).
 
 **Gemessen:** 766 Strassenachsen (49 Hauptachsen mit echten Koordinaten),
-5 762 gueltige Chunks, **50 605 Gebaeude** in Godot **und** Python (0
-abweichende Chunks), Berghain 2 326 m wie in echt, Görlitzer Park 2 097
-Faelle/Jahr (Risiko 1,0), Tiergarten 0,063 bei Nacht, 12 Parks mit 973 ha.
+**18 817 gueltige Chunks** (30 625 Rasterzellen geprueft), **170 287
+Gebaeude** im gebackenen Bestand, Berghain 2 326 m wie in echt, Görlitzer
+Park 2 097 Faelle/Jahr (Risiko 1,0), Tiergarten 0,063 bei Nacht, 12 Parks
+mit 973 ha.
 
 **Offen — mit Abnahmekriterium:**
 
@@ -53,8 +54,8 @@ in GDScript und Python identisch.
 | ~~Graffiti an echten Fassaden~~ | **ERLEDIGT**: `facade_point_near()` liefert Kantenpunkt + Aussennormale, gemessen **450 von 450** Strichen an einer Wand (vorher 0), Höhe 0,55–2,45 m |
 | ~~Verkehr auf der Fahrbahn~~ | **ERLEDIGT**: 110 von 110 Routenpunkten auf der Fahrbahn, Höhe 0,40 m, alle vier Skins im Umlauf, Dekore am Fahrzeug |
 | ~~Missionsrollen wirksam~~ | **ERLEDIGT**: Wachen bleiben am Posten (0,00 m statt 18,15 m), Kontaktleute stehen, Sichtweite 24/12/14 m wird von der Zeugenprüfung gelesen, HP 120–150 aus den Daten |
-| Sichtpruefung am Bildschirm | Screenshot-Export mit echten Treibern (Sandbox hat nur `dummy`) zeigt Ampelmännchen und POLIZEI-Band lesbar |
-| Klang am Ohr pruefen | `city_ambience` ist auf echter Hardware hoerbar (Sandbox hat nur den `Dummy`-Audiotreiber), Ampel-Ticken im 6-s-Takt nachweisbar |
+| Sichtpruefung am Bildschirm — **dauerhaft nicht in der Sandbox pruefbar** | Screenshot-Export mit echten Treibern zeigt Ampelmännchen und POLIZEI-Band lesbar. Die Sandbox hat nur den `dummy`-Renderer und **keine Vulkan-Bibliothek** (`libvulkan*` fehlt). Die Geometrie ist stattdessen messbar: `test_street_furniture` prueft Position und Groesse der Schilder, `tools/render_shots.py` erzeugt die Bilder ausserhalb der Engine (bpy/Cycles-CPU). |
+| Klang am Ohr pruefen — **dauerhaft nicht in der Sandbox pruefbar** | `city_ambience` ist auf echter Hardware hoerbar, Ampel-Ticken im 6-s-Takt. Die Sandbox hat **kein `/dev/snd`** und nur den `Dummy`-Audiortreiber. Messbar ist der Rest und gemessen: `test_hud_and_audio` prueft Bus-Layout, Stream-Existenz, Pool-Player und Distanz-Culling. |
 
 ---
 
@@ -75,7 +76,7 @@ Animation +0,049 ms/Frametime bei 18 NPCs, Missionsszene 63 Meshes mit
 | ~~Echte Clips anbinden~~ | **ERLEDIGT** (UAL1): `animations_import_check.py` **Exit 0**, 31 von 52 Clips im Katalog spielbar, 13/13 Knochen gemappt, Knie 0,459 rad Spanne im Skelett, `Pistol_Shoot`-Ende < 1,2 rad; UAL2 (21 Clips) fehlt weiter, Quelle nicht erreichbar |
 | ~~Aktives Ragdoll mit Aufstehen~~ | **ERLEDIGT**: `knock_down()`/`get_up()`, 1,6 s Sturz + 0,9 s Aufstehen, tiefster Knochen > −1,5 m, danach läuft die Figur wieder (8 Tests in `tests/test_ragdoll_get_up.gd`) |
 | ~~Foot-IK~~ | **ERLEDIGT — war keine IK, sondern eine zu kurze Beinkette.** `BONE_LAYOUT` hatte Oberschenkel −0,06, Schienbein −0,22, Fuss −0,30: zusammen 0,58 m statt 0,83 m. Knie bei 0,67 (echt 0,47), Fusspunkt bei **0,358 m** — die Figur schwebte 35 cm ueber dem Grund, waehrend die Kapsel sauber aufstand. Genau das hatte `test_figur_steht_auf_dem_boden_aber_fuesse_schweben` als Ist-Zustand festgehalten, ohne die Ursache zu nennen. Jetzt −0,05/−0,43/−0,395 → Huefte 0,90, Knie 0,47, Knoechel 0,075. **Gemessen: tiefster Fusspunkt 0,041..0,089 m, Sohle 0,024 m** (vorher 0,358). Die Beckenabsenkung bleibt draussen — sie war wirkungslos (9 mm), weil sie das Becken bewegte, statt die Beine zu verlaengern. |
-| Clips lokal holen | `tools/asset_fetch.py --targets animations --out assets` gelaufen, GLB in `assets/animations/`, `assets/` bleibt gitignored |
+| ~~Clips lokal holen~~ | **ERLEDIGT**: `tools/asset_fetch.py --targets animations --out assets` holt `AnimationLibrary_Godot_Standard.gltf/.bin` (3,5 MB) ueber `codeload.github.com`. `assets/` bleibt gitignored. Danach laufen die 8 Tests in `test_anim_clips` und die 2 Clip-Tests in `test_foot_ik` statt `pending`. |
 
 ---
 
@@ -481,7 +482,7 @@ Die Stadt war reine Fassade.
 
 | Aspekt | Entscheidung | Begruendung |
 |---|---|---|
-| Massstab | **1:6** | Echte Adressen bei 1:1 sprengen die 1,5-km-Welt (Sisyphos 4,7 km). Ein Sweep ueber fuenf Massstaebe zeigte: erst 1:6 passt alles hinein. Richtung bleibt echt, Wege gestaucht. |
+| Massstab | **1:1** (war 1:6, beim Umbau umgestellt) | Die 1:6-Entscheidung galt fuer die 1,5-km-Welt: bei 1:1 sprengte Sisyphos (4,7 km) das Sichtfenster. Seit 0a ist die Welt 43 x 38 km, also stimmen die Abstaende wieder — `data/nightlife.json` traegt `scale: 1.0`, Berghain liegt 2 046/1 154 m vom Alex (echt 2 326 m Luftlinie). `test_der_berghain_ist_echt_weit_weg` haelt das fest. |
 | Koordinaten | aus Adressen gerechnet, nicht getippt | `tools/build_nightlife.py` mit demselben Geo-Anker wie `build_transit_stops.py`; Test prueft PLZ gegen Bezirk |
 | Innenraeume | Geometrie-Beschreibung ohne Physik (`InteriorSpace`) | testbar ohne Renderer; der Builder baut daraus Meshes/Bodies |
 | Watergate | bleibt leeres graues Gebaeude | geschlossen am 31.12.2024 — Clubsterben ist Teil der Stadt |
@@ -725,7 +726,7 @@ Etappe nicht vorab erfüllen. Beides geht nur mit einem **Startwert je Etappe**
 
 | Etappe | Ziel | Wert |
 |---|---|---|
-| 1. Zum Turm | `reach` am Fernsehturm (4, 1, −6), Radius 40 m | — |
+| 1. Zum Turm | `reach` am Fernsehturm (−279, 1, 79), Radius 40 m | — |
 | 2. Wachen räumen | `kill_count` | 4 |
 | 3. Rauskommen | `survive_wanted` (Fahndung abschütteln) | 1 |
 
