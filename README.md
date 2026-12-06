@@ -25,11 +25,15 @@ gebaut für Laptops mit iGPU und 8 GB RAM.
   8 Bahnsteige, Tunnel auf Bahnsteigtiefe, alle 16 Linien von U1 bis S25.
   Gebaut wird im 900-m-Radius um den Spieler, der Rest beim Näherkommen.
   Vom Zugang zum Bahnsteig führt ein begehbarer Gang — aber nur, wo er
-  baubar ist: von den 208 Zugängen im Startradius haben **23** einen
-  kollisionsfreien Anschluss, die übrigen 185 enden auf einem Podest.
-  Berliner Zugänge stehen dicht (898 Paare unter 60 m), ein Gang kann nicht
-  durch einen fremden Graben führen. Geprüft wird das, nicht behauptet
-  (`test_gang_zum_bahnsteig_ist_begehbar` läuft den Gang im Physiklauf ab)
+  baubar ist: von den 208 Zugängen im Startradius haben **46** einen
+  kollisionsfreien Anschluss (28 gerade, 18 mit Knick), die übrigen 162
+  enden auf einem Podest. Berliner Zugänge stehen dicht (898 Paare unter
+  60 m), ein Gang kann nicht durch einen fremden Graben führen. Der Gang darf
+  hinter der eigenen Stirnwand abbiegen, um den eigenen Graben zu umrunden;
+  gesucht wird die kürzeste freie Verbindung bis 120 m. Geprüft wird das,
+  nicht behauptet (`test_gang_zum_bahnsteig_ist_begehbar` läuft den Gang im
+  Physiklauf ab, `test_kein_gang_durch_einen_fremden_zugang` prüft jeden
+  Wegpunkt gegen alle Zugänge)
 * **Maßstab:** 1:1 und nichts anderes. Entfernungen im Spiel sind die echten:
   Berghain liegt 2 326 m vom Alex, Sisyphos 4 735 m
 

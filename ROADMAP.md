@@ -397,31 +397,54 @@ Der letzte Punkt ist der lehrreichste: `ShaftBody_10` sortiert vor
 Gangziel steht in `gang_targets[]` **parallel zu** `shaft_positions[]` statt in
 einer eigenen Liste, die auseinanderlief.
 
-**Ergebnis nach der 1:1-Umstellung (gemessen 2026-12-01):** 208 Schächte im
-Startradius, **23 Verbindungsgänge** mit freier Achse, **185 ohne**,
-508 StaticBodies / 2 048 CollisionShapes. Ganglänge 1 / 44 / 114 m
-(min/median/max). Die 23 sind wenige, aber jede ist im Laufversuch
-tatsächlich durchgehbar — das ist der Unterschied zu vorher.
+**Ergebnis, gemessen 2026-12-01 (volle Suite 530/530, 17 591 Asserts):**
+208 Schächte im Startradius, **46 Verbindungsgänge** (28 gerade, 18 mit
+Knick), **162 ohne** Anschluss. Ganglänge 1 / 53 / 120 m (min/median/max).
+Vorher waren es 23 — der Sprung kommt aus der Wegsuche, nicht aus einer
+gelockerten Grenze.
 
-**Warum nur 23.** Berliner Zugänge stehen dicht: **898 Schachtpaare** liegen
-unter 60 m auseinander. Ein Gang ist ein 3,8 m breites, bis 114 m langes
-Bauwerk mit Wänden und Decke; er kann nicht durch einen fremden Graben
-führen. Vorher zählte `ACCESS_MAX_DISTANCE` allein, und der längste Gang wurde
-473 m. Jetzt sind Zuordnung und Baubarkeit getrennt:
+**Die drei Bausteine der Wegsuche:**
 
-* `ACCESS_MAX_DISTANCE = 500,0` — welcher Bahnsteig gehört zu diesem Zugang.
-* `GANG_MAX_LENGTH = 120,0` — ob sich der Anschluss bauen lässt (war 45,0).
-* **Kollisionsprüfung** gegen alle anderen Zugänge im Streifen
-  `x: op.x − SHAFT_HALF_WIDTH … op.x + end_x + 0,6`, `z: op.y ± SHAFT_HALF_WIDTH`.
+1. **Zuordnung ≠ Baubarkeit.** `ACCESS_MAX_DISTANCE = 500,0` sagt, welcher
+   Bahnsteig zu einem Zugang gehört; `GANG_MAX_LENGTH = 120,0` sagt, ob sich
+   der Anschluss bauen lässt (war 45,0). Mit einem einzigen Wert entstand ein
+   312 m langer, 43° schräger Tunnel quer durch den Stadtteil.
+2. **Knick erlaubt.** Der Gang darf hinter der eigenen Stirnwand abbiegen und
+   den eigenen Graben umrunden. Gesucht wird die kürzeste zulässige Verbindung
+   aus 24 Winkeln × 3 Abständen; gerade Verbindungen werden zuerst geprüft.
+   Ohne Knick blieben es 23 Gänge, mit ihm sind es 46 (im Modell vorher
+   gerechnet: 23 → 51; die Engine kommt auf 46, weil sie zusätzlich die
+   Bahnsteigachse anders legt als das Modell).
+3. **Erreichbaren Bahnsteig wählen, nicht den nächsten.** Die Achse ist 120 m
+   lang und liegt mittig zur Gleismitte — der nächste Punkt darauf liegt oft
+   seitlich hinter dem Zugang. Dann wird der nächste Bahnsteig *derselben
+   Linie* probiert, für den eine Verbindung baubar ist.
 
-Der Median der Achsabstände liegt bei 270 m; ein Zugang braucht also oft
-einen Gang, der länger wäre als baubar — dann bleibt er ohne Anschluss, statt
+**Warum 162 ohne Anschluss.** Berliner Zugänge stehen dicht: **898
+Schachtpaare** liegen unter 60 m auseinander. Ein Gang ist ein 3,8 m breites
+Bauwerk mit Wänden und Decke und kann nicht durch einen fremden Graben
+führen. Die Diagnose im kalibrierten Modell (217 Schächte, 300 Bahnsteige —
+dieselben Zahlen wie die Engine):
+
+| Grund | Anzahl |
+|---|---|
+| kein Bahnsteig der Linie im 500-m-Radius (meist Zugänge ohne `line`) | 32 |
+| Achse nur rückwärts erreichbar (Bahnsteig westlich des Zugangs) | 32 |
+| Verbindung wäre länger als 120 m | 79 |
+| fremder Zugang im Weg | 74 |
+
+Der Median der Achsabstände liegt bei 270 m — ein Zugang bräuchte also oft
+einen Gang, der länger wäre als baubar. Dann bleibt er ohne Anschluss, statt
 einen Tunnel durch die halbe Stadt zu legen.
 
 **Begehbarkeit nachgewiesen, nicht behauptet.** `test_gang_zum_bahnsteig_ist_
 begehbar` setzt einen CharacterBody3D auf die Straße, läuft die Rampe hinunter,
 über das Podest und durch den Gang bis 5 m vor die Bahnsteigmündung, ohne
-einen einzigen Fall unter das Bahnsteigniveau.
+einen einzigen Fall unter das Bahnsteigniveau. Drei weitere Tests sichern den
+Umbau ab: `test_kein_gang_durch_einen_fremden_zugang` (jeder Wegpunkt gegen
+alle 208 Zugänge), `test_gang_wegpunkte_sind_vollstaendig` (Wegpunkte ↔
+Schenkel ↔ Baugrenze) und `test_gangabdeckung_nicht_verschlechtert`
+(Untergrenze 40, damit eine Änderung nicht unbemerkt Gänge kostet).
 
 **Gemessene Fehler auf dem Weg zur 1:1-Fassung** (jeder kostete einen Lauf):
 
@@ -433,6 +456,9 @@ einen einzigen Fall unter das Bahnsteigniveau.
 | Körper blieb bei −4,10 | Podestmitte lag 1,2 m neben der Gangachse | Stirnwand ohne Durchlass |
 | Körper blieb nach 23,1 m | fremder Schacht im Gang | Prüfung sah nur *gebaute* Schächte |
 | Körper blieb bei −1,84 | fremder Gang kreuzte die Rampe | Streifen war auf das Podest verkürzt |
+| 519 Bodies statt 510 | 219 Aussparungen statt 208 | Fallback baute den Zugang ein zweites Mal |
+| Körper blieb nach 1,2 m | beide Grabenwände zu | `opened` pauschal auf `false` gesetzt |
+| Körper kam 1,2 m weit | Gang nur 24,8 m | Tiefe kam nicht vom gewählten Bahnsteig |
 
 **Performance:** alle Gänge in **einem** MultiMesh (Länge über die
 Transform-Skalierung). Erste Fassung mit einem MultiMesh je Länge kostete

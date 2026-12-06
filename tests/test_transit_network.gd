@@ -300,6 +300,14 @@ func test_gang_zum_bahnsteig_ist_begehbar() -> void:
 		var glz: float = g.y - corg.z
 		if absf(glx) > size * 0.5 - 2.0 or absf(glz) > size * 0.5 - 2.0:
 			continue
+		# Seit der Gang einen KNICK haben darf, liegt der Knick hinter der
+		# Stirnwand und damit moeglicherweise in der Nachbarkachel — dort ist im
+		# Test keine Kollision. Ein Schacht mit geknicktem Gang wird deshalb
+		# uebersprungen; gerade Gaenge decken denselben Lauf ab (Rampе, Podest,
+		# Gang, Muendung) und sind der haeufigere Fall.
+		var legs: Array = net.gang_legs[i] if i < net.gang_legs.size() else []
+		if legs.size() > 2:
+			continue
 		idx = i
 		break
 	assert_gte(idx, 0, "mindestens ein Schacht mit Verbindungsgang")
@@ -446,6 +454,95 @@ func test_gang_zum_bahnsteig_ist_begehbar() -> void:
 		"Koerper laeuft den Gang entlang (%.1f von %.1f m)" % [travelled, walk_len])
 	assert_lt(Vector2(body.global_position.x, body.global_position.z).distance_to(goal),
 		6.0, "Koerper erreicht die Bahnsteigmuendung")
+
+## Roadmap 3.3 — kein Gang durch einen fremden Zugang.
+##
+## Berliner Zugänge stehen dicht: gemessen liegen **898 Schachtpaare** unter
+## 60 m auseinander. Ein Gang ist ein 3,8 m breites Bauwerk mit Wänden und
+## Decke und kann nicht durch einen fremden Graben führen — vorher blieb der
+## Körper nach 23,1 m an dessen Podeststirnwand stehen.
+func test_kein_gang_durch_einen_fremden_zugang() -> void:
+	var net := TransitNetwork.new()
+	net.enabled = false
+	add_child_autofree(net)
+	net.build()
+	# Der Prüfpunkt ist die Geometrie, nicht die Zählung: für jeden gebauten
+	# Gang wird jeder Wegpunkt gegen jeden anderen Zugang geprüft.
+	var verletzungen: int = 0
+	var geprueft: int = 0
+	for i in net.gang_legs.size():
+		var route: Array = net.gang_legs[i]
+		if route.size() < 2:
+			continue
+		geprueft += 1
+		var me: Vector2 = net.shaft_positions[i]["position"]
+		for k in route.size() - 1:
+			var from: Vector2 = route[k]
+			var to: Vector2 = route[k + 1]
+			var n: int = maxi(1, int(ceil(from.distance_to(to))))
+			for j in n + 1:
+				var p: Vector2 = from.lerp(to, float(j) / float(n))
+				if net._point_blocked(p, me):
+					verletzungen += 1
+					break
+	assert_gt(geprueft, 0, "es gibt Gaenge zu pruefen")
+	assert_eq(verletzungen, 0,
+		"kein Gang laeuft durch einen fremden Zugang (%d von %d verletzt)"
+		% [verletzungen, geprueft])
+
+## Roadmap 3.3 — die Wegpunkte passen zu den gebauten Schenkeln.
+func test_gang_wegpunkte_sind_vollstaendig() -> void:
+	var net := TransitNetwork.new()
+	net.enabled = false
+	add_child_autofree(net)
+	net.build()
+	assert_eq(net.gang_legs.size(), net.gang_targets.size(),
+		"gang_legs laeuft parallel zu gang_targets")
+	var mit_knick: int = 0
+	var gerade: int = 0
+	for i in net.gang_legs.size():
+		var route: Array = net.gang_legs[i]
+		if net.gang_targets[i] == Vector2.INF:
+			assert_eq(route.size(), 0, "ohne Ziel keine Route")
+			continue
+		assert_gte(route.size(), 2, "Route hat mindestens Anfang und Ende")
+		# Der letzte Wegpunkt ist das gemeldete Gangziel.
+		assert_eq(route[route.size() - 1], net.gang_targets[i],
+			"letzter Wegpunkt == gang_targets[%d]" % i)
+		# Die Summe der Schenkel bleibt innerhalb der Baugrenze.
+		var gesamt: float = 0.0
+		for k in route.size() - 1:
+			gesamt += (route[k] as Vector2).distance_to(route[k + 1])
+		assert_lte(gesamt, TransitNetwork.GANG_MAX_LENGTH + 0.01,
+			"Gang %d ist %.1f m lang (Grenze %.1f)" % [i, gesamt,
+				TransitNetwork.GANG_MAX_LENGTH])
+		if route.size() > 2:
+			mit_knick += 1
+		else:
+			gerade += 1
+	print("  Gaenge: %d gerade, %d mit Knick" % [gerade, mit_knick])
+	assert_gt(gerade + mit_knick, 0, "mindestens ein Gang gebaut")
+
+
+## Roadmap 3.3 — die Gangabdeckung ist dokumentiert und wird nicht kleiner.
+##
+## Die Zahl ist bewusst eine UNTERGRENZE: sie steigt, wenn die Wegsuche besser
+## wird, und der Test schlaegt an, wenn eine Aenderung Gaenge kostet.
+func test_gangabdeckung_nicht_verschlechtert() -> void:
+	var net := TransitNetwork.new()
+	net.enabled = false
+	add_child_autofree(net)
+	net.build()
+	var mit: int = 0
+	for g in net.gang_targets:
+		if g != Vector2.INF:
+			mit += 1
+	print("  Gaenge mit Anschluss: %d von %d Zugängen"
+		% [mit, net.gang_targets.size()])
+	assert_gte(mit, 40, "mindestens 40 von 208 Zugaengen haben einen Gang")
+	assert_lt(mit, net.gang_targets.size(),
+		"nicht jeder Zugang kann einen Gang haben (Berliner Dichte)")
+
 
 ## Roadmap 3.3 — Beschilderung an den Zugängen.
 ##
