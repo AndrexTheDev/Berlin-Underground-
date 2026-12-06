@@ -205,6 +205,7 @@ Sekunden — genug für Tests und einen Blick auf den Startsektor.
 | `docs/ATTRIBUTION.md` | Attributionsblock für Auslieferung mit OSM/LoD2 |
 | `docs/AUDIT_SUITE.md` | Automatisierte Audit-Suite: was geprüft wird, echte Befunde, bewusste Nicht-Befunde |
 | `docs/VALIDATION.md` | Geometrie-Validierung der gebauten Welt: AABB, Layout, Physik, Schwellenwerte, CI |
+| `docs/TEXTURE_SCALE.md` | Wie gross eine Texturkachel auf Wand und Boden wirklich ist — und die drei Stellen, an denen das falsch war |
 
 ## Struktur
 
