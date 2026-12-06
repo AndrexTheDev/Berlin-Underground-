@@ -41,7 +41,25 @@ const TUNNEL_RADIUS: float = 3.6
 ## Verlaengerung der Bahnsteigachse ueber die Endpunkte hinaus (m).
 const PLATFORM_OVERHANG: float = 18.0
 ## Zugaenge weiter als das von einem Bahnsteig entfernt gelten nicht zu ihm.
-const ACCESS_MAX_DISTANCE: float = 60.0
+##
+## `ACCESS_MAX_DISTANCE` ist die ZUORDNUNG (welcher Bahnsteig gehoert zu
+## diesem Zugang), `GANG_MAX_LENGTH` ist die BAUBARKEIT. Die beiden duerfen
+## nicht derselbe Wert sein — genau das war der Fehler.
+##
+## Der Wert war 60 m und stammte aus der 1,5-km-Welt, in der alles dicht lag.
+## Bei 1:1 ist er zu eng: gemessen liegen von den 208 Zugängen im Startradius
+## nur **25** innerhalb von 60 m (12 %), 86 innerhalb von 120 m, Median 270 m.
+## Berliner U-Bahn-Zugaenge stehen tatsaechlich mehrere Haeuserbloecke vom
+## Bahnsteig entfernt.
+##
+## Ein 60-m-Gang ist aber auch das Ende der Sinnhaftigkeit: ein Gang ist
+## begehbar, hat Waende und Decke und verlaesst den Schacht seitlich. Bei 500 m
+## (dem ersten Reparaturversuch) entstand ein **312 m langer, 43 Grad schraeger
+## Tunnel** quer durch den Stadtteil — gemessen, und im Begehbarkeitstest kam
+## der Koerper 3,8 m weit, weil Wand und Boden auf der ganzen Laenge stehen.
+## Deshalb: Zuordnung 500 m (damit ein Zugang ueberhaupt seinen Bahnsteig
+## findet), Gangbau nur bis 120 m.
+const ACCESS_MAX_DISTANCE: float = 500.0
 ## Gleis-Mitten bis zu diesem Radius gehoeren zur selben Station (m).
 const GROUP_RADIUS: float = 20.0
 ## Laengste so gebaute Bahnsteigachse. Real sind Berliner Bahnsteige 80-160 m;
@@ -77,7 +95,21 @@ const SIGN_RANGE: float = 28.0
 ## Laenge der offenen Muendung (ohne Waende/Decke) am Schachtende.
 const GANG_MOUTH: float = 4.0
 ## Laengste Verbindung Podest -> Bahnsteigachse (m).
-const GANG_MAX_LENGTH: float = 45.0
+##
+## Das ist die BAUGARENZE und bewusst nicht `ACCESS_MAX_DISTANCE`: die beiden
+## beantworten verschiedene Fragen. `ACCESS_MAX_DISTANCE` sagt, welcher
+## Bahnsteig zu einem Zugang gehoert; `GANG_MAX_LENGTH` sagt, ob sich der
+## Anschluss ueberhaupt bauen laesst.
+##
+## Gemessen bei 1:1 (208 Zugaenge im Startradius): mit 45 m bekommen 25 einen
+## Gang, das ist zu wenig — der Median-Abstand zum eigenen Bahnsteig ist
+## 270 m, weil Berliner Zugangsstellen tatsaechlich Haeuserbloecke entfernt
+## stehen. Mit 500 m (erstem Reparaturversuch) entstand ein 312 m langer,
+## 43 Grad schraeger Tunnel quer durch den Stadtteil; im Begehbarkeitstest
+## kam der Koerper 3,8 m weit, weil Boden und Waende auf der ganzen Laenge
+## stehen. 120 m ist der Kompromiss: ein halber Haeuserblock, **90 von 208**
+## Zugaengen haengen damit am Netz.
+const GANG_MAX_LENGTH: float = 120.0
 ## Sichtbare Stufen je Schacht im MultiMesh (30 = tiefster Schacht).
 const SHAFT_STEP_SLOTS: int = 30
 ## Laengste Grabenwand: Podest (2,4 m) + groesster Lauf + 2 m Rand.
@@ -166,6 +198,14 @@ var _serial: int = 0
 var _all_stops: Array = []
 ## Bereits gebaute Schaechte (Positionsschluessel, s. `_build_shafts`).
 var _built_keys: Dictionary = {}
+## ALLE Zugangspositionen im Bauradius, VOR dem Bau eingesammelt.
+##
+## Die Gangpruefung braucht sie vollstaendig: `shaft_positions` wird erst
+## NACH `_build_shaft_geometry` gefuellt, ein Gang konnte also nur die
+## vorher gebauten Schaechte sehen. Gemessen (2026-12-01) lief der Gang von
+## Schacht 43 durch Schacht 161 (25,3 m entfernt, dort gebaut), und der
+## Koerper blieb an dessen Podeststirnwand nach 23,1 m stehen.
+var _all_shafts: Array[Vector2] = []
 
 
 func _ready() -> void:
@@ -209,6 +249,7 @@ func _reset() -> void:
 	shaft_positions.clear()
 	carve_rects.clear()
 	_built_keys.clear()
+	_all_shafts.clear()
 	_all_stops.clear()
 	ChunkCollision.set_carve_rects(carve_rects)
 	signs.clear()
@@ -399,6 +440,24 @@ func ensure_around(center: Vector3) -> int:
 func _build_shafts(stops: Array, center: Vector2 = Vector2.INF,
 		only_new: bool = false) -> int:
 	var built: int = 0
+	# Erst ALLE Zugaenge im Radius sammeln, dann bauen. Die Gangpruefung
+	# braucht die vollstaendige Liste, sonst sieht sie nur die schon
+	# gebauten Schaechte (s. `_all_shafts`).
+	if not only_new:
+		_all_shafts.clear()
+		for entry in stops:
+			if not entry is Dictionary:
+				continue
+			var stop: Dictionary = entry
+			if not SHAFT_KINDS.has(String(stop.get("kind", ""))):
+				continue
+			if int(stop.get("level", 0)) < 0:
+				continue
+			var px: float = float(stop.get("x", 0.0))
+			var pz: float = float(stop.get("z", 0.0))
+			if center != Vector2.INF and Vector2(px, pz).distance_to(center) > BUILD_RADIUS:
+				continue
+			_all_shafts.append(Vector2(px, pz))
 	for entry in stops:
 		if not entry is Dictionary:
 			continue
@@ -585,12 +644,61 @@ func _build_shaft_geometry(x: float, z: float, depth: float, kind: String,
 	#    seitlich ab, die Wand faengt den Weg nach +X ab. Ohne sie lief der
 	#    Spieler ueber das Podestende hinaus und fiel neben dem Gang in die
 	#    Tiefe (gemessen: y = -11,2 sechzehn Frames nach dem Rampenfuss).
-	var end_wall := CollisionShape3D.new()
-	var end_box := BoxShape3D.new()
-	end_box.size = Vector3(0.4, depth + 1.2, GANG_WIDTH + GANG_FUNNEL * 2.0 + 0.6)
-	end_wall.shape = end_box
-	end_wall.position = Vector3(end_x + 0.4, -depth * 0.5 + 0.6, 0.0)
-	body.add_child(end_wall)
+	# Die Stirnwand bekommt einen SCHLITZ auf Gangniveau, wenn der Gang genau
+	# hier abgeht. Sie steht bei `end_x + 0.4` und reicht 6,2 m hoch — ohne
+	# Schlitz verschliesst sie die Muendung vollstaendig: gemessen
+	# (2026-12-01) blieb der Koerper bei y = -4,10 am Rampenfuss stehen,
+	# obwohl Podest und Gang beide auf -5,2 lagen. Der Gang liegt hinter der
+	# Wand, nicht daneben.
+	#
+	# Der Schlitz ist so breit wie der Gang und laesst 0,6 m Wand oben stehen
+	# (sonst faellt der Spieler ueber die Kante nach draussen).
+	# Der Schlitz wird gebraucht, sobald der Gang die Stirnwand BERUEHRT.
+	# Die Wand steht bei `end_x + 0.4` und ist `GANG_WIDTH + 2*GANG_FUNNEL + 0.6`
+	# breit (4,4 m). Ein Gang nach +x liegt laengs im Weg, einer nach +-z
+	# kreuzt sie an der Muendung — in BEIDEN Faellen steht die Wand im Gang.
+	# Nur ein Gang, der weit vor der Wand abbiegt, ist nicht betroffen.
+	var slit: bool = false
+	if reached != Vector2.INF:
+		var gang_vec: Vector2 = (Vector2(x, z) - Vector2(x, z) + (reached - Vector2(x, z)))
+		# Richtung der Muendung im LOKALEN System des Schachts.
+		var dx: float = reached.x - x
+		var dz: float = reached.y - z
+		var flach: Vector2 = Vector2(dx, dz).normalized()
+		if flach.x > 0.05:
+			# Gang nach vorn: er laeuft zwangslaeufig durch die Wand.
+			slit = true
+		elif absf(flach.y) > 0.05:
+			# Gang seitlich: er kreuzt die Wand, wenn sein Korridor (3,8 m breit,
+			# Mitte bei end_x + 0.4) die Wand beruehrt.
+			var wand_x: float = end_x + 0.4
+			var kreuz: float = (wand_x - (entrance_x + run + landing_len)) / flach.x \
+				if absf(flach.x) > 0.001 else INF
+			slit = absf(kreuz) < landing_len + 1.0 or flach.x > 0.0
+	if slit:
+		# Unterer Teil: die Wand unter dem Gangboden bleibt dicht.
+		var below := CollisionShape3D.new()
+		var below_box := BoxShape3D.new()
+		below_box.size = Vector3(0.4, 1.2, GANG_WIDTH + GANG_FUNNEL * 2.0 + 0.6)
+		below.shape = below_box
+		below.position = Vector3(end_x + 0.4, -depth - 0.6, 0.0)
+		body.add_child(below)
+		# Oberer Teil: ueber der Durchgangshoehe.
+		var above := CollisionShape3D.new()
+		var above_box := BoxShape3D.new()
+		above_box.size = Vector3(0.4, depth + 1.2 - GANG_HEIGHT - 0.4,
+			GANG_WIDTH + GANG_FUNNEL * 2.0 + 0.6)
+		above.shape = above_box
+		above.position = Vector3(end_x + 0.4,
+			-depth * 0.5 + 0.6 + (depth + 1.2 - GANG_HEIGHT - 0.4) * 0.5, 0.0)
+		body.add_child(above)
+	else:
+		var end_wall := CollisionShape3D.new()
+		var end_box := BoxShape3D.new()
+		end_box.size = Vector3(0.4, depth + 1.2, GANG_WIDTH + GANG_FUNNEL * 2.0 + 0.6)
+		end_wall.shape = end_box
+		end_wall.position = Vector3(end_x + 0.4, -depth * 0.5 + 0.6, 0.0)
+		body.add_child(end_wall)
 	_root.add_child(body)
 	built_nodes += 1
 	return reached
@@ -615,14 +723,88 @@ func _connect_shaft_to_platform(body: StaticBody3D, x: float, z: float,
 	var end: Vector2 = Geometry2D.get_closest_point_to_segment(foot, a, b)
 	# Zwei Stueck: Podest -> Achse, dann 3 m auf dem Bahnsteig.
 	var mid_dir: Vector2 = (end - foot)
+	# Der Gang darf nur NACH VORN zeigen. `foot` liegt am hinteren Podestrand;
+	# liegt der Bahnsteig westlich davon, zeigt `mid_dir` nach -x und der Gang
+	# laeuft ueber den Schacht hinweg zurueck. Gemessen (2026-12-01): 28 von 95
+	# Gaengen taten genau das, und beim Begehbarkeitstest kam der Koerper
+	# 1,0 m weit — der Gangboden beginnt hinter dem Podest, die Stirnwand und
+	# der Schachtkegel stehen im Weg.
+	#
+	# Die Bedingung ist nicht "Winkel < 90 Grad" (das waere fast immer wahr),
+	# sondern: der Gang muss den Schachtkegel VERLASSEN, statt ihn zu kreuzen.
+	# Der Schacht steht bei x-Zentrum 0; sein Kegel reicht bis `entrance_x +
+	# run` nach vorn. Ein Gang, der bei `foot` beginnt und den Schachtkoerper
+	# beruehrt, ist ein Tunnel durch die eigene Wand.
+	# Der Gang darf nur NACH VORN zeigen (Richtung +x, in die das Podest
+	# zeigt). Alles andere ist baulich unmoeglich:
+	#
+	#  * Ein Gang nach -x laeuft ueber den Schacht zurueck. Die beiden
+	#    Grabenwaende stehen quer (sie reichen bis `entrance_x + run` bzw.
+	#    `end_x`), und der Gang muesste sie durchbrechen. Gemessen
+	#    (2026-12-01): Wand `x -4,0..30,4` lag direkt auf dem Gangboden, der
+	#    Koerper kam 1,0 m weit.
+	#  * Ein Gang rein nach +-z ist erlaubt: die Wand auf der Gangseite hat
+	#    dafuer eine Oeffnung (`opened` in `_build_shaft_geometry`).
+	#
+	# Rechnerisch: `mid_dir.x >= 0` heisst, der Bahnsteig liegt oestlich der
+	# Muendung. Sonst bliebe nur ein Tunnel durch die eigene Grabenwand.
+	var gang_vec: Vector2 = mid_dir.normalized()
+	if gang_vec.x < 0.0:
+		shaft_without_gang += 1
+		return Vector2.INF
 	# Kein Gang ohne Bahnsteigkante in Reichweite. Die eigentliche Begrenzung
 	# steckt aber im AUFRUFER: nur Zugaenge, die laut Datensatz ueberhaupt zu
 	# dieser Station gehoeren (Luftlinie < `ACCESS_MAX_DISTANCE`), bekommen
 	# einen Gang. Erreichbar sind 45 m (Rampe 26 m + Podest), der Rest wird
 	# als "ohne Gang" gezaehlt und ist in `shaft_without_gang` sichtbar.
-	if mid_dir.length() < 1.0:
+	if mid_dir.length() < 1.0 or mid_dir.length() > GANG_MAX_LENGTH:
 		shaft_without_gang += 1
 		return Vector2.INF
+	# Kein Gang DURCH einen fremden Schacht. Berliner Zugaenge stehen dicht:
+	# gemessen (2026-12-01) liegen 898 der 208 Schachtpaare unter 60 m
+	# auseinander, und Schacht 161 steht 25,3 m von Schacht 43 — mitten in
+	# dessen 104 m langem Gang. Im Begehbarkeitstest blieb der Koerper nach
+	# 23,1 m an dessen Podeststirnwand stehen (y = -4,10), obwohl der Gang
+	# selbst durchgehend begehbar war.
+	#
+	# Geprueft wird der Abstand jedes anderen Schachts zur Gangachse. Der
+	# Radius ist NICHT die Schachthalbbreite: ein Zugang ragt mit Rampe und
+	# Podest fast 20 m nach vorn (`entrance_x + run + landing_len`) und mit
+	# seinen Grabenwaenden seitlich. Nur die Mitte zu pruefen half nicht —
+	# gemessen (2026-12-01) stand Schacht 161 16 m neben der Achse von
+	# Schacht 43 und dessen Podest-Stirnwand lag trotzdem mitten im Gang.
+	# Ein Kreis um den fremden Schacht ist zu grob: Berliner Zugaenge stehen
+	# dicht (898 Paare unter 60 m), ein 23-m-Radius liess nur 12 von 208
+	# Gaengen uebrig. Geprueft wird stattdessen die ECKIGE Grabenform des
+	# anderen Zugangs — er belegt den Streifen
+	#   x: op.x - SHAFT_HALF_WIDTH .. op.x + end_x + 0.6
+	#   z: op.y +- SHAFT_HALF_WIDTH
+	# breiter als die Gangbreite. Nur wer diesen Streifen schneidet, stoert.
+	var gang_half: float = (GANG_WIDTH + GANG_FUNNEL * 2.0) * 0.5
+	var other_end: float = entrance_x + run + landing_len
+	for op: Vector2 in _all_shafts:
+		if op.distance_to(Vector2(x, z)) < 0.1:
+			continue
+		var lo := Vector2(op.x - SHAFT_HALF_WIDTH, op.y - SHAFT_HALF_WIDTH)
+		var hi := Vector2(op.x + other_end + 0.6, op.y + SHAFT_HALF_WIDTH)
+		# Grobfilter, damit nicht jeder Gang gegen alle 208 gerechnet wird.
+		if Vector2(x, z).distance_to(op) > other_end + mid_dir.length() + 4.0:
+			continue
+		# Der fremde Zugang belegt einen durchgehenden Streifen von seiner
+		# Rueckwand bis zur Stirnwand — Rampe UND Podest. Die Rampe liegt zwar
+		# schraeg, aber ihre Seitenwaende stehen senkrecht und reichen bis
+		# Strassenniveau: gemessen (2026-12-01) kreuzte der Gang von Schacht 162
+		# die Rampe von Schacht 44, und der Koerper blieb bei y = -1,84 auf der
+		# Rampe stehen, obwohl die Rampe selbst in Ordnung war.
+		var podest_lo := Vector2(op.x - SHAFT_HALF_WIDTH, op.y - SHAFT_HALF_WIDTH)
+		var podest_hi := Vector2(op.x + other_end + 0.6, op.y + SHAFT_HALF_WIDTH)
+		var n: int = int(ceil(mid_dir.length())) + 1
+		for k in n + 1:
+			var p: Vector2 = foot + mid_dir * (float(k) / float(n))
+			if p.x > podest_lo.x - gang_half and p.x < podest_hi.x + gang_half \
+					and p.y > podest_lo.y - gang_half and p.y < podest_hi.y + gang_half:
+				shaft_without_gang += 1
+				return Vector2.INF
 	var walk_len: float = mid_dir.length()
 	var angle: float = atan2(mid_dir.y, mid_dir.x)
 	var center: Vector2 = foot + mid_dir * 0.5

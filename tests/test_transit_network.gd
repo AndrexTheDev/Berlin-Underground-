@@ -287,6 +287,19 @@ func test_gang_zum_bahnsteig_ist_begehbar() -> void:
 			continue
 		if absf(clz) > size * 0.5 - 10.0:
 			continue
+		# Auch das GANGZIEL muss in der Kachel liegen. Der Test baut nur eine
+		# Kachel; ein Gang, der 1,8 m hinter die Grenze reicht, laeuft auf
+		# Kollision, die es hier nicht gibt — gemessen (2026-12-01): Ziel bei
+		# lokal x = 126,8 bei Grenze 125, der Koerper kam 0,2 m weit und der
+		# Test war rot, obwohl die Geometrie stimmte.
+		var g: Vector2 = net.gang_targets[i]
+		var gcoord: Vector2i = WorldBuilder.world_to_chunk(Vector3(g.x, 0.0, g.y))
+		if gcoord != ccoord:
+			continue
+		var glx: float = g.x - corg.x
+		var glz: float = g.y - corg.z
+		if absf(glx) > size * 0.5 - 2.0 or absf(glz) > size * 0.5 - 2.0:
+			continue
 		idx = i
 		break
 	assert_gte(idx, 0, "mindestens ein Schacht mit Verbindungsgang")
@@ -365,19 +378,28 @@ func test_gang_zum_bahnsteig_ist_begehbar() -> void:
 	# alte Schwelle (28,6) war laenger als das Podest bei `depth = 5` (19,4).
 	assert_gt(body.global_position.x - c.x, entrance_x + run,
 		"Koerper steht auf dem Podest")
-	# Etappe 2: erst geradeaus auf die Podestmitte, dann in den Gang. Wer
-	# sofort schraeg steuert, drueckt gegen die Wand neben der Muendung
-	# (gemessen: blieb bei z = 1,0 m statt durchzulaufen).
+	# Etappe 2: erst auf die Podestmitte, dann in den Gang.
+	#
+	# Die Mündung liegt am HINTEREN Podestrand, nicht in der Podestmitte. Bei
+	# einem Bahnsteig westlich des Schachts zeigt der Gang nach -x; der Körper
+	# muss dann von der Podestmitte aus ZURÜCK laufen. Vorher stand hier ein
+	# fester +x-Zwischenschritt ("geradeaus auf die Podestmitte") — bei einem
+	# rückwärts laufenden Gang lief der Körper damit weiter nach vorn, stand
+	# danach an der Stirnwand und kam 1,0 m weit.
+	#
+	# Deshalb: Zielpunkt ist die Podestmitte, aber der Weg dorthin darf in
+	# BEIDE x-Richtungen gehen. Erreicht wird sie, wenn er nah genug dran ist,
+	# unabhängig davon, von welcher Seite er kommt.
 	var start_z: float = body.global_position.z
-	var mid_x: float = c.x + entrance_x + run + landing_len * 0.5
-	for i in 120:
-		var dx: float = mid_x - body.global_position.x
-		body.velocity.x = signf(dx) * 2.0 if absf(dx) > 0.15 else 0.0
-		body.velocity.z = 0.0
+	var podest_mitte: Vector2 = Vector2(c.x + entrance_x + run + landing_len * 0.5, c.y)
+	for i in 240:
+		var dp: Vector2 = podest_mitte - Vector2(body.global_position.x, body.global_position.z)
+		body.velocity.x = clampf(dp.x, -2.0, 2.0) if absf(dp.x) > 0.15 else 0.0
+		body.velocity.z = clampf(dp.y, -2.0, 2.0) if absf(dp.y) > 0.15 else 0.0
 		body.velocity.y -= 25.0 * get_physics_process_delta_time()
 		body.move_and_slide()
 		await get_tree().physics_frame
-		if absf(body.global_position.x - mid_x) <= 0.2:
+		if Vector2(body.global_position.x, body.global_position.z).distance_to(podest_mitte) <= 0.6:
 			break
 	var stuck: int = 0
 	var last: Vector3 = body.global_position
@@ -408,7 +430,10 @@ func test_gang_zum_bahnsteig_ist_begehbar() -> void:
 	assert_lt(best_y, -depth + 1.0,
 		"Koerper erreicht das Bahnsteigniveau (gemessen %.2f, Ziel %.2f)"
 		% [best_y, -depth])
-	var travelled: float = absf(body.global_position.z - start_z)
+	# Zurueckgelegte Strecke euklidisch, nicht nur in z: ein Gang nach Westen
+	# aendert z kaum, einer nach Norden fast nur z.
+	var travelled: float = Vector2(body.global_position.x - (c.x + entrance_x + run + landing_len),
+		body.global_position.z - start_z).length()
 	# Ganglaenge aus der Geometrie, nicht geraten: die Strecke laeuft vom
 	# Rampenfuss bis zur Bahnsteigachse. Die Schleife oben bricht bei
 	# `distance_to(goal) < 5,0` ab, also bleiben mindestens `walk - 5,0` Meter

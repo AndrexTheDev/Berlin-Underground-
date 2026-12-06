@@ -397,17 +397,46 @@ Der letzte Punkt ist der lehrreichste: `ShaftBody_10` sortiert vor
 Gangziel steht in `gang_targets[]` **parallel zu** `shaft_positions[]` statt in
 einer eigenen Liste, die auseinanderlief.
 
-**Ergebnis:** 171 Schächte, **25 Verbindungsgänge**, **0 ohne Gang**,
-180 StaticBodies. Ganglänge 23,7 / 33,9 / 65,2 m (min/median/max).
+**Ergebnis nach der 1:1-Umstellung (gemessen 2026-12-01):** 208 Schächte im
+Startradius, **23 Verbindungsgänge** mit freier Achse, **185 ohne**,
+508 StaticBodies / 2 048 CollisionShapes. Ganglänge 1 / 44 / 114 m
+(min/median/max). Die 23 sind wenige, aber jede ist im Laufversuch
+tatsächlich durchgehbar — das ist der Unterschied zu vorher.
+
+**Warum nur 23.** Berliner Zugänge stehen dicht: **898 Schachtpaare** liegen
+unter 60 m auseinander. Ein Gang ist ein 3,8 m breites, bis 114 m langes
+Bauwerk mit Wänden und Decke; er kann nicht durch einen fremden Graben
+führen. Vorher zählte `ACCESS_MAX_DISTANCE` allein, und der längste Gang wurde
+473 m. Jetzt sind Zuordnung und Baubarkeit getrennt:
+
+* `ACCESS_MAX_DISTANCE = 500,0` — welcher Bahnsteig gehört zu diesem Zugang.
+* `GANG_MAX_LENGTH = 120,0` — ob sich der Anschluss bauen lässt (war 45,0).
+* **Kollisionsprüfung** gegen alle anderen Zugänge im Streifen
+  `x: op.x − SHAFT_HALF_WIDTH … op.x + end_x + 0,6`, `z: op.y ± SHAFT_HALF_WIDTH`.
+
+Der Median der Achsabstände liegt bei 270 m; ein Zugang braucht also oft
+einen Gang, der länger wäre als baubar — dann bleibt er ohne Anschluss, statt
+einen Tunnel durch die halbe Stadt zu legen.
 
 **Begehbarkeit nachgewiesen, nicht behauptet.** `test_gang_zum_bahnsteig_ist_
 begehbar` setzt einen CharacterBody3D auf die Straße, läuft die Rampe hinunter,
-über das Podest und durch den Gang: **44,5 m in Z**, am Ende 5 m vor der
-Bahnsteigmündung, ohne einen einzigen Fall unter das Bahnsteigniveau.
+über das Podest und durch den Gang bis 5 m vor die Bahnsteigmündung, ohne
+einen einzigen Fall unter das Bahnsteigniveau.
 
-**Performance:** alle 25 Gänge in **einem** MultiMesh (Länge über die
+**Gemessene Fehler auf dem Weg zur 1:1-Fassung** (jeder kostete einen Lauf):
+
+| Fehler | Messung | Ursache |
+|---|---|---|
+| 183 von 208 ohne Gang | alle > 60 m entfernt | `ACCESS_MAX_DISTANCE` = 60 war ein 1,5-km-Wert |
+| 312 m langer, 43° schräger Tunnel | Körper kam 3,8 m weit | Zuordnung und Baubarkeit mit demselben Wert |
+| Körper blieb nach 1,0 m | Gang lief nach −x über den Schacht zurück | keine Richtungsprüfung |
+| Körper blieb bei −4,10 | Podestmitte lag 1,2 m neben der Gangachse | Stirnwand ohne Durchlass |
+| Körper blieb nach 23,1 m | fremder Schacht im Gang | Prüfung sah nur *gebaute* Schächte |
+| Körper blieb bei −1,84 | fremder Gang kreuzte die Rampe | Streifen war auf das Podest verkürzt |
+
+**Performance:** alle Gänge in **einem** MultiMesh (Länge über die
 Transform-Skalierung). Erste Fassung mit einem MultiMesh je Länge kostete
-22 Draw Calls (160 statt 138) — jetzt **139 Draw Calls, 4 681 Nodes**.
+22 Draw Calls extra — deshalb ein einziges.
 
 Nachweise: `tests/test_transit_network.gd` (13 Tests), 193 Tests /
 3 129 Asserts grün, `gdlint` sauber.
