@@ -42,20 +42,25 @@ und über den Runner aufrufen.
 
 | Modul | ERROR | WARN | INFO | Laufzeit |
 | --- | --- | --- | --- | --- |
-| scene_integrity | 0 | 1 | 4 | 2,3 s |
+| scene_integrity | 0 | 0 | 4 | 2,3 s |
 | materials_and_shaders | 0 | 1 | 9 | 0,7 s |
 | animations_and_states | 0 | 0 | 10 | 7 ms |
 | navigation_and_ai | 0 | 0 | 5 | 1,7 s |
-| gameplay_rules | **1** | 1 | 7 | 0,3 s |
+| gameplay_rules | 0 | 0 | 7 | 0,3 s |
 | code_and_perf | 0 | 3 | 9 | 1,7 s |
-| **gesamt** | **1** | **6** | **44** | **6,7 s** |
+| **gesamt** | **0** | **4** | **44** | **7,0 s** |
 
-Die vollständige Testsuite bleibt davon unberührt: **530/530 Tests, 17 591
-Asserts, 0 pending**.
+**ERGEBNIS: OK** (Exit 0). Die vollständige Testsuite: **539/539 Tests,
+17 630 Asserts, 0 pending**.
+
+Die drei verbliebenen WARN sind Wartungsschuld, keine Fehlfunktion:
+`ground_height` läuft linear über 766 Straßen (190–270 µs pro Aufruf),
+13 Skripte sind über 500 Zeilen, ein Signal (`fire_reached`) wird nie
+emittiert, drei Materialien haben keine Normal-Map.
 
 ## Echte Befunde
 
-### 1. `try_spend()` akzeptiert negative Beträge — ERROR
+### 1. `try_spend()` akzeptiert negative Beträge — **behoben**
 
 `scripts/game/game_state.gd`
 
@@ -72,9 +77,10 @@ Geldquelle. Der einzige heutige Aufrufer (`gang_system.gd:86`) übergibt eine
 positive Konstante, der Fehler ist also **latent, nicht ausnutzbar** — aber er
 sitzt an einer öffentlichen API.
 
-**Fix:** `if amount <= 0: return false`
+**Behoben:** `if amount <= 0: return false` am Anfang. Tests:
+`test_money_rejects_negative_spend`.
 
-### 2. `add_money()` klemmt nicht auf 0 — WARN
+### 2. `add_money()` klemmt nicht auf 0 — **behoben**
 
 `scripts/game/game_state.gd`
 
@@ -82,7 +88,49 @@ sitzt an einer öffentlichen API.
 Konto. Ein Kontostand unter 0 ist ein Zustand, den die Spielmechanik nirgends
 vorsieht.
 
-**Fix:** `money = maxi(0, money + amount)` oder negativen Betrag ablehnen.
+**Behoben:** `money = maxi(0, money + amount)`. Test:
+`test_add_money_clamps_at_zero`. Beide heutigen Aufrufer prüfen vorher
+`money < cost`, der Klemmer ist die Absicherung für den nächsten.
+
+### 2b. Fahrzeug war nicht fahrbar — **behoben**
+
+Der schwerwiegendste Fund, und er kam erst beim Abarbeiten der toten
+Input-Actions ans Licht. `player_controller._process()` kehrte im Fahrzeug
+sofort zurück (`if current_vehicle != null: return`), und niemand sonst rief
+`vehicle_controller.set_inputs()`. Folge: `_throttle` blieb 0, das Auto stand
+still — Gas, Bremse und Handbremse waren definiert und wurden von keiner
+Stelle gelesen.
+
+Dazu zwei weitere Fehler im Controller:
+
+* `_tick_drive()` enthielt einen Platzhalter, der den Lenkwinkel jeden Frame
+  auf 0 zog: `_steer = move_toward(_steer, _throttle_direction() * 0.0, 0.0)`.
+  Das Fahrzeug konnte nicht lenken, unabhängig von den Eingaben.
+* `enter_driver` übergab nur den Fahrer; der Spieler wusste nichts von seiner
+  Rolle als Fahrer.
+
+**Behoben:** `_drive_vehicle()` bildet die Tasten auf `set_inputs()` ab, prüft
+dabei, dass der Spieler wirklich der Fahrer ist (ein KI-Fahrzeug mit
+Beifahrer reagiert nicht auf Tastendruck), und der Platzhalter ist entfernt.
+Tests: `test_player_input_drives_vehicle`, `test_handbrake_stops_vehicle`,
+`test_steering_changes_heading`.
+
+### 2c. Die restlichen drei toten Actions sind jetzt Funktionen
+
+* **`reload`** — es gab weder eine Lesestelle noch eine `reload()`-Funktion.
+  Jetzt gibt es Magazine (`loaded`/`magazine` je Waffe), Nachladen per Taste
+  und automatisches Nachladen bei leerem Magazin. `ammo` bleibt der
+  Gesamtvorrat, `loaded` der Teil davon im Magazin — es entsteht keine Munition.
+* **`alt_fire`** — als Zielwurf umgesetzt: ein Körper fliegt im Bogen dorthin,
+  wo das Fadenkreuz hinzeigt. Die anfängliche 45-Grad-Näherung
+  (`v = sqrt(d*g)`) ignorierte die Abwurfhöhe und warf bei 3 m um 0,86 m zu
+  weit; jetzt wird die Flugzeit gewählt und die Geschwindigkeit exakt gelöst.
+* **`toggle_debug`** — Detail-Overlay im HUD (Frame-Zeit, Nodes, Draw Calls,
+  Speicher).
+
+Nebenbefund beim Nachladen: `reset_session()` setzte nur `ammo`, nicht
+`loaded`. Nach einem Test mit sechs Schüssen begann der nächste mit 6 statt 12
+Patronen — derselbe Fehlertyp wie früher bei den Munitionsindizes.
 
 ### 3. `ground_height()` kostet 190 µs pro Aufruf — WARN
 
@@ -101,11 +149,11 @@ Entscheidend ist, *wo* die Abfrage steht:
 Ein Raster (wie es `light_zones` schon macht) würde die Abfrage auf
 Mikrosekunden drücken.
 
-### 4. Vier tote Input-Actions — WARN
+### 4. Vier tote Input-Actions — **behoben**
 
-`alt_fire`, `reload`, `handbrake`, `toggle_debug` sind in der Input-Map
-definiert, werden aber von keinem Skript gelesen. Entweder fehlt die
-Implementierung oder die Aktion ist überflüssig.
+`alt_fire`, `reload`, `handbrake`, `toggle_debug` waren in der Input-Map
+definiert und wurden von keinem Skript gelesen. Alle vier sind jetzt echte
+Funktionen (siehe 2b und 2c).
 
 ### 5. Drei Skripte mit Albedo, aber ohne Normal-Map — WARN
 
@@ -171,3 +219,20 @@ Dokumentiert, weil sie zeigen, wo die Grenzen solcher Prüfungen liegen:
   liefert das `GDScript`, nicht eine Instanz. Der Aufruf gab `null` zurück und
   die Messung landete als `0.0 ms` im Bericht: ein perfektes Ergebnis, das
   nichts gemessen hatte.
+* **`GameState.reload()` enthält `load(`** — die Hot-Loop-Prüfung suchte nach
+  dem Teilstring und meldete einen ERROR für eine Methode, die nichts lädt.
+  Jetzt wird geprüft, ob der Aufruf eigenständig ist; `ResourceLoader.load()`
+  bleibt ein Treffer, `reload()` nicht.
+* **Ein Test, der von verstecktem Zustand abhängt, ist schlechter als keiner.**
+  Der Physik-Flugtest für den Wurf lieferte je nach Vordurchlauf 0,21 m oder
+  10,06 m Ablage für denselben Wurf — er fand den Körper des vorherigen
+  Durchlaufs. Nach drei Reparaturversuchen entfernt: die Ballistik prüft ein
+  deterministischer Test gegen die berechnete Geschwindigkeit.
+* **Ein Test, der nur den Controller prüft, merkt nicht, dass niemand ihn
+  aufruft.** `test_drive_moves_vehicle` rief `v.set_inputs(1, 0, 0, false)`
+  direkt auf und war grün — während im Spiel kein Skript diese Methode je
+  aufrief. Der neue Test geht über `Input.action_press` und hätte den Fehler
+  gefunden.
+* **Tote Input-Actions sind ein Symptom, keine Diagnose.** Die Meldung „vier
+  Actions werden nie gelesen" war korrekt und trotzdem zu schwach: hinter
+  `handbrake` stand ein Fahrzeug, das überhaupt nicht fuhr.

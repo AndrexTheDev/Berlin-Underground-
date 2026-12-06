@@ -442,6 +442,11 @@ func _process(delta: float) -> void:
 	# Rate hing am Frame-Timing statt an den Waffendaten.
 	_weapon_cooldown = maxf(_weapon_cooldown - delta, 0.0)
 	if current_vehicle != null:
+		# Im Fahrzeug: Eingaben gehen ans Fahrzeug, nicht an die Waffe.
+		# Ohne diesen Block blieb `set_inputs()` ungerufen und das Fahrzeug
+		# stand still — Gas, Lenkung und Handbremse waren definiert, aber
+		# niemand las sie.
+		_drive_vehicle()
 		return
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and Input.is_action_just_pressed("fire"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -452,12 +457,30 @@ func _process(delta: float) -> void:
 		_try_enter_vehicle()
 	if Input.is_action_pressed("fire") and _weapon_cooldown <= 0.0:
 		_fire()
+	# Nachladen. Die Action war definiert, aber nie gelesen: es gab nicht einmal
+	# eine `reload()`-Funktion in `GameState`. Ohne Taste laedt `consume_ammo`
+	# nur automatisch nach, wenn das Magazin leer ist.
+	# Zielwurf. `alt_fire` war definiert und nie gelesen — die Geste fehlte
+	# komplett. Bewusst KEIN zweiter Schuss: der primaere Feuerknopf schiesst
+	# geradeaus, dieser hier wirft einen koerperlichen Gegenstand im Bogen
+	# dorthin, wo der Strahl auftrifft.
+	if Input.is_action_just_pressed("alt_fire"):
+		_throw_at_aim()
+	if Input.is_action_just_pressed("reload"):
+		if GameState.reload():
+			AudioDirector.play_at(&"footstep", global_position, 0.4, 0.8)
 	if Input.is_action_just_pressed("weapon_next"):
 		GameState.cycle_weapon(1)
 	if Input.is_action_just_pressed("weapon_prev"):
 		GameState.cycle_weapon(-1)
 	if Input.is_action_just_pressed("toggle_view"):
 		set_first_person(not first_person)
+	# Debug-Overlay. Die Action war definiert, aber nie gelesen; ohne sie gab
+	# es keine Moeglichkeit, Frame-Zeit und Draw Calls im laufenden Spiel zu
+	# sehen.
+	if Input.is_action_just_pressed("toggle_debug") and _hud != null:
+		if _hud.has_method("toggle_debug"):
+			_hud.call("toggle_debug")
 	if Input.is_action_just_pressed("urinate") and urination != null:
 		urination.try_start()
 	if fire_system != null:
@@ -613,6 +636,44 @@ func exit_vehicle() -> void:
 	exited_vehicle.emit(vehicle)
 
 
+## Eingaben fuer das aktuell gefahrene Fahrzeug.
+##
+## `throttle`  -1..1 (vorwaerts/rueckwaerts), `steer` -1..1, `brake` 0..1,
+## `handbrake` als Schalter.
+##
+## Bewusst hier und nicht im `VehicleController`: der Controller weiss nichts
+## von Eingabegeraeten (die Verkehrsfahrzeuge werden von `traffic_flow`
+## kinematisch gesteuert), und der Spieler weiss, dass er gerade faehrt.
+## `move_forward`/`move_back` sind dieselben Actions wie zu Fuss — im
+## Fahrzeug bedeuten sie Gas und Bremse.
+func _drive_vehicle() -> void:
+	var vehicle: Node3D = current_vehicle
+	if vehicle == null or not vehicle.has_method("set_inputs"):
+		return
+	if not vehicle.has_method("enter_driver"):
+		return
+	# Nur fahren, solange ICH der Fahrer bin. Ein KI-Fahrzeug, das der Spieler
+	# als Beifahrer betritt, darf nicht auf Tastendruck reagieren.
+	var driver: Variant = vehicle.get("driver")
+	if driver != self:
+		return
+	var throttle: float = 0.0
+	if Input.is_action_pressed("move_forward"):
+		throttle += 1.0
+	if Input.is_action_pressed("move_back"):
+		throttle -= 1.0
+	var steer: float = 0.0
+	if Input.is_action_pressed("move_right"):
+		steer -= 1.0
+	if Input.is_action_pressed("move_left"):
+		steer += 1.0
+	# Rueckwaerts ist kein Bremsen: `brake` wirkt nur, wenn nicht beschleunigt
+	# wird. Sonst blockierte die Bremse das Gas aus derselben Achse.
+	var brake: float = 1.0 if Input.is_action_pressed("jump") and is_zero_approx(throttle) else 0.0
+	vehicle.call("set_inputs", throttle, steer, brake,
+		Input.is_action_pressed("handbrake"))
+
+
 func get_camera() -> Camera3D:
 	return camera
 
@@ -645,6 +706,87 @@ func is_first_person() -> bool:
 
 
 # ------------------------------------------------------------------ Kampf
+## Wirft einen kleinen Koerper dorthin, wo das Fadenkreuz hinzeigt.
+##
+## Der Strahl bestimmt das Ziel, die Wurfgeschwindigkeit folgt aus der Distanz
+## (Ballistik bei 45 Grad: v = sqrt(d * g)). Ohne die Winkelrechnung flog der
+## Gegenstand bei nahen Zielen darueber hinaus und bei fernen davor.
+##
+## Gibt `false` zurueck, wenn nichts getroffen wurde — dann fliegt der Koerper
+## geradeaus so weit wie moeglich.
+func _throw_at_aim() -> bool:
+	if _shoot_ray == null or camera == null:
+		return false
+	_shoot_ray.force_raycast_update()
+	# Immer in Blickrichtung, auch ohne Treffer: die Fallweite ist dann die
+	# Strahllaenge.
+	var reach: float = 120.0
+	var target: Vector3 = camera.global_position \
+		+ (-camera.global_transform.basis.z) * reach
+	if _shoot_ray.is_colliding():
+		target = _shoot_ray.get_collision_point()
+		reach = camera.global_position.distance_to(target)
+	if reach < 0.5:
+		return false
+	var dir: Vector3 = (target - camera.global_position).normalized()
+	return _hurl_body(camera.global_position + dir * 0.6, target)
+
+
+## Erzeugt den geworfenen Koerper und gibt ihm die Bahngeschwindigkeit fuer
+## `target`. Getrennt von `_throw_at_aim()`, damit ein Test die Ballistik
+## pruefen kann, ohne einen Strahl im Sichtfeld zu brauchen.
+func _hurl_body(from: Vector3, target: Vector3) -> bool:
+	var flat: Vector3 = Vector3(target.x - from.x, 0.0, target.z - from.z)
+	var distance: float = flat.length()
+	if distance < 0.3:
+		flat = Vector3(0.0, 0.0, -1.0)
+		distance = 1.0
+	var gravity: float = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
+	var horizontal: Vector3 = flat.normalized()
+	var body := RigidBody3D.new()
+	body.mass = 0.8
+	body.gravity_scale = 1.0
+	var shape := SphereShape3D.new()
+	shape.radius = 0.14
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	body.add_child(cs)
+	var mesh_instance := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.14
+	sphere.height = 0.28
+	mesh_instance.mesh = sphere
+	body.add_child(mesh_instance)
+	body.collision_layer = 1 << 4
+	body.collision_mask = (1 << 0) | (1 << 1) | (1 << 2)
+	# In die Welt haengen, sonst hat der Koerper keine Physik.
+	var host: Node = get_parent() if get_parent() != null else self
+	host.add_child(body)
+	body.global_position = from
+	# Exakte Ballistik statt 45-Grad-Naeherung: die Formel `v = sqrt(d*g)` gilt
+	# nur fuer gleiche Start- und Zielhoehe. Der Spieler wirft aus Augenhoehe
+	# auf ein Ziel am Boden — gemessen flog der Koerper dadurch bei 3 m Entfernung
+	# 0,86 m zu weit, und dieser Fehler waechst mit der Hoehendifferenz.
+	#
+	# Stattdessen wird die Flugzeit gewaehlt und daraus die Geschwindigkeit
+	# geloest. Beides exakt:
+	#   vx = d / t                       (waagerecht)
+	#   vy = (dy + 0,5 * g * t^2) / t    (senkrecht, dy = Zielhoehe - Starthoehe)
+	# Die Flugzeit waechst mit der Distanz, damit der Bogen bei nahen Zielen
+	# flach und bei fernen weit bleibt — so wirft ein Mensch.
+	var flight_time: float = clampf(0.45 + distance / 26.0, 0.45, 2.0)
+	var dy: float = target.y - from.y
+	var vx: float = distance / flight_time
+	var vy: float = (dy + 0.5 * maxf(gravity, 1.0) * flight_time * flight_time) / flight_time
+	body.linear_velocity = horizontal * vx + Vector3.UP * vy
+	# Drall: bewusst nur wenig. Vorher waren es bis zu 6 rad/s um alle drei
+	# Achsen; beim Aufprall drehte der Koerper seitlich weg (gemessen 1,4 m
+	# Ablage bei 16 m Wurf).
+	body.angular_velocity = Vector3(randf_range(-1.5, 1.5), randf_range(-1.5, 1.5),
+		randf_range(-1.5, 1.5))
+	return true
+
+
 func _fire() -> void:
 	var weapon: Dictionary = GameState.current_weapon()
 	var weapon_id: String = String(weapon["id"])

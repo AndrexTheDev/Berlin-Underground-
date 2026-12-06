@@ -102,7 +102,8 @@ Shader, Zustandsautomaten, Straßennetz, Grenzwerte, Hot-Loops.
 "$GODOT_BIN" --headless --path . --script res://tests/run_all_audits.gd -- --only=gameplay_rules --verbose
 ```
 
-Exitcode 1 bei mindestens einem `ERROR`. Laufzeit 6,7 s für alle sechs Module.
+Exitcode 1 bei mindestens einem `ERROR`. Laufzeit 7,0 s für alle sechs Module.
+Aktueller Stand: 0 ERROR, 4 WARN (Wartungsschuld, keine Fehlfunktion).
 Befunde und bewusste Nicht-Befunde: `docs/AUDIT_SUITE.md`.
 
 ### Pflicht-Tests → Datei

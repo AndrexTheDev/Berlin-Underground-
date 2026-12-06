@@ -21,14 +21,18 @@ const WANTED_MAX := 5
 ## so gewaehlt, dass alle drei Schusswaffen in derselben Groessenordnung
 ## landen (92-100 DPS) und den Nahkampf knapp schlagen, ohne ihn sinnlos zu
 ## machen. `test_schusswaffen_sind_staerker_als_der_nahkampf` haelt das fest.
+## `magazine` = Kapazitaet eines Magazins, `loaded` = was gerade im Magazin ist.
+## `ammo` bleibt der Gesamtvorrat (Magazin + Reserve) — an dieser Bedeutung
+## haengen HUD, Speicherstand und `consume_ammo()`, sie bleibt unveraendert.
+## Nachladen verschiebt nur zwischen `loaded` und `ammo`.
 var WEAPONS: Array[Dictionary] = [
-	{"id": "fists", "name": "Fäuste", "damage": 12.0, "dismember_chance": 0.0, "ammo": -1, "melee": true, "cooldown": 0.42},
-	{"id": "machete", "name": "Machete", "damage": 55.0, "dismember_chance": 0.85, "ammo": -1, "melee": true, "cooldown": 0.42},
-	{"id": "shovel", "name": "Schaufel", "damage": 45.0, "dismember_chance": 0.6, "ammo": -1, "melee": true, "cooldown": 0.42},
-	{"id": "pistol", "name": "Pistole", "damage": 36.0, "dismember_chance": 0.15, "ammo": 96, "melee": false, "cooldown": 0.36},
-	{"id": "shotgun", "name": "Schrotflinte", "damage": 85.0, "dismember_chance": 0.9, "ammo": 32, "melee": false, "cooldown": 0.85},
-	{"id": "smg", "name": "SMG", "damage": 13.0, "dismember_chance": 0.12, "ammo": 180, "melee": false, "cooldown": 0.13},
-	{"id": "grenade", "name": "Granate", "damage": 140.0, "dismember_chance": 1.0, "ammo": 4, "melee": false, "cooldown": 1.2},
+	{"id": "fists", "name": "Fäuste", "damage": 12.0, "dismember_chance": 0.0, "ammo": -1, "loaded": -1, "magazine": -1, "melee": true, "cooldown": 0.42},
+	{"id": "machete", "name": "Machete", "damage": 55.0, "dismember_chance": 0.85, "ammo": -1, "loaded": -1, "magazine": -1, "melee": true, "cooldown": 0.42},
+	{"id": "shovel", "name": "Schaufel", "damage": 45.0, "dismember_chance": 0.6, "ammo": -1, "loaded": -1, "magazine": -1, "melee": true, "cooldown": 0.42},
+	{"id": "pistol", "name": "Pistole", "damage": 36.0, "dismember_chance": 0.15, "ammo": 96, "loaded": 12, "magazine": 12, "melee": false, "cooldown": 0.36},
+	{"id": "shotgun", "name": "Schrotflinte", "damage": 85.0, "dismember_chance": 0.9, "ammo": 32, "loaded": 6, "magazine": 6, "melee": false, "cooldown": 0.85},
+	{"id": "smg", "name": "SMG", "damage": 13.0, "dismember_chance": 0.12, "ammo": 180, "loaded": 30, "magazine": 30, "melee": false, "cooldown": 0.13},
+	{"id": "grenade", "name": "Granate", "damage": 140.0, "dismember_chance": 1.0, "ammo": 4, "loaded": 1, "magazine": 1, "melee": false, "cooldown": 1.2},
 ]
 
 ## Munition beim Spielstart je Waffe. EINE Quelle: `reset_session()` baut
@@ -37,6 +41,14 @@ var WEAPONS: Array[Dictionary] = [
 const START_AMMO := {
 	"fists": -1, "machete": -1, "shovel": -1,
 	"pistol": 96, "shotgun": 32, "smg": 180, "grenade": 4,
+}
+
+## Magazinstatus beim Sitzungsstart (Gesamtvorrat, im Magazin). Getrennt von
+## `START_AMMO`, weil `ammo` der Gesamtvorrat bleibt und `loaded` der Teil im
+## Magazin ist — beide muessen zusammen zurueckgesetzt werden.
+const START_LOADED := {
+	"fists": -1, "machete": -1, "shovel": -1,
+	"pistol": 12, "shotgun": 6, "smg": 30, "grenade": 1,
 }
 
 var money: int = 750
@@ -85,11 +97,24 @@ func escalate_wanted(amount: int = 1) -> void:
 
 
 func add_money(amount: int) -> void:
-	money += amount
+	# Klemmen auf 0. Heute pruefen beide Aufrufer (`workbench.gd:113`,
+	# `main.gd:457`) vorher `money < cost`, das Konto kann also nicht negativ
+	# werden. Der Klemmer ist die Absicherung fuer den naechsten Aufrufer, der
+	# das nicht tut: eine negative Zahl im HUD ist ein Zustand, den die
+	# Spielmechanik nirgends vorsieht.
+	money = maxi(0, money + amount)
 	money_changed.emit(money)
 
 
 func try_spend(amount: int) -> bool:
+	# `amount <= 0` ablehnen. Ohne diese Zeile wirkt ein negativer Betrag als
+	# Einzahlung: `try_spend(-500)` bei 100 EUR ergab 600 EUR. Der heutige
+	# einzige Aufrufer (`gang_system.gd:86`) uebergibt eine positive Konstante,
+	# der Fehler war also latent — aber er sitzt an einer oeffentlichen API,
+	# und jede kuenftige Aufrufstelle mit ungeprueftem Delta waere eine
+	# Geldquelle.
+	if amount <= 0:
+		return false
 	if amount > money:
 		return false
 	money -= amount
@@ -239,19 +264,63 @@ func remove_weapon(weapon_id: String) -> bool:
 	return true
 
 
+## Verbraucht Munition. Leeres Magazin wird automatisch nachgeladen, solange
+## Vorrat da ist — der Spieler muss nicht nachladen, um schiessen zu koennen,
+## aber `reload()` laesst ihn frueher nachladen (Taktik).
 func consume_ammo(weapon_id: String, amount: int = 1) -> bool:
 	for i in WEAPONS.size():
 		var w: Dictionary = WEAPONS[i]
 		if w["id"] != weapon_id:
 			continue
 		if int(w["ammo"]) < 0:
-			return true
-		if int(w["ammo"]) < amount:
+			return true          # Nahkampf: keine Munition
+		if int(w.get("loaded", 0)) < amount:
+			# Magazin leer oder zu klein fuer den Schuss: nachladen versuchen.
+			if not _refill_magazine(i):
+				return false
+		var magazine: int = int(WEAPONS[i].get("loaded", 0))
+		if magazine < amount:
 			return false
-		WEAPONS[i] = w.duplicate()
+		WEAPONS[i] = WEAPONS[i].duplicate()
+		WEAPONS[i]["loaded"] = magazine - amount
 		WEAPONS[i]["ammo"] = int(w["ammo"]) - amount
 		return true
 	return false
+
+
+## Fuellt das Magazin aus dem Vorrat. Gibt zurueck, ob danach etwas drin ist.
+## Vorrat und Magazin sind zwei Sichten auf dieselbe Zahl: `ammo` ist der
+## Gesamtvorrat, `loaded` der Teil davon im Magazin. Es wird also nichts
+## erschaffen, nur umverteilt.
+func _refill_magazine(index: int) -> bool:
+	if index < 0 or index >= WEAPONS.size():
+		return false
+	var w: Dictionary = WEAPONS[index]
+	var capacity: int = int(w.get("magazine", -1))
+	if capacity <= 0:
+		return false
+	var total: int = int(w["ammo"])
+	if total <= 0:
+		return false
+	WEAPONS[index] = w.duplicate()
+	WEAPONS[index]["loaded"] = mini(capacity, total)
+	return true
+
+
+## Nachladen per Taste. Gibt `true` zurueck, wenn wirklich nachgeladen wurde —
+## der Aufrufer spielt nur dann einen Ton ab.
+func reload() -> bool:
+	var w: Dictionary = current_weapon()
+	if bool(w.get("melee", false)):
+		return false
+	var index: int = weapon_index
+	var loaded: int = int(w.get("loaded", 0))
+	var capacity: int = int(w.get("magazine", -1))
+	if capacity <= 0 or loaded >= capacity:
+		return false
+	if int(w["ammo"]) <= 0:
+		return false
+	return _refill_magazine(index)
 
 
 func add_ammo(weapon_id: String, amount: int) -> void:
@@ -333,3 +402,11 @@ func reset_weapons() -> void:
 		var id: String = String(w.get("id", ""))
 		if START_AMMO.has(id):
 			w["ammo"] = int(START_AMMO[id])
+		# Das Magazin MUSS mit zurueckgesetzt werden. Es stand hier anfangs
+		# nicht, und `reset_session()` liess dadurch ein halb leeres Magazin
+		# stehen: nach einem Test mit sechs Schuessen begann der naechste mit
+		# 6 statt 12 Patronen. Genau derselbe Fehler wie frueher bei den
+		# Munitionsindizes — der Reset muss ALLE Felder abdecken, nicht nur die
+		# offensichtlichen.
+		if START_LOADED.has(id):
+			w["loaded"] = int(START_LOADED[id])

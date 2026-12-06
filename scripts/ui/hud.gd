@@ -25,6 +25,10 @@ var _mission_label: Label = null
 var _weapon_label: Label = null
 var _hint_label: Label = null
 var _fps_label: Label = null
+## Detailzeile, mit `toggle_debug` ein- und ausblendbar. Standard: aus — ein
+## Dauer-Overlay stoert das Bild, und die FPS-Zeile allein reicht zum Spielen.
+var _debug_label: Label = null
+var _debug_visible: bool = false
 var _clock_label: Label = null
 ## Laufender Kurzhinweis: bis wann er gilt und was vorher dastand.
 var _toast_until: int = 0
@@ -189,6 +193,13 @@ func _build_ui() -> void:
 	_fps_label.modulate = Color(0.7, 0.75, 0.7)
 	root.add_child(_fps_label)
 
+	_debug_label = Label.new()
+	_debug_label.position = Vector2(24, 66)
+	_debug_label.add_theme_font_size_override("font_size", 13)
+	_debug_label.modulate = Color(0.55, 0.85, 0.6)
+	_debug_label.visible = false
+	root.add_child(_debug_label)
+
 	# --- Fadenkreuz
 	_crosshair = Control.new()
 	_crosshair.set_anchors_preset(Control.PRESET_CENTER)
@@ -266,12 +277,37 @@ func _process(delta: float) -> void:
 	_update_weapon_text()
 	_update_gang_text()
 	_update_transit_text()
+	_update_debug_text()
 	_update_club_text()
 	_minimap.queue_redraw()
 
 
 ## Gang-Leiste: je Mitglied Name, Leben und Abschuesse. Ohne Gang bleibt die
 ## Zeile leer (kein Platzhalter — das HUD soll nicht rauschen).
+## `toggle_debug` ein-/ausblenden. Die Action war definiert und nie gelesen.
+## Das Overlay zeigt, was beim Messen hilft: Frame-Zeit, Draw Calls, Objekte
+## und den Chunk-Status — Dinge, die man nicht raten kann.
+func toggle_debug() -> void:
+	_debug_visible = not _debug_visible
+	if _debug_label != null:
+		_debug_label.visible = _debug_visible
+
+
+func is_debug_visible() -> bool:
+	return _debug_visible
+
+
+func _update_debug_text() -> void:
+	if _debug_label == null or not _debug_visible:
+		return
+	var frame_ms: float = Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	var objects: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	var draw_calls: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	var mem_mb: float = Performance.get_monitor(Performance.MEMORY_STATIC) / 1048576.0
+	_debug_label.text = "%.2f ms Frame | %d Nodes | %d Draws | %.1f MB" % [
+		frame_ms, objects, draw_calls, mem_mb]
+
+
 func _update_gang_text() -> void:
 	if _gang_label == null:
 		return

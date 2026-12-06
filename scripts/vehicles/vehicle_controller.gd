@@ -262,8 +262,10 @@ func _tick_drive(_delta: float) -> void:
 	forward.y = 0.0
 	forward = forward.normalized()
 	var right: Vector3 = global_transform.basis.x
-	# Lenkung: Vorderraeder (Index 0,1) mit Reibungskraft quer zur Fahrtrichtung.
-	_steer = move_toward(_steer, _throttle_direction() * 0.0, 0.0)  # Platzhalter, siehe unten
+	# Die Lenkung wird weiter unten an den Vorderraedern angewendet (i < 2).
+	# Hier stand ein Platzhalter `_steer = move_toward(_steer, _throttle * 0.0, 0.0)`,
+	# der den Lenkwinkel jeden Frame auf 0 zog — das Fahrzeug konnte nicht
+	# lenken, unabhaengig von den Eingaben.
 	for i in _rays.size():
 		if not wheels_grounded[i]:
 			continue

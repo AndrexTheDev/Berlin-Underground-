@@ -65,6 +65,70 @@ func test_drive_moves_vehicle() -> void:
 		"Fahrzeug bewegt sich bei Vollgas (Distanz: %.2f)" % v.global_position.distance_to(start))
 
 
+## Der bestehende Fahrtest setzt `set_inputs()` direkt und prueft damit nur den
+## Controller. Er konnte nicht bemerken, dass NIEMAND die Eingaben einspeiste:
+## `player_controller._process` kehrte im Fahrzeug sofort zurueck, `_throttle`
+## blieb 0, und das Auto stand still. Diese beiden Tests gehen ueber die echte
+## Tastatureingabe.
+func test_player_input_drives_vehicle() -> void:
+	var v: VehicleController = _make_vehicle()
+	await get_tree().physics_frame
+	_player.enter_vehicle(v)
+	await get_tree().physics_frame
+	var start: Vector3 = v.global_position
+	Input.action_press("move_forward")
+	for i in 40:
+		await get_tree().physics_frame
+	Input.action_release("move_forward")
+	var travelled: float = v.global_position.distance_to(start)
+	assert_gt(travelled, 0.3,
+		"Gas-Taste bewegt das Fahrzeug (Distanz: %.2f m)" % travelled)
+
+
+## Handbremse war eine definierte, aber nie gelesene Action. Sie muss das
+## Fahrzeug anhalten, auch wenn Gas gehalten wird.
+func test_handbrake_stops_vehicle() -> void:
+	var v: VehicleController = _make_vehicle()
+	await get_tree().physics_frame
+	_player.enter_vehicle(v)
+	await get_tree().physics_frame
+	Input.action_press("move_forward")
+	for i in 40:
+		await get_tree().physics_frame
+	var speed_before: float = v.linear_velocity.length()
+	assert_gt(speed_before, 1.0, "Fahrzeug faehrt vor der Handbremse (%.2f m/s)" % speed_before)
+	Input.action_press("handbrake")
+	for i in 30:
+		await get_tree().physics_frame
+	var speed_after: float = v.linear_velocity.length()
+	Input.action_release("handbrake")
+	Input.action_release("move_forward")
+	assert_lt(speed_after, speed_before * 0.6,
+		"Handbremse bremst ab (%.2f -> %.2f m/s)" % [speed_before, speed_after])
+
+
+## Lenken: der Controller hatte einen Platzhalter, der den Lenkwinkel jeden
+## Frame auf 0 zog. Ein Fahrzeug mit gerader Fahrt und eingeschlagener Lenkung
+## muss den Kurs aendern.
+func test_steering_changes_heading() -> void:
+	var v: VehicleController = _make_vehicle()
+	await get_tree().physics_frame
+	_player.enter_vehicle(v)
+	await get_tree().physics_frame
+	var heading_start: Vector3 = -v.global_transform.basis.z
+	heading_start.y = 0.0
+	Input.action_press("move_forward")
+	Input.action_press("move_left")
+	for i in 60:
+		await get_tree().physics_frame
+	Input.action_release("move_left")
+	Input.action_release("move_forward")
+	var heading_end: Vector3 = -v.global_transform.basis.z
+	heading_end.y = 0.0
+	var turned: float = rad_to_deg(heading_start.angle_to(heading_end))
+	assert_gt(turned, 5.0, "Lenkung aendert den Kurs (%.1f Grad)" % turned)
+
+
 func test_vehicle_hits_prop() -> void:
 	var prop := PhysicsProp3D.new()
 	prop.mass = 10.0

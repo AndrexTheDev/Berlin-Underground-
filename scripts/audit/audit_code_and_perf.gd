@@ -24,6 +24,9 @@ const HOT_PATTERNS: Dictionary = {
 	"find_child(": "rekursive Suche ueber alle Kinder pro Frame",
 	"find_children(": "rekursive Suche ueber alle Kinder pro Frame",
 	"get_tree().get_nodes_in_group(": "alle Gruppenmitglieder pro Frame einsammeln",
+	# `load(`/`preload(` nur als FUNKTIONSAUFRUF. `GameState.reload()` enthaelt
+	# die Zeichenfolge "load(" ebenfalls — im ersten Lauf meldete der Audit
+	# dadurch einen ERROR fuer eine Methode, die nichts laedt.
 	"load(": "Ressource pro Frame von der Platte",
 	"preload(": "Ressource pro Frame von der Platte",
 	"instantiate(": "Node pro Frame erzeugen (kein Pooling)",
@@ -50,6 +53,31 @@ func run() -> void:
 	check_class_name_and_types()
 	check_print_in_production()
 	measure_runtime()
+
+
+## Steht `pattern` (z. B. "load(") als eigenstaendiger Funktionsaufruf in der
+## Zeile, ohne Bezeichner davor? `load(...)` ja, `GameState.reload(...)` nein.
+func _is_bare_call(line: String, pattern: String) -> bool:
+	var idx: int = line.find(pattern)
+	while idx != -1:
+		if idx == 0:
+			return true
+		var before: String = line[idx - 1]
+		if before == ".":
+			# `ResourceLoader.load()` laedt wirklich eine Ressource — das ist
+			# derselbe Fall wie `load()`. `GameState.reload()` dagegen nicht:
+			# dort ist der Bezeichner vor dem Punkt Teil des Namens.
+			var is_loader: bool = line.substr(0, idx).ends_with("ResourceLoader.")
+			if is_loader:
+				return true
+			idx = line.find(pattern, idx + 1)
+			continue
+		# Ein Bezeichnerzeichen davor heisst: Teil eines anderen Namens.
+		if before.is_valid_identifier():
+			idx = line.find(pattern, idx + 1)
+			continue
+		return true
+	return false
 
 
 # --------------------------------------------------------------- Hot-Loops
@@ -82,6 +110,13 @@ func check_hot_loops() -> void:
 					# Im maskierten Text suchen (Kommentare/Strings raus),
 					# aber im Rohtext zaehlen, ob es ein echtes Vorkommen ist.
 					if not line_masked.contains(pattern):
+						continue
+					# `load(`/`preload(` muessen als eigenstaendiger Aufruf
+					# beginnen. `GameState.reload()` und `ResourceLoader.load()`
+					# sind Methodenaufrufe — bei `ResourceLoader.load()` waere
+					# der Befund berechtigt, bei `reload()` nicht.
+					if pattern in ["load(", "preload("] and not _is_bare_call(
+							line_masked, pattern):
 						continue
 					found.append({
 						"line": i + 1,

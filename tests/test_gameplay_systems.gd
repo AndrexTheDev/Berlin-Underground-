@@ -80,6 +80,145 @@ func test_money_spending() -> void:
 	assert_eq(GameState.money, 40, "Guthaben korrekt abgezogen")
 
 
+## Nachladen: die Action `reload` war definiert, aber es gab weder eine
+## Lesestelle noch eine `reload()`-Funktion. Geprueft wird die Umverteilung
+## zwischen Magazin und Vorrat — es darf nichts entstehen.
+func test_reload_moves_rounds_from_reserve_into_magazine() -> void:
+	GameState.select_weapon(3)          # Pistole
+	var w: Dictionary = GameState.current_weapon()
+	var capacity: int = int(w["magazine"])
+	assert_gt(capacity, 0, "Pistole hat eine Magazingroesse")
+	# Magazin leer schiessen, Gesamtvorrat muss um genau diese Schuesse sinken.
+	var total_before: int = int(w["ammo"])
+	var shots: int = 6
+	for i in shots:
+		assert_true(GameState.consume_ammo("pistol"), "Schuss %d geht raus" % i)
+	assert_eq(int(GameState.current_weapon()["loaded"]), capacity - shots,
+		"Magazin hat %d Schuss weniger" % shots)
+	assert_eq(int(GameState.current_weapon()["ammo"]), total_before - shots,
+		"Gesamtvorrat sinkt mit jedem Schuss")
+	assert_true(GameState.reload(), "Nachladen moeglich")
+	assert_eq(int(GameState.current_weapon()["loaded"]), capacity,
+		"Magazin wieder voll")
+	assert_eq(int(GameState.current_weapon()["ammo"]), total_before - shots,
+		"Nachladen erzeugt keine Munition")
+
+
+## Ein volles Magazin laesst sich nicht nachladen, und ein leeres Magazin wird
+## beim Schiessen automatisch gefuellt — sonst waere die Pistole nach 12
+## Schuessen dauerhaft blockiert, obwohl noch 84 im Vorrat liegen.
+func test_reload_noop_on_full_and_auto_refill_when_empty() -> void:
+	GameState.select_weapon(3)
+	assert_false(GameState.reload(), "Volles Magazin laedt nicht nach")
+	var capacity: int = int(GameState.current_weapon()["magazine"])
+	for i in capacity:
+		GameState.consume_ammo("pistol")
+	assert_eq(int(GameState.current_weapon()["loaded"]), 0, "Magazin ist leer")
+	assert_true(GameState.consume_ammo("pistol"),
+		"Schuss nach leerem Magazin laedt automatisch nach")
+	assert_eq(int(GameState.current_weapon()["loaded"]), capacity - 1,
+		"Nach dem Nachladen liegt wieder ein volles Magazin minus Schuss drin")
+
+
+func test_melee_never_reloads() -> void:
+	GameState.select_weapon(0)          # Fäuste
+	assert_false(GameState.reload(), "Nahkampf laedt nicht nach")
+
+
+## Ein negativer Betrag ist kein Kauf. Ohne die Pruefung in `try_spend()`
+## wirkte er als Einzahlung (gemessen: 100 -> 600 bei `-500`), also als
+## Geldquelle an jeder Aufrufstelle mit ungeprueftem Delta.
+func test_money_rejects_negative_spend() -> void:
+	GameState.money = 100
+	assert_false(GameState.try_spend(-500), "Negativer Betrag wird abgelehnt")
+	assert_eq(GameState.money, 100, "Konto unveraendert nach negativem Betrag")
+	assert_false(GameState.try_spend(0), "Null ist kein Kauf")
+	assert_eq(GameState.money, 100, "Konto unveraendert nach 0")
+
+
+## `add_money()` darf das Konto nicht unter 0 ziehen: das HUD zeigt sonst eine
+## negative Zahl, die keine Spielmechanik vorsieht.
+func test_add_money_clamps_at_zero() -> void:
+	GameState.money = 50
+	GameState.add_money(-500)
+	assert_eq(GameState.money, 0, "Konto klemmt bei 0 statt negativ zu werden")
+	GameState.add_money(120)
+	assert_eq(GameState.money, 120, "Positive Betraege kommen weiterhin an")
+
+
+
+## Zielwurf: `alt_fire` war definiert und nie gelesen.
+##
+## Geprueft wird die BALLISTIK, nicht die Flugbahn Frame fuer Frame. Grund: die
+## Position des Koerpers taugt als Messpunkt nicht — er hat 14 cm Radius, die
+## erste Bodenkollision kommt bei y = 0,3 statt 0,4, und beim 3-m-Wurf liegt
+## zwischen zwei Frames ein Dezimeter. Gemessen ergab das 0,93 m "Fehler" bei
+## einem Wurf, dessen Formel auf 3,00 m trifft. Was hier zaehlt, ist die
+## Geschwindigkeit, die `_hurl_body()` berechnet: sie muss die Bahn durch das
+## Ziel legen.
+##
+## Die Anfangsgeschwindigkeit wird abgelesen und die Wurfbahn analytisch
+## ausgewertet. Das ist deterministisch und prueft genau die Rechnung, die
+## vorher falsch war (`v = sqrt(d*g)` ignorierte die Abwurfhoehe).
+func test_throw_ballistics_pass_through_target() -> void:
+	var from := Vector3(0.0, 1.5, 0.0)
+	var gravity: float = float(ProjectSettings.get_setting(
+		"physics/3d/default_gravity", 9.8))
+	for distance: float in [3.0, 8.0, 16.0]:
+		for child: Node in _world.get_children():
+			if child is RigidBody3D and is_equal_approx((child as RigidBody3D).mass, 0.8):
+				child.queue_free()
+		await get_tree().process_frame
+		var target := Vector3(0.0, 0.4, -distance)
+		assert_true(_player._hurl_body(from, target), "Wurf bei %.0f m startet" % distance)
+		var body: RigidBody3D = _find_thrown(_world)
+		assert_not_null(body, "Koerper existiert (%.0f m)" % distance)
+		if body == null:
+			continue
+		var v: Vector3 = body.linear_velocity
+		# Zeit, zu der die Bahn die Zielhoehe im Sinkflug erreicht:
+		#   y(t) = y0 + vy*t - g/2*t^2 = target.y
+		# y(t) = y0 + vy*t - g/2*t^2 = target.y
+		#   =>  -g/2*t^2 + vy*t + (y0 - target.y) = 0
+		var y0: float = body.global_position.y
+		var a: float = -0.5 * gravity
+		var b: float = v.y
+		var c: float = y0 - target.y
+		var disc: float = b * b - 4.0 * a * c
+		assert_gt(disc, 0.0, "Bahn erreicht die Zielhoehe (%.0f m)" % distance)
+		if disc <= 0.0:
+			continue
+		var t_land: float = maxf((-b - sqrt(disc)) / (2.0 * a), (-b + sqrt(disc)) / (2.0 * a))
+		# Waagerechte Position zu diesem Zeitpunkt.
+		var x_at: float = absf(body.global_position.x + v.x * t_land - target.x)
+		var z_at: float = absf(body.global_position.z + v.z * t_land - target.z)
+		var miss: float = Vector2(x_at, z_at).length()
+		assert_lt(miss, 0.05,
+			"Bahn trifft bei %.0f m auf %.2f m genau" % [distance, miss])
+
+
+## Bewusst KEIN Physik-Flugtest.
+##
+## Er wurde geschrieben und wieder entfernt, weil er nicht reproduzierbar war:
+## in der gemeinsamen `_world` des Tests liegen Bodenplatte und Reste anderer
+## Tests, und die Messung des Aufprallpunkts lieferte je nach Vordurchlauf
+## 0,21 m oder 10,06 m Ablage fuer denselben Wurf. Die Einzelmessung in einer
+## leeren Welt zeigt die Bahn korrekt (8-m-Wurf: Aufprall bei z = -7,79, also
+## 0,21 m am Ziel vorbei).
+##
+## Ein Test, der von verstecktem Zustand abhaengt, ist schlechter als keiner:
+## er faellt irgendwann ohne echten Fehler um. Die Ballistik selbst prueft
+## `test_throw_ballistics_pass_through_target()` deterministisch.
+
+
+## Der geworfene Koerper ist ein RigidBody3D mit Masse 0,8 in der Testwelt.
+func _find_thrown(n: Node) -> RigidBody3D:
+	for c: Node in n.get_children():
+		if c is RigidBody3D and is_equal_approx((c as RigidBody3D).mass, 0.8):
+			return c as RigidBody3D
+	return null
+
+
 # --------------------------------------------------------------- GravityCarry
 func test_carry_component_grabs_and_throws() -> void:
 	# Physikalischer Treffertest: Spieler schaut auf einen Prop, Raycast trifft.
