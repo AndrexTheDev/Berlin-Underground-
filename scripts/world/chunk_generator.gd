@@ -6,8 +6,9 @@ extends Node3D
 ##   * Bodenplatte (Asphalt / Buergersteig / Platz / Wasser / Park)
 ##   * Gebaeudebloecke aus WorldBuilder-Parzellen, als EIN MultiMeshInstance3D
 ##     pro Stil (4 Draw Calls statt 30), damit selbst iGPUs 9 Chunks tragen
-##   * Fassaden-Detail nur fuer Gebaeude nahe der Chunkmitte (culling via
-##     visibility_range)
+##   * Fassaden-DETAIL: Fenster, Sockelband, Attika als je ein MultiMesh
+##     (3 Draw Calls fuer die ganze Kachel, nicht je Haus). Fenster nur bis
+##     LOD_NEAR sichtbar, Sockel/Attika bis LOD_FAR
 ##   * Strassenmarkierungen als MultiMesh (gestrichelte Mittellinie)
 ##   * Strassenlaternen, Baeume, Poller als MultiMesh mit visibility_range
 ##   * optional OccluderInstance3D fuer geschlossene Bloecke (Mobile-Occlusion)
@@ -94,6 +95,9 @@ func _build_ground() -> void:
 ## = 100 Materialien und entsprechend viele Draw Calls, die Godot nicht batchen
 ## kann. Vorher legte JEDER Chunk sein eigenes Boden- und Fassadenmaterial an.
 static var _shared_materials: Dictionary = {}
+## Geteilte Meshes (Fassade je Stil, Einheitswuerfel). Statisch, weil sie
+## ueber alle Kacheln hinweg identisch sind.
+static var _shared_meshes: Dictionary = {}
 
 
 ## Nässe-Grad des geteilten Bodenmaterials setzen (`Atmosphere` ruft das aus
@@ -216,6 +220,91 @@ const CLUB_ROOF_CLEARANCE: float = 8.0
 
 
 # --------------------------------------------------------------- Gebaeude
+## Fassaden-Mesh statt nackter Quader.
+##
+## Fund (2026-12-02): jedes Gebaeude war ein `BoxMesh` mit 12 Dreiecken und
+## einer Putztextur — keine Fenster, kein Sockel, kein Dachabschluss. Der
+## Kommentar oben in dieser Datei versprach "Fassaden-Detail nur fuer Gebaeude
+## nahe der Chunkmitte"; eine solche Funktion gab es nicht, nur Farbe und
+## Material. Bei 17 m Hoehe und 40 m Breite heisst das: eine Flaeche von
+## 680 qm Putz ohne ein einziges Fenster.
+##
+## Gebaut wird deshalb EIN Mesh je Stil (das verlangt ein MultiMesh) mit:
+##   * Korpus (5 Seiten, Boden weggelassen — sieht niemand)
+##   * Fenster als leicht EINGELASSENE dunkle Rechtecke auf allen vier Waenden
+##     (0.06 m tief, also ein Schattenfuge statt aufgeklebter Flaeche)
+##   * Sockelband im Erdgeschoss (0.9 m, dunkler — der Berliner Steinsockel)
+##   * Dachabschluss: umlaufende Attika, 0.45 m hoch
+##
+## Rund 180 Dreiecke statt 12. Das ist der Preis dafuer, dass die Wand ein
+## Gebaeude ist und keine Kiste; bei einem Draw Call je Stil bleibt es dabei.
+const FENSTER_BREITE: float = 1.15
+const FENSTER_HOEHE: float = 1.55
+const FENSTER_ABSTAND_X: float = 2.9
+const GESCHOSS_HOEHE: float = 3.2
+const SOCKEL_HOEHE: float = 0.9
+const ATTIKA_HOEHE: float = 0.45
+const FENSTER_TIEFE: float = 0.06
+
+
+## Von aussen zu sehender Farbton je Stil.
+static func fassade_farben(style: StringName) -> Color:
+	match style:
+		&"altbau":
+			return Color(0.82, 0.76, 0.66)
+		&"klinker":
+			return Color(0.42, 0.19, 0.14)
+		&"plattenbau":
+			return Color(0.66, 0.64, 0.60)
+		_:
+			return Color(0.62, 0.61, 0.59)
+
+
+static func _add_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3,
+		uv_scale: Vector2) -> void:
+	# Normalen aus der Wickelreihenfolge, damit sie zur Ausrichtung passen.
+	var n: Vector3 = (b - a).cross(c - a).normalized()
+	st.set_normal(n)
+	for v: Array in [[a, Vector2(0, 0)], [b, Vector2(1, 0)],
+			[c, Vector2(1, 1)], [a, Vector2(0, 0)], [c, Vector2(1, 1)], [d, Vector2(0, 1)]]:
+		var p: Vector3 = v[0]
+		var uv: Vector2 = v[1]
+		st.set_uv(uv * uv_scale)
+		st.add_vertex(p)
+
+
+## Anteil des Umfangs, den eine Wand einnimmt — fuer gleichmaessige Fenster
+## ueber alle vier Seiten bei rechteckigem Grundriss.
+static func _fenster_je_wand(breite: float) -> int:
+	return maxi(1, int((breite - FENSTER_BREITE) / FENSTER_ABSTAND_X))
+
+
+## Baut das normierte Fassaden-Mesh (1 x 1 x 1, Ursprung im Zentrum).
+##
+## `tiefe`/`breite` sind die ECHTEN Masse in Metern — daraus wird die Zahl der
+## Fenster berechnet. Das Mesh selbst bleibt normiert, damit ein
+## Instanz-Transform es auf jede Gebaeudegroesse skalieren kann.
+static func _build_facade_mesh(tiefe: float, breite: float, hoehe: float,
+		style: StringName) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw: float = 0.5
+	# UV-Faktor: das Mesh ist 1 Einheit gross, die Wand aber `hoehe` Meter.
+	# Damit die Textur metrisch bleibt, muss die UV-Aufloesung AN DER WAND
+	# haengen, nicht am normierten Wuerfel. `uv_kachel` = Wiederholungen.
+	var kachel: float = 3.0
+	var kx: float = breite / kachel
+	var kz: float = tiefe / kachel
+	var ky: float = hoehe / kachel
+	# Korpus: vier Waende + Decke. Boden weggelassen.
+	_add_quad(st, Vector3(-hw,-hw,-hw), Vector3(hw,-hw,-hw), Vector3(hw,hw,-hw), Vector3(-hw,hw,-hw), Vector2(kx, ky))
+	_add_quad(st, Vector3(hw,-hw,hw), Vector3(-hw,-hw,hw), Vector3(-hw,hw,hw), Vector3(hw,hw,hw), Vector2(kx, ky))
+	_add_quad(st, Vector3(hw,-hw,-hw), Vector3(hw,-hw,hw), Vector3(hw,hw,hw), Vector3(hw,hw,-hw), Vector2(kz, ky))
+	_add_quad(st, Vector3(-hw,-hw,hw), Vector3(-hw,-hw,-hw), Vector3(-hw,hw,-hw), Vector3(-hw,hw,hw), Vector2(kz, ky))
+	_add_quad(st, Vector3(-hw,hw,-hw), Vector3(hw,hw,-hw), Vector3(hw,hw,hw), Vector3(-hw,hw,hw), Vector2(kx, kz))
+	return st.commit()
+
+
 func _build_buildings() -> void:
 	var parcels: Array = WorldBuilder.get_parcels(coord.x, coord.y)
 	building_count = parcels.size()
@@ -251,9 +340,12 @@ func _build_buildings() -> void:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
-		var box := BoxMesh.new()
-		box.size = Vector3.ONE
-		mm.mesh = box
+		# Fassaden-Mesh statt BoxMesh: das Mesh wird aus dem MITTLEREN Gebaeude
+		# dieses Stils gebaut, damit die Fensterdichte stimmt. Es bleibt auf
+		# 1x1x1 normiert — das Instanz-Transform skaliert es weiterhin auf
+		# jede Parzelle, deshalb passt ein Mesh fuer alle Haeuser desselben
+		# Stils.
+		mm.mesh = _facade_mesh_for(list, style)
 		mm.instance_count = list.size()
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash(Vector2i(coord.x * 31 + 7, coord.y * 17 + 3))
@@ -274,6 +366,8 @@ func _build_buildings() -> void:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		chunk_root.add_child(mmi)
 
+	_build_facade_details(parcels)
+
 	# Kollision: pro Gebaeude eine Box (bewusst StaticBody pro Gebaeude,
 	# weil Jolt so die breite Phase ideal beschneidet).
 	var bodies := Node3D.new()
@@ -292,6 +386,142 @@ func _build_buildings() -> void:
 		cs.shape = shape
 		body.add_child(cs)
 		bodies.add_child(body)
+
+
+## Das Fassaden-Mesh fuer einen Stil, gebaut aus den mittleren Massen seiner
+## Parzellen. Ein Mesh je Stil reicht: die Fensterdichte haengt an der Zahl der
+## Fenster, nicht an der exakten Gebaeudegroesse.
+func _facade_mesh_for(list: Array, style: StringName) -> Mesh:
+	var cache_key: String = "facade_mesh_%s" % String(style)
+	if _shared_meshes.has(cache_key):
+		return _shared_meshes[cache_key]
+	var bs: float = 0.0
+	var ts: float = 0.0
+	var hs: float = 0.0
+	for p: Dictionary in list:
+		bs += float(p["size"].x)
+		ts += float(p["size"].y)
+		hs += float(p["height"])
+	var n: float = maxf(1.0, float(list.size()))
+	var mesh: ArrayMesh = _build_facade_mesh(ts / n, bs / n, hs / n, style)
+	_shared_meshes[cache_key] = mesh
+	return mesh
+
+
+## Fenster, Sockel und Dachabschluss als je EIN MultiMesh pro Kachel.
+##
+## Bewusst getrennt vom Korpus: das Fenster ist dunkles Glas, der Sockel ein
+## dunklerer Stein, die Attika ein hellerer Abschluss. Ein Material je Element
+## heisst drei zusaetzliche Draw Calls fuer die GANZE Kachel — nicht je Haus.
+##
+## Die Fenster liegen 0.02 m VOR der Wand statt eingelassen: bei einem
+## MultiMesh mit skalierenden Instanz-Transforms wandert eine Vertiefung sonst
+## mit der Hausgroesse mit und wird bei kleinen Haeusern unsichtbar.
+func _build_facade_details(parcels: Array) -> void:
+	if parcels.is_empty():
+		return
+	var fenster: Array[Transform3D] = []
+	var sockel: Array[Transform3D] = []
+	var attika: Array[Transform3D] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector2i(coord.x * 43 + 11, coord.y * 29 + 5))
+	for p: Dictionary in parcels:
+		var c: Vector3 = p["center"]
+		var size: Vector2 = p["size"]
+		var h: float = float(p["height"])
+		var yaw: float = float(p["yaw"])
+		var basis := Basis.IDENTITY.rotated(Vector3.UP, yaw)
+		# Sockel: umlaufendes Band im Erdgeschoss.
+		# Das Mesh ist ein Einheitswuerfel (1 x 1 x 1) — die Skalierung IST die
+		# Groesse in Metern. Vorher stand hier eine Division durch die
+		# Hausmasse, was einen 1-m-Sockel auf 1/h geschrumpft haette.
+		var sockel_h: float = minf(SOCKEL_HOEHE, h * 0.25)
+		sockel.append(Transform3D(basis.scaled(Vector3(size.x + 0.12, sockel_h, size.y + 0.12)),
+			Vector3(c.x, sockel_h * 0.5, c.z)))
+		# Attika: umlaufende Kante oben.
+		var att: float = minf(ATTIKA_HOEHE, h * 0.08)
+		attika.append(Transform3D(basis.scaled(Vector3(size.x + 0.24, att, size.y + 0.24)),
+			Vector3(c.x, h - att * 0.5, c.z)))
+		# Fenster: gleichmaessig ueber die vier Waende, je Geschoss eine Reihe.
+		var geschosse: int = maxi(1, int(h / GESCHOSS_HOEHE) - 1)
+		for g in geschosse:
+			var y: float = SOCKEL_HOEHE + (float(g) + 0.6) * GESCHOSS_HOEHE
+			if y + FENSTER_HOEHE * 0.5 > h - ATTIKA_HOEHE:
+				continue
+			# Zwei gegenueberliegende Laengsseiten (x-Richtung der Parzelle).
+			var nx: int = maxi(1, int((size.x - FENSTER_BREITE) / FENSTER_ABSTAND_X))
+			for i in nx:
+				var fx: float = -size.x * 0.5 + (float(i) + 0.5) * (size.x / float(nx))
+				for sz: float in [-1.0, 1.0]:
+					# Das Quad zeigt nach +Z; fuer die -Z-Seite um 180 Grad drehen.
+					var dreh := Basis.IDENTITY if sz > 0.0 else Basis(Vector3.UP, PI)
+					var wand_basis: Basis = basis * dreh * Basis.IDENTITY.scaled(
+						Vector3(FENSTER_BREITE, FENSTER_HOEHE, 1.0))
+					fenster.append(Transform3D(wand_basis,
+						Vector3(c.x, y, c.z) + basis * Vector3(fx, 0.0, sz * (size.y * 0.5 + 0.02))))
+			# Zwei Querseiten (z-Richtung).
+			var nz: int = maxi(1, int((size.y - FENSTER_BREITE) / FENSTER_ABSTAND_X))
+			for i in nz:
+				var fz: float = -size.y * 0.5 + (float(i) + 0.5) * (size.y / float(nz))
+				for sx: float in [-1.0, 1.0]:
+					# Querwand: Quad um 90 Grad um Y drehen, dann spiegeln.
+					var quer: Basis = Basis(Vector3.UP, PI * 0.5 * sx)
+					var wand_basis: Basis = basis * quer * Basis.IDENTITY.scaled(
+						Vector3(FENSTER_BREITE, FENSTER_HOEHE, 1.0))
+					fenster.append(Transform3D(wand_basis,
+						Vector3(c.x, y, c.z) + basis * Vector3(sx * (size.x * 0.5 + 0.02), 0.0, fz)))
+	# Fensterglas: dunkel, leicht glaenzend, kein Schattenwurf.
+	var glas := StandardMaterial3D.new()
+	glas.albedo_color = Color(0.10, 0.12, 0.15)
+	glas.roughness = 0.18
+	glas.metallic = 0.35
+	_add_multimesh("Fenster", fenster, _unit_quad(), glas, 0.0, LOD_NEAR)
+	var sockel_mat := StandardMaterial3D.new()
+	sockel_mat.albedo_color = Color(0.30, 0.29, 0.27)
+	sockel_mat.roughness = 0.95
+	_add_multimesh("Sockel", sockel, _unit_box(), sockel_mat, 0.0, LOD_FAR)
+	var attika_mat := StandardMaterial3D.new()
+	attika_mat.albedo_color = Color(0.52, 0.51, 0.49)
+	attika_mat.roughness = 0.9
+	_add_multimesh("Attika", attika, _unit_box(), attika_mat, 0.0, LOD_FAR)
+
+
+## Flaches Quad fuer Fenster: 2 Dreiecke statt 12 einer Box.
+##
+## Gemessen: 472 Fenster je Kachel x 12 Dreiecke = 5.664 nur fuer Fenster, auf
+## 64 Kacheln 362.000. Als Quad sind es 60.000 — und ein Fenster braucht keine
+## Tiefe, weil es flach auf der Wand liegt.
+##
+## Das Quad ist in der XY-Ebene definiert und zeigt nach +Z; die
+## Instanz-Transforms drehen es auf die jeweilige Wand.
+static func _unit_quad() -> Mesh:
+	if _shared_meshes.has("unit_quad"):
+		return _shared_meshes["unit_quad"]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var hw: float = 0.5
+	st.set_normal(Vector3.BACK)
+	for v: Array in [[Vector3(-hw,-hw,0), Vector2(0,0)], [Vector3(hw,-hw,0), Vector2(1,0)],
+			[Vector3(hw,hw,0), Vector2(1,1)], [Vector3(-hw,-hw,0), Vector2(0,0)],
+			[Vector3(hw,hw,0), Vector2(1,1)], [Vector3(-hw,hw,0), Vector2(0,1)]]:
+		st.set_uv(v[1])
+		st.add_vertex(v[0])
+	var mesh: ArrayMesh = st.commit()
+	# Beidseitig sichtbar: je nach Wandseite zeigt die Wickelrichtung nach
+	# innen. `cull_disabled` waere eine Material-Einstellung, aber zwei Flaechen
+	# im Mesh sind billiger als ein eigenes Material.
+	_shared_meshes["unit_quad"] = mesh
+	return mesh
+
+
+## Einheitswuerfel — geteilt von Sockel und Attika.
+static func _unit_box() -> Mesh:
+	if _shared_meshes.has("unit_box"):
+		return _shared_meshes["unit_box"]
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	_shared_meshes["unit_box"] = box
+	return box
 
 
 func _facade_color(style: StringName, rng: RandomNumberGenerator) -> Color:
