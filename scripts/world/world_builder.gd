@@ -75,10 +75,6 @@ func get_grid_dim() -> int:
 	return GRID_DIM
 
 
-func chunk_count() -> int:
-	return GRID_DIM * GRID_DIM
-
-
 ## Weltmitte eines Chunks.
 ##
 ## ACHTUNG, Konvention: die Strassenachsen liegen auf den Chunk-RAENDERN, nicht
@@ -167,10 +163,13 @@ func is_river(x: float, z: float) -> bool:
 	return BerlinGeo.distance_to_spree(x, z) < BerlinGeo.SPREE_WIDTH * 0.5
 
 
-## Naechster Punkt auf der Spree (Ufer, Bruecken).
-func river_nearest(x: float, z: float) -> Vector2:
-	return BerlinGeo.nearest_spree_point(x, z)
-
+## Fuenf tote Duplikate wurden hier entfernt (chunk_count, street_spawn_points,
+## intersects_club, river_nearest, river_distance): keiner davon hatte einen
+## Aufrufer. `chunk_count()` war zusaetzlich irrefuehrend — es lieferte
+## GRID_DIM^2 = 30 276, waehrend `is_valid_chunk()` nur 18 817 Kacheln als
+## begehbar markiert. `river_nearest`/`river_distance` waren Einzeiler um
+## `BerlinGeo.nearest_spree_point()`/`distance_to_spree()`; wer sie braucht,
+## ruft direkt die Geo-Klasse.
 
 ## z-Wert der Spree-Mitte bei gegebenem x. Bleibt als API erhalten, weil Ufer-
 ## Promenaden, Bruecken und `Atmosphere` sie nutzen. Bei 1:1 ist die Spree aber
@@ -183,12 +182,6 @@ func river_center_z(x: float) -> float:
 	# die Spree liegt bei x = 0 nicht bei z = -230, sondern bei z = -667, und
 	# `Atmosphere` hat die Flusszone deshalb nie getroffen (gemessen: 0 statt 1).
 	return BerlinGeo.spree_z_at_x(x)
-
-
-## Abstand eines Punktes zum Spree-Ufer (m). Ersetzt `abs(z - river_center_z(x))`
-## an allen Stellen, die „liegt im Wasser" pruefen wollen.
-func river_distance(x: float, z: float) -> float:
-	return BerlinGeo.distance_to_spree(x, z)
 
 
 ## Das Strassennetz. Einmal gebaut, danach geteilt — `StreetGrid.majors()`
@@ -565,16 +558,6 @@ func mark_club_footprint(center_x: float, center_z: float, size_x: float,
 	_club_footprints.append(Rect2(
 		center_x - size_x * 0.5, center_z - size_z * 0.5, size_x, size_z))
 	_club_heights.append(height)
-
-
-## Schneidet das Rechteck ein Club-Grundriss? Dann darf hier kein Haus mit
-## Dach hin (sonst steht der Spieler im Club unter einer fremden Bodenplatte).
-func intersects_club(cx: float, cz: float, half_x: float, half_z: float) -> bool:
-	var test := Rect2(cx - half_x, cz - half_z, half_x * 2.0, half_z * 2.0)
-	for r: Rect2 in _club_footprints:
-		if r.intersects(test):
-			return true
-	return false
 
 
 ## Bis zu welcher Hoehe darf ein Haus hier stehen? Berghain hat 12 m, ein
@@ -1157,15 +1140,6 @@ func sidewalk_point_near(pos: Vector3, seite: int = 0,
 					return t2
 	p.y = ground_height(p.x, p.z)
 	return p
-
-
-func street_spawn_points() -> Array[Vector3]:
-	var points: Array[Vector3] = []
-	var roads: Dictionary = build_road_waypoints()
-	for x: float in roads["vertical"]:
-		for z: float in roads["horizontal"]:
-			points.append(Vector3(x, 0.3, z))
-	return points
 
 
 ## Sicherer Spawn fuer den Spieler: Alexanderplatz, leicht versetzt.
