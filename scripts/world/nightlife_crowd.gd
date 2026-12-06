@@ -347,7 +347,13 @@ class ActorStub extends CharacterBody3D:
 		mat.roughness = 0.9
 		# Torso
 		var torso := MeshInstance3D.new()
+		# Godot-Default fuer CapsuleMesh sind 64 radiale Segmente und 32
+		# Ringe — gemessen 650 Dreiecke fuer einen Torso. Bei einer
+		# 0.26-m-Kapsel im dunklen Club ist ab 12 Segmenten kein Unterschied
+		# mehr zu sehen. 1560 -> 264 Dreiecke je Taenzer.
 		var tb := CapsuleMesh.new()
+		tb.radial_segments = 12
+		tb.rings = 6
 		tb.radius = 0.26
 		tb.height = 1.02
 		torso.mesh = tb
@@ -357,6 +363,8 @@ class ActorStub extends CharacterBody3D:
 		# Kopf
 		var head := MeshInstance3D.new()
 		var sp := SphereMesh.new()
+		sp.radial_segments = 12
+		sp.rings = 6
 		sp.radius = 0.115
 		sp.height = 0.23
 		head.mesh = sp
@@ -366,6 +374,8 @@ class ActorStub extends CharacterBody3D:
 		# Beine: ein Kegelstumpf, der beim Tanzen mitwippt.
 		var legs := MeshInstance3D.new()
 		var cm := CylinderMesh.new()
+		cm.radial_segments = 10
+		cm.rings = 1
 		cm.top_radius = 0.16
 		cm.bottom_radius = 0.13
 		cm.height = 0.62
