@@ -85,12 +85,18 @@ func test_fehlende_textur_ist_null() -> void:
 
 
 func test_hdri_ohne_datei_ist_null() -> void:
-	if DirAccess.dir_exists_absolute(SKY_DIR) \
-			and FileAccess.file_exists("%s/urban_street_01_2k.hdr" % SKY_DIR):
-		pending("HDRI ist vorhanden — der Fehlerpfad wird hier nicht geprueft")
-		return
-	assert_null(HdriSky.build(), "ohne HDRI kein Himmel (Aufrufer nimmt den prozeduralen)")
-	assert_false(HdriSky.apply_to(Environment.new()), "apply_to meldet ehrlich false")
+	# Der Fehlerpfad ist mit einem Dateinamen pruefbar, den es nie gibt —
+	# `build()` nimmt den Namen als Parameter. Vorher stand hier ein
+	# `pending`, sobald die HDRI vorhanden war: der Test verschwand also
+	# genau dann, wenn das Asset da war, und damit auch die Zusicherung,
+	# dass der Aufrufer ohne HDRI auf den prozeduralen Himmel zurueckfaellt.
+	assert_null(HdriSky.build("gibtesnicht_2k.hdr"),
+		"ohne HDRI kein Himmel (Aufrufer nimmt den prozeduralen)")
+	assert_false(HdriSky.apply_to(Environment.new(), "gibtesnicht_2k.hdr"),
+		"apply_to meldet ehrlich false")
+	# Und mit der vorhandenen Datei muss es umgekehrt sein.
+	if FileAccess.file_exists("%s/urban_street_01_2k.hdr" % SKY_DIR):
+		assert_not_null(HdriSky.build(), "mit Datei entsteht ein Sky")
 
 
 func test_hdri_wird_gebaut_wenn_vorhanden() -> void:

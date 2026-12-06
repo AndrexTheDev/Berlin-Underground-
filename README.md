@@ -171,6 +171,17 @@ Ein frischer Checkout ist also **sofort lauffähig** (prozedurale Stadt) und
 lässt sich mit zwei Befehlen auf die gebackene Fassung heben. Siehe
 `SETUP.md`.
 
+```bash
+python3 tools/build_texture_manifest.py                     # Pflicht, sonst NULL-UVs
+python3 tools/build_chunks.py --out worlds/chunks --range=-87:87,-87:87
+./godot --headless --path . --import
+```
+
+Der volle Lauf prüft **30 625** Rasterzellen, schreibt **18 817** Kacheln
+(170 287 Gebäude, 465 MB) und dauert rund 7 Minuten; der Import danach
+noch einmal so lange. Mit `--range=0:9,0:9` sind es 100 Kacheln in
+Sekunden — genug für Tests und einen Blick auf den Startsektor.
+
 ## Dokumente
 
 | Datei | Inhalt |

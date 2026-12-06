@@ -22,7 +22,7 @@ Faelle/Jahr (Risiko 1,0), Tiergarten 0,063 bei Nacht, 12 Parks mit 973 ha.
 
 | Punkt | Fertig, wenn |
 |---|---|
-| GLB-Bakes fuer alle Chunks | `tools/build_chunks.py --out worlds/chunks` laeuft ueber 5 762 Chunks; die 38 pending-Tests im Streamer werden gruen. Der Bake selbst ist repariert (Wasser und Bruecken kommen jetzt aus `is_river()`/`_majors()`, `build_chunk_glb()` laeuft) — es fehlen nur die Dateien. |
+| ~~GLB-Bakes fuer alle Chunks~~ | **ERLEDIGT.** Die Zahl „5 762" war veraltet: `is_valid_chunk()` liefert **18 817** gueltige Chunks in `-87..87`. Bake ueber `--range=-87:87,-87:87` (30 625 geprueft, 0,14 s/Chunk, ~7 min): **170 287 Gebaeude, 477 MB**, davon **18 817 GLBs / 465 MB** nach `worlds/chunks/` kopiert. `--import` danach. `worlds/chunks/` bleibt gitignored (reproduzierbar aus `tools/build_chunks.py`), die Tests laufen mit den Dateien. |
 | ~~`elevation()`~~ | **ERLEDIGT, war kein Fehler**: `elevation()` liefert bewusst Hoehe UEBER DER STADTEBENE (Alex = 0, Kreuzberg = 32, Teufelsberg = 81). `ground_height()` gibt fuer Asphalt 0,0 zurueck; 34 m (NN) hier waeren 34 m unter dem eigenen Boden. Dokumentiert im Code. |
 | ~~`district_at()`~~ | **ERLEDIGT**: 12 Bezirke als Schwerpunkt + Radius, auf den Radius normiert. Lichtenberg (8 800, 200) und Marzahn (14 800, -6 500) werden unterschieden, `test_die_bezirke_werden_unterschieden`. |
 | ~~`PARK_RECTS` generieren~~ | **ERLEDIGT**: `WorldBuilder.park_rects()` und `build_chunks._load_park_rects()` lesen `data/parks.json` (Bounding-Box des amtlichen Umrisses). Bake == Laufzeit bleibt 50 605 = 50 605. |
