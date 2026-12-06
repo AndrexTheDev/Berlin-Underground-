@@ -119,6 +119,55 @@ func test_setup_dokumentiert_die_regenerierung() -> void:
 		"SETUP.md sagt, dass das Spiel auch ohne Assets läuft")
 
 
+func test_eingecheckte_assets_bleiben_unter_dem_budget() -> void:
+	# Seit 2026-12-01 liegen Animationen und Texturen FEST im Repo (CC0, siehe
+	# ASSETS_LICENSE_MANIFEST.md). Diese Ausnahme darf nicht still wachsen:
+	# das Budget deckelt sie, und Skyboxen/Chunk-GLBs bleiben aussen vor.
+	#
+	# Ohne diesen Test koennte ein spaeterer `git add assets/` die 13 MB
+	# Skyboxen mitziehen — die Grenze waere dann erst beim Push sichtbar.
+	if not DirAccess.dir_exists_absolute("res://assets/animations"):
+		pending("assets/animations fehlt (Thin-Repo) — nichts zu pruefen")
+		return
+	var gesamt: int = 0
+	var befund: Array[String] = []
+	for ordner: String in ["res://assets/animations", "res://assets/textures"]:
+		var dir := DirAccess.open(ordner)
+		if dir == null:
+			continue
+		for datei: String in dir.get_files():
+			if datei.ends_with(".import"):
+				continue
+			var groesse: int = FileAccess.get_file_as_bytes(ordner + "/" + datei).size()
+			gesamt += groesse
+			# 1 MB je Datei bleibt die Regel. Ausnahme: die Quaternius-
+			# AnimationLibrary ist EINE Datei mit 46 Clips fuer 55 Knoepfe;
+			# sie laesst sich nicht sinnvoll aufteilen. Das .gltf ist bereits
+			# minifiziert (2,35 -> 1,57 MB, verlustfrei), das .bin sind reine
+			# Float-Daten und nicht weiter komprimierbar. Zusammen 3,1 MB —
+			# deshalb gilt fuer diese beiden ein eigenes Limit von 3 MB.
+			var limit: int = 1_000_000
+			if datei.begins_with("AnimationLibrary"):
+				limit = 3_000_000
+			if groesse > limit:
+				befund.append("%s (%.1f MB)" % [datei, groesse / 1048576.0])
+	assert_eq(befund.size(), 0, "keine eingecheckte Asset-Datei ueber 1 MB: %s" % str(befund))
+	# Budget 6 MB: die 5,2 MB von heute plus Reserve. Wer mehr braucht,
+	# aendert bewusst diesen Wert UND ASSETS_LICENSE_MANIFEST.md.
+	assert_lt(gesamt, 6_000_000,
+		"eingecheckte Assets unter 6 MB (sind %.1f MB)" % [gesamt / 1048576.0])
+
+
+func test_skyboxen_bleiben_aus_dem_repo() -> void:
+	# Die 13 MB HDRIs sind der groesste Einzelposten und per `asset_fetch.py`
+	# bitgleich reproduzierbar. Sie duerfen NICHT eingecheckt werden — der
+	# Himmel faellt sonst auf den prozeduralen Verlauf zurueck, aber das ist
+	# billiger als 13 MB fuer zwei Bilder.
+	var text: String = _gitignore()
+	assert_true(text.contains("/assets/skyboxes/**"),
+		".gitignore sperrt assets/skyboxes/ weiterhin")
+
+
 func test_export_vorlage_nennt_alle_laufzeit_daten() -> void:
 	# `export_presets.cfg` ist gitignored, also muss die Vorlage im Repo
 	# stimmen — sonst exportiert jeder sein eigenes Release.

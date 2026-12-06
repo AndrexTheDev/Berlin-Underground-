@@ -12,11 +12,26 @@
 
 ## 1. Was tatsächlich im Repo liegt
 
-**Seit der Repository-Hygiene (2026-12-01) enthält das Repo keine
-Binär-Assets mehr.** Alle `.glb`, `.png`, `.wav` und Engine-Binaries sind
-`.gitignore`d und werden von Generatoren erzeugt (siehe `SETUP.md`). Die
-folgende Tabelle beschreibt deshalb den **erzeugten** Bestand: Lizenz und
-Herkunft gelten unverändert, nur der Ablageort ist ein anderer.
+**Seit dem 2026-12-01 enthält das Repo zwei belegte Asset-Kategorien fest
+eingecheckt** (Animationen, Texturen — zusammen 5,2 MB), alles andere ist
+`.gitignore`d und wird von Generatoren erzeugt (siehe `SETUP.md`).
+
+Die Entscheidung im Einzelnen:
+
+| Kategorie | Im Git? | Begründung |
+|---|---|---|
+| Animationen (Quaternius, CC0) | **ja** — 3,9 MB | eigene `LICENSE`-Datei liegt bei, Urheber im README des Archivs benannt |
+| Texturen (ambientCG, CC0) | **ja** — 1,4 MB | Herkunft per Pixelvergleich nachgewiesen (siehe 2a3) |
+| Skyboxen (Poly Haven, CC0) | nein — 13 MB | bitgleich verfügbar, aber Lizenzkette nur über Sammelarchiv; 2K-HDRIs rechtfertigen 13 MB nicht, wenn der Fallback existiert |
+| Weltkacheln (eigene Generierung) | nein — 0,92 GB | volle Welt sprengt die 1-GB-Grenze; Git zählt jede Änderung, ein zweiter Bake wäre nicht mehr committbar |
+
+**Warum nicht „alles":** Eine volle Weltbake sind 174×174 = 30.276 Kacheln à
+32 KB = **0,92 GB** bei 1 GB Repo-Limit. Das ist ohne History-Rewrite nicht
+rückholbar, und der nächste Kartenfix (siehe Commit `b7d5624`, 11 Gebäude quer
+über einer Fahrbahn) würde die Grenze endgültig reißen.
+
+Die folgende Tabelle beschreibt den Bestand: Lizenz und Herkunft gelten
+unverändert, nur der Ablageort ist unterschiedlich.
 
 | Kategorie | Datei(en) | Herkunft | Lizenz | Im Repo? |
 |---|---|---|---|---|
@@ -221,6 +236,22 @@ nicht erreichbar sind (TLS-Abbruch, HTTP 000).
 | Ist die Lizenz trotzdem belegt? | **Ja, zweifach:** (1) `README.md` des Repos führt eine Quellen-Tabelle, die ambientCG und Poly Haven ausdrücklich als **CC0** nennt; (2) die mitgelieferten Kenney-Pakete enthalten ihre `License.txt` („Creative Commons Zero, CC0", geprüft im Archiv). |
 | Was wird übernommen? | **Nur** Dateien, deren Ursprung im Archivpfad ablesbar ist: `ground-textures/ambientcg/<Set>_2K-JPG/*` und `skyboxes/polyhaven-hdri/*`. Alles andere (FBX-Modelle, Previews, Militär-Pakete) bleibt ungenutzt. |
 | Bearbeitung | 2K → **512 px** JPEG (Qualität 88), HDRIs unverändert. Verkleinern ist bei CC0 ausdrücklich erlaubt (keine Attribution nötig, keine Share-Alike). |
+
+### Nachweis 2026-12-01 (vor dem ersten Einchecken erbracht)
+
+Weil die Assets jetzt **im Repo liegen** statt nur lokal erzeugt zu werden,
+wurde die Herkunft nicht mehr behauptet, sondern gemessen — gegen das
+Originalarchiv, in einer Sandbox mit Netzzugang:
+
+| Prüfung | Ergebnis |
+|---|---|
+| HDRIs bitgleich? | **ja** — `urban_street_01_2k.hdr` und `kloppenheim_02_puresky_2k.hdr` haben identische SHA256 mit dem Archiv |
+| Texturen aus den 2048-px-Originalen abgeleitet? | **ja** — mittlerer Kanalabstand je Set: asphalt 3,0 · bricks 2,4 · concrete 2,7 · grass 7,0 · ground 7,2 · metal 2,7 · road 2,3 (von 255) |
+| Animationen aus Quaternius? | **ja** — `LICENSE` im Archiv ist CC0 1.0, README nennt Quaternius als Urheber und den itch.io-Stand 2025-06-10 |
+
+Der Kanalabstand von 7/255 bei `grass004` und `ground037` ist erwartbar: diese
+beiden haben feines Hochfrequenz-Detail, das beim Downsampling auf 512 px stärker
+gemittelt wird. Alles unter 12/255 gilt als eindeutig abgeleitet.
 
 ### Was konkret übernommen wurde
 

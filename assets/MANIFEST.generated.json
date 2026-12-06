@@ -1,0 +1,15 @@
+{
+  "generated_by": "tools/asset_fetch.py",
+  "entries": [
+    {
+      "target": "pbr_berlin",
+      "url": "https://codeload.github.com/petroulacl/fps-buildings-env-kit/tar.gz/HEAD",
+      "dest": "assets",
+      "licence": "CC0-1.0",
+      "attribution": "ambientCG (ambientcg.com), Poly Haven (polyhaven.com) \u2014 Archiv: petroulacl/fps-buildings-env-kit",
+      "ok": true,
+      "info": "23 Datei(en) aus 318225611 Bytes Archiv"
+    }
+  ],
+  "skipped": []
+}

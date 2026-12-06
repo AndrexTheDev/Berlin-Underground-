@@ -1,14 +1,31 @@
-# `assets/` — erzeugt, nicht eingecheckt
+# `assets/` — überwiegend erzeugt, zwei Kategorien eingecheckt
 
-Dieser Ordner ist im Repository **leer**. Alles darin entsteht aus Skripten,
-weil schwere Assets nicht ins Repo gehören (siehe `.gitignore` und
-`ASSETS_LICENSE_MANIFEST.md`). Nur diese Datei ist eingecheckt.
+Der Thin-Repo-Ansatz gilt weiter: schwere Assets entstehen aus Skripten und
+liegen **nicht** im Git (siehe `.gitignore`). Ausgenommen sind zwei Kategorien,
+deren Lizenznachweis lückenlos ist — zusammen **5,2 MB in 25 Dateien**:
 
-## Was hier landet (und wodurch)
+| Pfad | Im Git? | Herkunft / Lizenz | Größe |
+|---|---|---|---|
+| `assets/animations/` | **ja** | Quaternius Universal Animation Library, CC0 1.0 — `LICENSE` liegt bei | 3,9 MB |
+| `assets/textures/` | **ja** | 7 ambientCG-PBR-Sets, CC0 1.0, 2048 → 512 px | 1,4 MB |
+| `assets/skyboxes/` | nein | Poly Haven HDRI, CC0 — per `asset_fetch.py` | 13 MB |
+| `assets/audio/` | nein | **nicht mehr benutzt** — `SFX`-Bus wird prozedural erzeugt | — |
+
+Die Herkunft der Texturen ist am 2026-12-01 gegen das Archiv nachgemessen
+worden: mittlerer Kanalabstand **2,3–7,2 von 255** gegen die jeweilige
+2048-px-Originaldatei, also eindeutig daraus abgeleitet. Die HDRIs sind
+**bitgleich** (identische SHA256). Details in `ASSETS_LICENSE_MANIFEST.md`.
+
+Warum nicht mehr: eine volle Weltbake sind 174×174 = 30.276 Kacheln à 32 KB,
+also **0,92 GB** bei 1 GB Repo-Limit. Git zählt jede Änderung, nicht den
+Endstand — ein zweiter Bake nach einem Kartenfix wäre nicht mehr committbar.
+Die Weltkacheln bleiben deshalb Generator-Sache.
+
+## Was hier erzeugt wird (und wodurch)
 
 | Pfad | Erzeuger | Größe |
 |---|---|---|
-| `assets/textures/` | `tools/blender_bake_textures.py` | ~5 Materialien, 512 px |
+| `assets/textures/` | `tools/blender_bake_textures.py` **oder** `asset_fetch.py` | 5 Materialien, 512 px |
 | `assets/textures/manifest.json` | dito | Arm, Normal, Rauheit, Kachelmaß |
 | `assets/audio/` | **nicht mehr benutzt** — der `SFX`-Bus wird prozedural in `audio_director.gd` angelegt | — |
 | `assets/animations/` | `python3 tools/asset_fetch.py --targets animations --out assets` | 3,5 MB gepackt, 46 Clips |

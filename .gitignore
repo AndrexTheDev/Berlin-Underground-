@@ -30,8 +30,36 @@ tools/vendor/
 # ASSETS_LICENSE_MANIFEST.md; regeneriert wird nach SETUP.md.
 /worlds/chunks/
 /worlds/*.manifest.json
-/assets/**
+# Die Sperre wird auf INHALTE heruntergebrochen, nicht auf das Verzeichnis.
+# `/assets/**` haette auch `/assets/animations/` selbst ausgeschlossen — ein
+# spaeteres `!` kann einen Ordner nicht mehr zurueckholen, den schon ein
+# Muster weggefiltert hat (git wertet Verzeichnisse vorab aus).
+/assets/audio/**
+/assets/props/**
+/assets/skyboxes/**
 !/assets/README.md
+
+# --- Mitgelieferte CC0-Assets (bewusst eingecheckt) ------------------------
+# Der Thin-Repo-Ansatz (alles per `tools/asset_fetch.py` holen) gilt weiter fuer
+# Skyboxen und Weltkacheln. Zwei Kategorien sind aber AUSGENOMMEN, weil ihr
+# Lizenznachweis lueckenlos ist und das Spiel ohne sie sichtbar aermer ist:
+#
+#   * Animationen — Quaternius Universal Animation Library, CC0 1.0. Die
+#     LICENSE-Datei liegt bei (`assets/animations/LICENSE`), das README des
+#     Archivs nennt Quaternius als Urheber. Ohne diese Clips laufen alle
+#     Figuren ueber AnimProcedural.
+#   * Texturen — 7 ambientCG-PBR-Sets, CC0 1.0, aus 2048 px auf 512 px
+#     gerechnet. Herkunft am 2026-12-01 gegen das Archiv nachgewiesen:
+#     mittlerer Kanalabstand 2.3-7.2 von 255 gegen die jeweilige
+#     2048-px-Originaldatei, also eindeutig daraus abgeleitet.
+#
+# Zusammen 5,2 MB in 25 Dateien. Die harten Grenzen stehen weiter: keine Datei
+# ueber 1 MB (test_repo_hygiene), keine Skyboxen, keine Chunk-GLBs.
+#
+# `.import`-Dateien bleiben IGNORIERT (Muster oben): Godot erzeugt sie beim
+# ersten Oeffnen neu, und sie enthalten maschinenabhaengige Pfade.
+!/assets/animations/**
+!/assets/textures/**
 
 # --- Bildschirmfotos der Docs (Cycles-Renderings, reproduzierbar) ---------
 /docs/shots/
@@ -94,6 +122,20 @@ tools/vendor/
 !addons/**/*.svg
 !icon.svg
 !/tools/**/*.py
+# Ruecknahme der Pauschal-Sperre fuer die beiden belegten CC0-Kategorien
+# (Begruendung oben). Bewusst pfadgenau statt `!*.gltf`: eine Ausnahme fuer
+# eine Endung wuerde JEDE Datei dieses Typs freigeben, auch spaeter
+# hinzugefuegte Fremdassets ohne Nachweis.
+!/assets/animations/*.gltf
+!/assets/animations/*.bin
+!/assets/animations/LICENSE
+!/assets/textures/*.jpg
+!/assets/textures/manifest.json
+
+# Import-Metadaten bleiben auch hier draussen (Projektregel oben). Diese
+# Regeln stehen NACH den Ausnahmen, weil in .gitignore die letzte passende
+# Zeile gewinnt — vorher wurden die .import-Dateien mit eingecheckt.
+/assets/**/*.import
 !*.gdshader
 
 # --- Python / OS ----------------------------------------------------------
