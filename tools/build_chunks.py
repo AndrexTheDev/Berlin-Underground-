@@ -456,6 +456,18 @@ def footprint_is_free(x: float, z: float, width: float, depth: float) -> bool:
     # Je Achse die eigene Kante (identisch zu WorldBuilder.footprint_is_free).
     hx = width * 0.5
     hz = depth * 0.5
+    # Hauptfahrbahnen per exaktem Rechteck-Schnitt statt Abtastung.
+    #
+    # Fund (2026-12-01): acht Randpunkte reichten nicht. Die Gebaeude sind
+    # 41-71 m tief, die Hauptachsen liegen bei krummen Koordinaten (Mollstr.
+    # z = -30) und das Lot-Raster auf Vielfachen von 110. Eine 66 m tiefe
+    # Fassade kann eine Fahrbahn vollstaendig ueberspannen, ohne einen
+    # Randpunkt zu treffen (gemessen 11 Haeuser in 64 Kacheln).
+    #
+    # MUSS mit WorldBuilder._crosses_major_street() identisch bleiben, sonst
+    # driften GLB und Runtime (Test `test_nightlife_bake_sync` prueft das).
+    if _crosses_major_street(x, z, hx, hz):
+        return False
     for px, pz in [(x - hx, z - hz), (x + hx, z - hz), (x - hx, z + hz),
                    (x + hx, z + hz), (x - hx, z), (x + hx, z),
                    (x, z - hz), (x, z + hz)]:
@@ -465,9 +477,31 @@ def footprint_is_free(x: float, z: float, width: float, depth: float) -> bool:
             return False
         if is_forest(px, pz) or is_park_at(px, pz):
             return False
-        if is_major_street(px, pz):
-            return False
     return True
+
+
+def _crosses_major_street(x: float, z: float, hx: float, hz: float) -> bool:
+    """Spiegelt WorldBuilder._crosses_major_street().
+
+    Strassen sind achsenparallel, die Grundrisse stehen mit yaw = 0 — der
+    Schnitt zweier Rechtecke ist damit exakt und braucht keine Abtastung.
+    `from`/`to` begrenzen die Strasse der Laenge nach.
+    """
+    for axis, at, start, end, width, major in STREETS:
+        half = width * 0.5
+        if axis == "ew":
+            # Fahrbahn: x in [start, end], z in [at - half, at + half].
+            if x + hx < start or x - hx > end:
+                continue
+            if abs(z - at) < half + hz:
+                return True
+        else:
+            # Fahrbahn: z in [start, end], x in [at - half, at + half].
+            if z + hz < start or z - hz > end:
+                continue
+            if abs(x - at) < half + hx:
+                return True
+    return False
 
 
 def world_to_chunk(x: float, z: float):

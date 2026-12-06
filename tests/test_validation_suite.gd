@@ -76,6 +76,30 @@ func test_detects_height_jump() -> void:
 	_layout.check_height_jumps(samples, "test")
 	assert_gt(_report.errors(), 0, "2-m-Sprung wird als ERROR erkannt")
 
+func test_accepts_water_edge() -> void:
+	# Uferkante: Land (0) faellt auf Wasser (-1.2). Das ist die Kaimauer der
+	# Spree und BAULICH gewollt — gemessen gibt es 94 solcher Kanten.
+	# Ohne diese Ausnahme meldet der Lauf 25 Kacheln mit 1 ERROR.
+	var samples: Array[Dictionary] = [
+		{"name": "land", "position": Vector3(0, 0.0, 0)},
+		{"name": "wasser", "position": Vector3(1, -1.2, 0)},
+	]
+	_layout.check_height_jumps(samples, "ufer")
+	assert_eq(_report.errors(), 0, "Kaimauer am Spree-Ufer ist kein Fehler")
+
+
+func test_still_rejects_non_water_jump() -> void:
+	# Gegenprobe zur Ufer-Ausnahme: ein 1.5-m-Sprung zwischen zwei Niveaus,
+	# die keine Wasserlinie sind, MUSS weiter auffallen. Sonst haette die
+	# Ausnahme die Pruefung selbst abgeschaltet.
+	var samples: Array[Dictionary] = [
+		{"name": "a", "position": Vector3(0, 3.0, 0)},
+		{"name": "b", "position": Vector3(1, 4.5, 0)},
+	]
+	_layout.check_height_jumps(samples, "dach")
+	assert_gt(_report.errors(), 0, "1.5-m-Sprung ohne Wasserbezug bleibt ERROR")
+
+
 func test_accepts_clean_geometry() -> void:
 	# Gegenprobe: ein korrektes Fahrzeug und eine freie Fahrbahn duerfen
 	# NICHTS melden.

@@ -96,6 +96,40 @@ func test_buildings_stay_inside_their_block() -> void:
 	assert_eq(outside, 0, "Gebaeude ragen aus ihrem Baublock (Baublock verletzt)")
 
 
+func test_no_building_crosses_a_major_street() -> void:
+	# Regression (2026-12-01): 11 Gebaeude lagen QUER ueber einer Hauptstrasse.
+	# `footprint_is_free()` tastete nur acht Randpunkte ab; die Fahrbahn lag
+	# dazwischen. Extremfall: ein Haus von z = -75.6 bis -9.7, die Mollstr.
+	# (ew, at=-30, width 16) also komplett ueberdeckt — mitten auf dem Ring.
+	#
+	# Geprueft wird jetzt jede Hauptstrasse gegen jede Hauskante, inklusive
+	# Anfang und Ende der Strasse (`from`/`to`), damit eine Strasse, die
+	# hier gar nicht verlaueft, nicht faelschlich meldet.
+	var offenders: Array[String] = []
+	for coord: Vector2i in _chunks_to_check():
+		for p: Dictionary in WorldBuilder.get_parcels(coord.x, coord.y):
+			var c: Vector3 = p["center"]
+			var sz: Vector2 = p["size"]
+			var hx: float = sz.x * 0.5
+			var hz: float = sz.y * 0.5
+			for st: StreetGrid.Street in WorldBuilder.streets():
+				var half: float = st.width * 0.5
+				if st.axis == "ew":
+					if c.x + hx < st.from or c.x - hx > st.to:
+						continue
+					if absf(c.z - st.at) < half + hz:
+						offenders.append("%s kreuzt %s (z=%.0f, Fahrbahn %.0f+-%.0f)"
+							% [coord, st.name, c.z, st.at, half])
+				else:
+					if c.z + hz < st.from or c.z - hz > st.to:
+						continue
+					if absf(c.x - st.at) < half + hx:
+						offenders.append("%s kreuzt %s (x=%.0f, Fahrbahn %.0f+-%.0f)"
+							% [coord, st.name, c.x, st.at, half])
+	assert_eq(offenders.size(), 0, "Haeuser quer ueber einer Fahrbahn: %s"
+		% [offenders.slice(0, 8)])
+
+
 func test_parcel_layout_is_deterministic() -> void:
 	# GDScript und tools/build_chunks.py muessen identisch streuen, sonst driften
 	# gebackene GLBs und Laufzeit-Welt auseinander.

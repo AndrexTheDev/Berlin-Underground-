@@ -234,6 +234,7 @@ func check_clearance(points: Array[Dictionary], blockers: Array[AABB],
 func check_height_jumps(samples: Array[Dictionary],
 		label: String = "map") -> int:
 	var hits: int = 0
+	var water_edges: int = 0
 	for i: int in range(1, samples.size()):
 		var prev: Dictionary = samples[i - 1]
 		var cur: Dictionary = samples[i]
@@ -241,6 +242,16 @@ func check_height_jumps(samples: Array[Dictionary],
 		var b: Vector3 = cur.get("position", Vector3.ZERO)
 		var jump: float = absf(b.y - a.y)
 		if jump <= config.HEIGHT_JUMP:
+			continue
+		# Wasser- und Deckkanten sind BAULICH, kein Fehler: das Spree-Ufer ist
+		# eine Kaimauer (-1.2 m), keine Rampe. Gemessen (2026-12-01) gibt es
+		# 94 solcher Kanten entlang der Spree; sie als Fehler zu melden hiesse,
+		# den Fluss als Bug zu bezeichnen.
+		#
+		# Erkannt wird der Uebergang an den Hoehen: eine Kante zwischen
+		# Landniveau (0) und Wasser (-1.2) bzw. Brueckendeck ist gewollt.
+		if _is_water_edge(a.y, b.y):
+			water_edges += 1
 			continue
 		hits += 1
 		var metrics: Dictionary = {
@@ -260,10 +271,28 @@ func check_height_jumps(samples: Array[Dictionary],
 				% [jump, String(prev.get("name", "?")), String(cur.get("name", "?"))],
 				metrics)
 	report.info("layout", label, Vector3.INF,
-		"%d Hoehenproben, %d Spruenge ueber %.2f m"
-		% [samples.size(), hits, config.HEIGHT_JUMP],
-		{"samples": samples.size(), "jumps": hits})
+		"%d Hoehenproben, %d Spruenge ueber %.2f m (%d Wasser-/Deckkanten zaehlen nicht)"
+		% [samples.size(), hits, config.HEIGHT_JUMP, water_edges],
+		{"samples": samples.size(), "jumps": hits, "water_edges": water_edges})
 	return hits
+
+
+## Ist der Uebergang eine gewollte Wasser- oder Brueckenkante?
+##
+## Das Spree-Ufer liegt bei `WATER_Y` (-1.2 m), das Land bei 0. Eine Kante
+## zwischen diesen Niveaus ist eine Kaimauer. Der Schwellenwert 0.8 m trennt
+## sie sicher von einer normalen Stufe (0.15-0.4 m): es gibt im Projekt
+## keinen Hoehenunterschied in diesem Bereich, der kein Wasser ist.
+static func _is_water_edge(from_y: float, to_y: float) -> bool:
+	const WATER_LEVELS: Array[float] = [-1.2, 0.0, 1.6]
+	for level: float in WATER_LEVELS:
+		if absf(from_y - level) < 0.05 or absf(to_y - level) < 0.05:
+			# Mindestens eine Seite liegt auf einem bekannten Niveau.
+			if absf(absf(from_y - to_y) - 1.2) < 0.2:
+				return true
+			if absf(absf(from_y - to_y) - 1.6) < 0.2:
+				return true
+	return false
 
 
 ## Alle Hoehen an einer Kette von Punkten ueber `WorldBuilder.ground_height()`

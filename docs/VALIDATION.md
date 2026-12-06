@@ -5,7 +5,7 @@ Pivots, blockierte Fahrbahnen, unzulässige Überlappungen, fehlende Collider un
 blockierte Spawns. Läuft headless, ohne GPU, ohne Viewport-Inspektion.
 
 ```bash
-# Standardlauf (4 Kacheln um den Alexanderplatz)
+# Standardlauf (25 Kacheln um den Alexanderplatz, ~6 s)
 godot --headless --path . --script res://tests/validate_world.gd
 
 # mit Messwerten aller Prüfungen
@@ -14,8 +14,11 @@ godot --headless --path . --script res://tests/validate_world.gd -- --verbose
 # JSON-Report für CI oder Auswertung
 godot --headless --path . --script res://tests/validate_world.gd -- --json=build/world.json
 
-# grösserer Bereich (5x5 Kacheln statt 2x2)
-godot --headless --path . --script res://tests/validate_world.gd -- --chunks=2
+# grösserer Bereich: 9x9 statt 5x5 Kacheln (~20 s)
+godot --headless --path . --script res://tests/validate_world.gd -- --chunks=4
+
+# kleiner Zwischenlauf (3x3 Kacheln, ~2 s)
+godot --headless --path . --script res://tests/validate_world.gd -- --chunks=1
 ```
 
 **Alle Schalter hinter `--`.** Was davor steht, geht an die Engine und kommt in
@@ -53,17 +56,47 @@ Die Trennung ist Absicht: Ebene 1 und 2 finden Fehler, bevor eine Szene
 existiert; Ebene 3 findet die, die nur in der gebauten Welt auftreten (ein
 Gebäude ohne Collider ist in den Daten perfekt).
 
-## Ergebnis (2026-12-01, 4 Kacheln)
+## Ergebnis (2026-12-01)
 
 ```
-  asset        ERROR   0   WARN   0   INFO   5
-  layout       ERROR   0   WARN   0   INFO  14
-  physics      ERROR   0   WARN   0   INFO   8
+  asset        ERROR   0   WARN   0   INFO  25
+  layout       ERROR   0   WARN   0   INFO  77
+  physics      ERROR   0   WARN   0   INFO  29
   runtime      ERROR   0   WARN   0   INFO   1
-  world        ERROR   0   WARN   0   INFO   4
-  GESAMT       ERROR   0   WARN   0   INFO  32
-ERGEBNIS: OK
+  world        ERROR   0   WARN   0   INFO  25
+  GESAMT       ERROR   0   WARN   0   INFO 157
+ERGEBNIS: OK — 0 ERROR, 0 WARN, 157 INFO
 ```
+
+81 Kacheln (9x9): ebenfalls 0 ERROR / 0 WARN, 489 INFO, 20 s Bauzeit.
+
+### Was der Lauf bei 25 Kacheln gefunden hat
+
+Der 2x2-Ausschnitt war zu klein — beide Funde lagen ausserhalb und waren
+vorher unsichtbar:
+
+1. **11 Gebäude quer über einer Hauptfahrbahn.** `footprint_is_free()` tastete
+   nur acht Randpunkte ab. Die Gebäude sind 41–71 m tief, die Hauptachsen
+   liegen bei krummen Koordinaten (Mollstr. `z = -30`) und das Lot-Raster auf
+   Vielfachen von 110 — eine 66 m tiefe Fassade kann eine Fahrbahn
+   vollständig überspannen, ohne einen Randpunkt zu treffen. Extremfall: ein
+   Haus von `z = -75.6` bis `-9.7` bei einer Fahrbahn von `-37.5` bis `-22.5`.
+   Ein feineres 4-m-Raster fand sie, kostete aber 6,3 ms pro Haus und trieb
+   den Bake-Sync-Test in den Timeout. **Behoben durch exakten Rechteck-Schnitt**
+   (`_crosses_major_street()`): Straßen sind achsenparallel und die Grundrisse
+   stehen mit `yaw = 0`, damit ist „überdeckt das Haus die Fahrbahn?" ein
+   Intervallvergleich je Achse — lückenlos und mit 1,1 ms pro Haus sechsmal
+   schneller als das Raster. `tools/build_chunks.py` zieht identisch nach,
+   sonst driften GLB und Laufzeit.
+2. **Harte 1,2-m-Kante an der Spree.** Das Ufer ist eine Kaimauer (`WATER_Y =
+   -1.2`), keine Rampe — 94 solcher Kanten entlang des Flusses. Die Prüfung
+   wertet Übergänge zwischen Landniveau (0), Wasser (-1,2) und Brückendeck
+   (1,6) jetzt als baulich und nicht als Fehler.
+
+Beide Regeln haben einen Gegentest: `test_still_rejects_non_water_jump` prüft,
+dass die Ufer-Ausnahme die Höhenprüfung nicht abschaltet, und
+`test_no_building_crosses_a_major_street` prüft gegen das echte Straßennetz
+inklusive `from`/`to`.
 
 Laufzeit 1,2 s. Selbsttest: 12/12 Tests, 80 Asserts.
 
@@ -95,7 +128,7 @@ Stelle, nicht drei Validatoren.
 | `PIVOT_OFFSET_ERROR` | 1.5 m | Darüber ERROR |
 | `ROAD_MARGIN` | 0.5 m | Sicherheitsabstand Gebäude ↔ Fahrbahn |
 | `BUILDING_OVERLAP_TOLERANCE` | 0.2 m | Zulässige Durchdringung zweier Gebäude |
-| `HEIGHT_JUMP` | 0.15 m | Stufe, ab der ein Höhenübergang gemeldet wird (WARN) |
+| `HEIGHT_JUMP` | 0.2 m | Stufe, ab der ein Höhenübergang gemeldet wird (WARN) |
 | `HEIGHT_JUMP_ERROR` | 1.0 m | Darüber ERROR |
 | `COLLIDER_RATIO_MIN` / `_MAX` | 0.25 / 4.0 | Plausibles Verhältnis Collider ↔ Mesh |
 | `SPAWN_CLEARANCE` | 1.2 m | Freiraum-Radius an Spawn-Punkten |

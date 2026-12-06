@@ -26,12 +26,23 @@ const SEED: int = 20261201
 ## Alexanderplatz: dort liegen U-Bahn-Ausgaenge, Bruecken, Fussgaengerzone und
 ## Nebenstrassen — also alle Sonderfaelle in einem ueberschaubaren Bereich.
 ## (0,0) ist der Startchunk; die Nachbarn pruefen die Hoehenuebergaenge.
+## Standard-Pruefbereich: 5x5 Kacheln (1250 x 1250 m) um den Alexanderplatz.
+##
+## Vorher waren es 4 Kacheln (0..1 x 0..1). Die waren zu klein: Kreuzungen,
+## Flussufer und Strassen, die ueber eine Chunk-Grenze laufen, kommen darin
+## nicht vor. Genau dort sassen die Fehler, die dieser Runner finden soll —
+## 11 Gebaeude quer ueber einer Hauptstrasse und eine harte Uferkante bei
+## z = -250 waren im 2x2-Ausschnitt unsichtbar und fielen erst bei 25 Kacheln
+## auf (gemessen 2026-12-01).
+##
+## 25 Kacheln laufen in ~6 s. Wer mehr will: `-- --chunks=4` (81 Kacheln, ~20 s).
+## `-- --chunks=1` bleibt fuer schnelle Zwischenlaeufe erhalten.
 const CHUNKS: Array[Vector2i] = [
-	Vector2i(999, 999),
-	Vector2i(0, 0),
-	Vector2i(1, 0),
-	Vector2i(0, 1),
-	Vector2i(1, 1),
+	Vector2i(-2, -2), Vector2i(-1, -2), Vector2i(0, -2), Vector2i(1, -2), Vector2i(2, -2),
+	Vector2i(-2, -1), Vector2i(-1, -1), Vector2i(0, -1), Vector2i(1, -1), Vector2i(2, -1),
+	Vector2i(-2, 0), Vector2i(-1, 0), Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0),
+	Vector2i(-2, 1), Vector2i(-1, 1), Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 1),
+	Vector2i(-2, 2), Vector2i(-1, 2), Vector2i(0, 2), Vector2i(1, 2), Vector2i(2, 2),
 ]
 
 var _report: ValidationReport

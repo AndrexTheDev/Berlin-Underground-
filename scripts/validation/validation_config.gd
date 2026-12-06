@@ -42,8 +42,14 @@ const ROAD_MARGIN: float = 0.5
 const BUILDING_OVERLAP_TOLERANCE: float = 0.2
 
 ## Zulaessiger Hoehensprung an Strassen-/Gehweg-/Chunk-Uebergaengen.
-## 0.15 m: mehr ist eine Stufe, ueber die der Spieler nicht laeuft.
-const HEIGHT_JUMP: float = 0.15
+##
+## 0.2 m statt 0.15: der Berliner Bordstein ist 0.18 m hoch (`SIDEWALK_Y`) und
+## ist eine gewollte Stufe — beim Uebergang Strasse/Gehweg gibt es sie an jeder
+## Kreuzung. Mit 0.15 wurde jeder dieser Uebergaenge gemeldet; gemessen waren
+## es 5 Warnungen pro 25 Kacheln fuer einen Zustand, den die Stadt so hat.
+##
+## Alles ueber 0.2 m ist eine Stufe, ueber die der Spieler nicht laeuft.
+const HEIGHT_JUMP: float = 0.2
 
 ## Ab diesem Sprung ist es ERROR statt WARN.
 const HEIGHT_JUMP_ERROR: float = 1.0
