@@ -139,3 +139,31 @@ func test_export_vorlage_nennt_alle_laufzeit_daten() -> void:
 		"LoD2-GeoJSON steht im include_filter")
 	assert_true(text.contains("[preset.0]"), "Preset-Abschnitt vorhanden")
 	assert_true(text.contains("platform=\"Linux\""), "Zielplattform gesetzt")
+
+
+func test_keine_verwaisten_uid_dateien() -> void:
+	# Godot legt neben jede `.gd` eine `.gd.uid`. Bleibt die `.gd` weg, bleibt
+	# die `.uid` liegen — im Baum sah das nach drei Dateien aus, die zu
+	# nichts gehoeren (Reste von Wegwerf-Skripten). Sie sind nicht nur
+	# unnoetig: eine `.uid`, die auf einen nicht existierenden Pfad zeigt,
+	# laesst Godot beim Import warnen, und beim naechsten Anlegen einer
+	# gleichnamigen Datei bekommt die einen fremden UID.
+	var verwaist: Array[String] = []
+	var stapel: Array[String] = ["res://"]
+	while not stapel.is_empty():
+		var pfad: String = stapel.pop_back()
+		var dir := DirAccess.open(pfad)
+		if dir == null:
+			continue
+		for d: String in dir.get_directories():
+			if d.begins_with(".") or d == "build" or d == "addons":
+				continue
+			stapel.append(pfad.path_join(d))
+		for f: String in dir.get_files():
+			if not f.ends_with(".gd.uid"):
+				continue
+			var quelle: String = pfad.path_join(f.trim_suffix(".uid"))
+			if not FileAccess.file_exists(quelle):
+				verwaist.append(pfad.path_join(f))
+	assert_eq(verwaist.size(), 0,
+		"verwaiste .uid-Dateien ohne .gd: %s" % str(verwaist))

@@ -816,7 +816,11 @@ Alex zu. Korrigiert auf **(−279, 1, 79)**, den echten Turm.
     JSON, streng sequenziell, mit Startwert je Etappe gegen vorab erfüllte
     Zähler. `fernsehturm_heist` ist eine dreistufige Kette, Etappenstand
     überlebt F9, HUD nennt „Etappe 2 von 3". 8 neue Tests.
-13. **2.3 / 2.4** — Aufräumen und Daten, wenn Kapazität da ist.
+13. ~~**2.3 / 2.4**~~ — **erledigt**: drei tote Konstanten entfernt
+    (`TOWER_POS` mit der falschen Turmposition, `ANCHOR_X`/`ANCHOR_Z` als
+    Kopie des Konverter-Ankers ohne Wirkung), drei verwaiste `.uid`-Dateien
+    geloescht, und ein Test (`test_keine_verwaisten_uid_dateien`) haelt das
+    sauber.
 
 Jeder Punkt wird erst begonnen, wenn der vorherige **gemessen** abgenommen ist.
 Ein Feature, das nur im Code steht, zählt nicht.

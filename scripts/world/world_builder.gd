@@ -43,7 +43,6 @@ const PARCEL_GAP: float = 1.6   # Mindestabstand zweier Gebaeude in einer Parzel
 const LANE_OFFSET: float = 3.4
 const PLAZA_CENTER := Vector3(0.0, 0.0, 0.0)
 const PLAZA_RADIUS: float = 92.0
-const TOWER_POS := Vector3(4.0, 0.0, -6.0)
 const SKYLINE_SEED: int = 0xBEEF12
 ## Innenblock-Nebenstrassen: Der Chunk-Innenbereich wurde bisher als EIN
 ## 2x2-Raster bebaut. Jetzt sind es 2x2 **Baubloecke**, getrennt durch zwei

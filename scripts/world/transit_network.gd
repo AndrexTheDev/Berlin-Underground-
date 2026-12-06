@@ -25,9 +25,12 @@ extends Node3D
 ##
 ## Optional: `enabled = false` laesst die Stadt exakt wie vorher.
 
-## Weltanker (muss zum Konverter passen): Alexanderplatz = Spielstart.
-const ANCHOR_X: float = 12.0
-const ANCHOR_Z: float = 26.0
+## Der Weltanker steht in `tools/build_transit_stops.py` (ANCHOR_X/ANCHOR_Z) und
+## MUSS zu `WorldBuilder.player_spawn()` passen — die Projektion passiert beim
+## Bau der Datendatei, nicht zur Laufzeit. Hier standen die beiden Werte
+## zusaetzlich als tote Kopie; eine Aenderung an der einen Stelle waere still
+## wirkungslos geblieben. `test_transit_stops_anker_passt_zum_spawn` prueft
+## den Konverter gegen den Spawn.
 ## Bahnsteig-Tiefe (m). Echte Berliner Bahnsteige liegen 4-20 m tief; die
 ## `level`-Werte des Datensatzes (-1 bis -5 Geschosse) werden auf diesen
 ## Bereich abgebildet, damit man mit einem Sprung (0,81 m) nicht rauskommt.
