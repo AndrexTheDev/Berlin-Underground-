@@ -203,6 +203,7 @@ Sekunden — genug für Tests und einen Blick auf den Startsektor.
 | `docs/ASSET_PIPELINE.md` | Wie Chunks, Props, Gibs entstehen (inkl. bpy-Renderings) |
 | `docs/MCP_NOTES.md` | Status der `@satelliteoflove/godot-mcp`-Anbindung |
 | `docs/ATTRIBUTION.md` | Attributionsblock für Auslieferung mit OSM/LoD2 |
+| `docs/AUDIT_SUITE.md` | Automatisierte Audit-Suite: was geprüft wird, echte Befunde, bewusste Nicht-Befunde |
 
 ## Struktur
 

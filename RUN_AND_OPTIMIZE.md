@@ -92,6 +92,19 @@ Logs: `build/test-results/gut-mobile.log`, `gut-gl_compatibility.log`,
 `SCRIPT ERROR`, `Parse Error`, `ObjectDB instances leaked` oder `NaN` im Log
 auftauchen.
 
+### Audit-Suite (statisch + Laufzeit)
+
+Ergänzt die GUT-Tests um Prüfungen, die kein Spielzustand abdeckt: Signale,
+Shader, Zustandsautomaten, Straßennetz, Grenzwerte, Hot-Loops.
+
+```bash
+"$GODOT_BIN" --headless --path . --script res://tests/run_all_audits.gd
+"$GODOT_BIN" --headless --path . --script res://tests/run_all_audits.gd -- --only=gameplay_rules --verbose
+```
+
+Exitcode 1 bei mindestens einem `ERROR`. Laufzeit 6,7 s für alle sechs Module.
+Befunde und bewusste Nicht-Befunde: `docs/AUDIT_SUITE.md`.
+
 ### Pflicht-Tests → Datei
 
 | Abnahme-Kriterium | Datei | Prüft |
