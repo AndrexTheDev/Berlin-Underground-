@@ -272,3 +272,34 @@ func test_steal_vehicle_ziel_ist_erreichbar() -> void:
 	assert_true(missions.call("is_completed", "taxi_wars"),
 		"Einsteigen schliesst steal_vehicle ab")
 	assert_gt(GameState.money, 0, "Belohnung gutgeschrieben")
+
+
+func test_hud_zeigt_etappen_einer_mehrstufigen_mission() -> void:
+	# Roadmap 3.6: das HUD kannte nur `mission_started` und
+	# `objective_updated`. Bei einer Kette blieb es auf "Ziel: 1 / 1" stehen,
+	# obwohl schon die naechste Etappe lief — der Spieler sah also einen
+	# Fortschritt, den es nicht mehr gab.
+	var hud: Node = _main.get("hud")
+	var missions: Node = _main.get("missions")
+	(GameState.missions).clear()
+	(missions.get("completed") as Dictionary)["kotti_prophet"] = true
+	assert_true(missions.call("start_mission", "fernsehturm_heist"), "Heist startet")
+	await get_tree().process_frame
+	var player: Node3D = _main.get("player") as Node3D
+	# Ziel aus den Daten lesen statt wiederholen — die Turmposition wurde von
+	# (4, 1, -6) auf die echte (-279, 1, 79) korrigiert.
+	var stages: Array = (missions.call("mission_stages",
+		missions.get("active_mission")) as Array)
+	var tp: Array = (stages[0] as Dictionary)["target_pos"]
+	player.global_position = Vector3(float(tp[0]), float(tp[1]), float(tp[2]))
+	missions.call("tick", 0.016)
+	await get_tree().process_frame
+	var hint: String = String((hud.get("_hint_label") as Label).text)
+	# Nach dem ersten Wechsel laeuft Etappe 2 (Index 1) — das HUD zeigt
+	# 1-basiert, also "2 / 3".
+	assert_true(hint.contains("2 / 3"), "HUD nennt Etappe 2 von 3 (war '%s')" % hint)
+	assert_true(hint.contains("Wachen"), "HUD nennt den Etappentitel (war '%s')" % hint)
+	missions.call("report_event", "kill_count", 4)
+	await get_tree().process_frame
+	hint = String((hud.get("_hint_label") as Label).text)
+	assert_true(hint.contains("3 / 3"), "HUD springt auf Etappe 3 (war '%s')" % hint)

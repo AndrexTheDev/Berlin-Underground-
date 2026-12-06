@@ -48,6 +48,9 @@ static func save_game(slot: String = "slot1", player_pos: Vector3 = Vector3.INF)
 		"weapon_index": GameState.weapon_index,
 		"game_time": GameState.game_time,
 		"missions": GameState.missions.duplicate(true),
+		# Etappe der laufenden Mission: ohne sie startet ein Heist nach dem
+		# Laden wieder bei Etappe 1, obwohl er schon bei Etappe 3 stand.
+		"mission_stage": GameState.active_mission_stage.duplicate(true),
 		"ammo": _ammo_snapshot(),
 		# Gebaute Kombiwaffen und montierte Aufsaetze. Vorher wurde nur die
 		# Munition gesichert: eine an der Werkbank gebaute Waffe war nach dem
@@ -83,6 +86,13 @@ static func load_game(slot: String = "slot1", apply_func: Callable = Callable())
 	if missions is Dictionary:
 		for key: Variant in missions:
 			GameState.missions[String(key)] = String(missions[key])
+	var stage: Variant = data.get("mission_stage", {})
+	GameState.active_mission_stage = {}
+	if stage is Dictionary and (stage as Dictionary).has("id"):
+		GameState.active_mission_stage = {
+			"id": String((stage as Dictionary)["id"]),
+			"index": int((stage as Dictionary).get("index", 0)),
+		}
 	_apply_ammo(data.get("ammo", {}))
 	_restore_crafted(data.get("crafted_weapons", []))
 	GameState.money_changed.emit(GameState.money)

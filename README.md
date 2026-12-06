@@ -93,6 +93,40 @@ Tag/Nacht läuft automatisch (96 Minuten pro Spieltag, Berliner Koordinaten).
 Wetter wechselt alle 1,5–4 Minuten zwischen klar, Regen, Sturm, Schnee und
 Nebel — deterministisch aus `WeatherSystem.seed_value`.
 
+## Aufträge
+
+Acht Aufträge, datengetrieben in `data/missions.json` — neue Missionen sind
+JSON-Einträge, kein GDScript. Die Kette beginnt am Alex und verzweigt sich:
+
+| Auftrag | Ziel | braucht |
+|---|---|---|
+| Willkommen am Alex | `reach` | — |
+| Kotti-Propheten | 1 Dismemberment | Alex |
+| Taxi-Kriege | 1 Fahrzeug stehlen | Alex |
+| U2-Mitfahrer | 3 Stationen fahren | Alex |
+| **Turmwache** | **drei Etappen** (s. u.), Ziel am echten Turm (−279, 79) | Kotti |
+| Gang-Köpfe | 3 Mitglieder anheuern | Kotti |
+| Kontrolle überlebt | 1 Fahndung abschütteln | Taxi |
+| Kohle zählt | 2 500 € während des Auftrags | U2 |
+
+**Mehrstufige Ketten.** Eine Mission kann statt eines einzelnen Objectives
+eine Liste `stages` haben. Die Etappen laufen streng der Reihe nach:
+
+```json
+"stages": [
+  {"title": "Zum Turm",      "objective": "reach",          "target_pos": [4, 1, -6], "target_radius": 40},
+  {"title": "Wachen räumen", "objective": "kill_count",     "objective_value": 4},
+  {"title": "Rauskommen",    "objective": "survive_wanted", "objective_value": 1}
+]
+```
+
+Die Zähler laufen dabei über die **ganze** Mission weiter (sonst verlöre man
+Geld, das man für die letzte Etappe schon verdient hat), aber jede Etappe
+merkt sich ihren Startwert — Vorgeschichte erfüllt die nächste Etappe also
+nicht vorab. Das HUD zeigt „Wachen räumen (2 / 3) — Ziel: 0 / 4", und der
+Etappenstand überlebt F5/F9. Missionen ohne `stages` verhalten sich wie
+vorher.
+
 ## Echte Renderings (ohne GPU erzeugt)
 
 Die Bilder werden nicht nachgebaut, sondern mit Blender/Cycles-CPU aus den

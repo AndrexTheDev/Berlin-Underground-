@@ -44,6 +44,11 @@ var wanted_level: int = 0
 var weapon_index: int = 0
 var wanted_decay_timer: float = 0.0
 var missions: Dictionary = {}
+## Etappe der LAUFENDEN Mission -> {id, index}. Eine mehrstufige Kette
+## (Roadmap 3.6) waere nach dem Laden sonst wieder bei Etappe 0 und der
+## Spieler muesste den Heist von vorn beginnen, obwohl `GameState.missions`
+## die Mission als "active" fuehrt.
+var active_mission_stage: Dictionary = {}
 var game_time: float = 0.0
 
 ## Signale, die die Welt pro Frame/Runde an den HUD-Rest weiterreicht.
@@ -265,12 +270,18 @@ func set_mission_state(mission_id: String, state: String) -> void:
 	mission_state_changed.emit(mission_id, state)
 
 
+## Etappenstand der laufenden Mission merken (`index` 0-basiert).
+func set_mission_stage(mission_id: String, index: int) -> void:
+	active_mission_stage = {"id": mission_id, "index": index}
+
+
 func reset_session() -> void:
 	money = 750
 	wanted_level = 0
 	weapon_index = 0
 	wanted_decay_timer = 0.0
 	missions.clear()
+	active_mission_stage = {}
 	game_time = 0.0
 	_wanted_timer_active = false
 	# Gebaute Kombiwaffen aus der Werkbank entfernen: sie haengen am

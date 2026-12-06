@@ -23,10 +23,41 @@ extends Node
 ##
 ## Der Fortschritt ist bewusst datengetrieben gehalten: neue Missionen sind
 ## reine JSON-Eintraege, kein GDScript.
+##
+## --- Mehrstufige Ketten (Roadmap 3.6) ---------------------------------------
+##
+## Eine Mission kann statt eines einzelnen Objectives eine Liste `stages`
+## haben. Jede Etappe hat dieselben Felder wie eine Mission (`objective`,
+## `objective_value`, optional `target_pos`/`target_radius`/`title`). Die
+## Etappen laufen STRENG der Reihe nach: erst wenn Etappe 1 erfuellt ist,
+## zaehlt Etappe 2. Ohne das war ein Heist nicht abbildbar — "fahre hin,
+## knacke den Safe, fliehe" haette in einem einzigen Zaehler gestanden, und
+## drei Etappen gleichzeitig offen waeren in einer beliebigen Reihenfolge
+## erfuellbar gewesen.
+##
+##     "stages": [
+##       {"objective": "reach", "target_pos": [12, 1, 26], "target_radius": 4},
+##       {"objective": "earn_money", "objective_value": 2500},
+##       {"objective": "survive_wanted", "objective_value": 1}
+##     ]
+##
+## Wichtig fuer die Zaehler: `counter_events` und `observed` sind GLOBAL und
+## laufen ueber die ganze Mission weiter — sie werden beim Etappenwechsel
+## NICHT zurueckgesetzt. Ein Spieler, der fuer Etappe 3 bereits 900 EUR
+## verdient hat, soll sie nicht verlieren, nur weil Etappe 2 gerade erst
+## begann. Deshalb merkt sich jede Etappe ihren Startwert (`_stage_base`)
+## und zaehlt ab dort; ein `reach`-Ziel ist ein Zustand und braucht keinen
+## Startwert.
+##
+## Eine Mission ohne `stages` verhaelt sich exakt wie vorher: `objective`
+## auf oberster Ebene, eine Etappe. `stage_count()` liefert dann 1.
 
 signal mission_started(mission: Dictionary)
 signal mission_completed(mission: Dictionary)
 signal objective_updated(mission_id: String, progress: int, target: int)
+## Eine Etappe ist erfuellt und die naechste wurde freigeschaltet.
+## `index` ist die NEUE Etappe (0-basiert), `total` die Gesamtzahl.
+signal stage_advanced(mission_id: String, index: int, total: int)
 signal all_missions_completed
 
 const MISSIONS_PATH: String = "res://data/missions.json"
@@ -46,6 +77,13 @@ var gang: Node = null
 ## Mitglieder). Getrennt von `counter_events`, weil diese Werte NICHT
 ## aufaddiert werden — sie sind ein Zustand, kein Ereignis.
 var observed: Dictionary = {}
+## Aktuelle Etappe der laufenden Mission (0-basiert). 0, solange die Mission
+## keine `stages` hat — dann ist die gesamte Mission eine einzige Etappe.
+var stage_index: int = 0
+## Startwerte der Zaehler beim Betreten der aktuellen Etappe, s. Docstring.
+## Beispiel: {"earn_money": 900} bedeutet, dass 900 EUR bereits VOR dieser
+## Etappe verdient wurden und fuer den Fortschritt nicht zaehlen.
+var _stage_base: Dictionary = {}
 
 
 func setup(p: Node3D) -> void:
@@ -65,14 +103,29 @@ func setup(p: Node3D) -> void:
 ## wieder aufgenommen: der Zwischenstand (Zaehler, Position) ist nicht im
 ## Spielstand — ein halb wiederhergestellter Auftrag waere schlimmer als ein
 ## abgebrochener. Sie gelten als "abandoned" und sind erneut waehlbar.
+##
+## Ausnahme ist die ETAPPE einer laufenden Mission (Roadmap 3.6): sie steht in
+## `GameState.active_mission_stage` und wird hier gelesen, damit ein Heist
+## nicht wieder bei Etappe 1 beginnt. Weil die Mission selbst nicht
+## weiterlaeuft, ist der Wert nur fuer Anzeige und einen spaeteren
+## Wiederaufnahme-Pfad relevant — er darf nicht als "Mission laeuft" gelten.
 func restore_from_game_state() -> void:
 	completed.clear()
 	active_mission = {}
 	progress = 0
+	stage_index = 0
+	_stage_base.clear()
 	counter_events.clear()
 	for id: Variant in GameState.missions.keys():
 		if String(GameState.missions[id]) == "completed":
 			completed[String(id)] = true
+	var stage: Dictionary = GameState.active_mission_stage
+	if stage.has("id") and String(stage["id"]) != "":
+		var sid: String = String(stage["id"])
+		# Nur fuer eine Mission, die laut Spielstand noch laeuft. Eine fertige
+		# Mission hat keine offene Etappe mehr.
+		if String(GameState.missions.get(sid, "")) == "active":
+			stage_index = maxi(int(stage.get("index", 0)), 0)
 
 
 func load_missions() -> void:
@@ -130,8 +183,19 @@ func start_mission(mission_id: String) -> bool:
 			GameState.set_mission_state(String(active_mission.get("id", "")), "abandoned")
 		active_mission = m
 		progress = 0
+		stage_index = 0
+		_stage_base.clear()
+		# Der Startwert der ERSTEN Etappe: Ereignisse, die vor dem Start
+		# gezaehlt wurden, duerfen sie nicht vorab erfuellen. Bei Missionen
+		# ohne `stages` ist das die Mission selbst — und dort war das bisher
+		# auch schon so, weil `counter_events` geleert wird.
+		var first: Dictionary = _current_stage()
+		var fkey: String = String(first.get("objective", "reach"))
+		if fkey != "reach" and fkey != "recruit_gang":
+			_stage_base[fkey] = int(counter_events.get(fkey, 0))
 		counter_events.clear()
 		GameState.set_mission_state(mission_id, "active")
+		GameState.set_mission_stage(mission_id, 0)
 		mission_started.emit(m)
 		objective_updated.emit(mission_id, 0, int(m.get("objective_value", 1)))
 		return true
@@ -146,35 +210,100 @@ func _requirements_met(mission: Dictionary) -> bool:
 	return true
 
 
-## Wird pro Frame aufgerufen; prueft das Objective des aktiven Auftrags.
+## Wird pro Frame aufgerufen; prueft das Objective der aktiven Mission.
 func tick(_delta: float) -> void:
 	if active_mission.is_empty() or player == null or not is_instance_valid(player):
 		return
-	var objective: String = String(active_mission.get("objective", "reach"))
-	var target: int = int(active_mission.get("objective_value", 1))
+	# Etappe pruefen. Ohne `stages` ist die Mission selbst die einzige Etappe
+	# (Kompatibilitaet: alle bisherigen Missionen haben keine `stages`).
+	if _evaluate_stage(_current_stage()):
+		_advance_stage()
+
+
+## Etappen einer Mission. Ohne `stages` liefert das genau die Mission selbst —
+## damit hat jede Mission mindestens eine Etappe und der Rest des Codes
+## braucht keinen Sonderfall.
+func mission_stages(mission: Dictionary) -> Array:
+	var stages: Array = mission.get("stages", [])
+	if stages.is_empty():
+		return [mission]
+	return stages
+
+
+## Anzahl der Etappen der laufenden Mission (>= 1).
+func stage_count() -> int:
+	return mission_stages(active_mission).size()
+
+
+## Etappe, an der die laufende Mission gerade steht. Ausserhalb einer Mission
+## ein leeres Dictionary.
+func _current_stage() -> Dictionary:
+	if active_mission.is_empty():
+		return {}
+	var stages: Array = mission_stages(active_mission)
+	if stage_index < 0 or stage_index >= stages.size():
+		return {}
+	return stages[stage_index] as Dictionary
+
+
+## Prueft EINE Etappe und gibt zurueck, ob sie erfuellt ist.
+##
+## Die Zaehler laufen ueber die ganze Mission weiter (s. Docstring oben),
+## deshalb wird bei Ereignis-Zielen der Startwert der Etappe abgezogen.
+## `reach` ist ein Zustand und braucht keinen Startwert: der Spieler ist am
+## Ziel oder nicht.
+func _evaluate_stage(stage: Dictionary) -> bool:
+	if stage.is_empty():
+		return false
+	var objective: String = String(stage.get("objective", "reach"))
+	var target: int = int(stage.get("objective_value", 1))
+	var done: int = 0
 	match objective:
 		"reach":
-			var tp: Array = active_mission.get("target_pos", [0, 0, 0])
+			var tp: Array = stage.get("target_pos", [0, 0, 0])
 			var target_pos := Vector3(float(tp[0]), float(tp[1]), float(tp[2]))
-			var radius: float = float(active_mission.get("target_radius", 6.0))
+			var radius: float = float(stage.get("target_radius", 6.0))
 			if player.global_position.distance_to(target_pos) <= radius:
-				progress = target
-		"dismember_count", "steal_vehicle", "kill_count", "earn_money", \
-				"ride_transit", "survive_wanted":
-			# Reine Ereignis-Zaehler. `ride_transit` zaehlt angefahrene
-			# Stationen (`TransitRide.arrived`), `survive_wanted` ueberlebte
-			# Fahndungen (`main.gd` beim Abklingen), `earn_money` jeden Euro
-			# waehrend des Auftrags.
-			progress = int(counter_events.get(objective, 0))
+				done = target
 		"recruit_gang":
 			# ZUSTAND, kein Ereignis: die Groesse der Gang. Ein Ereignis waere
 			# hier falsch — wer ein Mitglied entlaesst und neu anheuert, haette
-			# sonst doppelt gezaehlt.
-			progress = int(observed.get("recruit_gang", 0))
+			# sonst doppelt gezaehlt. Aus demselben Grund kein Startwert:
+			# eine Gang schrumpft auch wieder.
+			done = int(observed.get(objective, 0))
 		_:
-			progress = int(counter_events.get(objective, 0))
-	if progress >= target:
-		_complete()
+			# Reine Ereignis-Zaehler: `dismember_count`, `steal_vehicle`,
+			# `kill_count`, `earn_money`, `ride_transit`, `survive_wanted`.
+			# Der Startwert der Etappe wird abgezogen, damit Etappe 2 nicht
+			# schon durch Ereignisse erfuellt ist, die vor ihr passiert sind.
+			var base: int = int(_stage_base.get(objective, 0))
+			done = int(counter_events.get(objective, 0)) - base
+	progress = done
+	return done >= target
+
+
+## Schaltet die naechste Etappe frei oder schliesst die Mission ab.
+func _advance_stage() -> void:
+	if active_mission.is_empty():
+		return
+	var stages: Array = mission_stages(active_mission)
+	if stage_index + 1 < stages.size():
+		stage_index += 1
+		# Startwerte der neuen Etappe festhalten: alles, was BIS JETZT gezaehlt
+		# wurde, ist Vorgeschichte und darf die neue Etappe nicht vorab
+		# erfuellen.
+		_stage_base.clear()
+		var next: Dictionary = stages[stage_index] as Dictionary
+		var key: String = String(next.get("objective", "reach"))
+		if key != "reach" and key != "recruit_gang":
+			_stage_base[key] = int(counter_events.get(key, 0))
+		progress = 0
+		var id: String = String(active_mission.get("id", ""))
+		GameState.set_mission_stage(id, stage_index)
+		objective_updated.emit(id, 0, int(next.get("objective_value", 1)))
+		stage_advanced.emit(id, stage_index, stages.size())
+		return
+	_complete()
 
 
 ## Liest den Zustand fremder Systeme in `observed`. Wird von `tick()` genutzt,
@@ -188,13 +317,16 @@ func observe_state(key: String, value: int) -> void:
 	observed[key] = value
 	if active_mission.is_empty():
 		return
-	if String(active_mission.get("objective", "")) != key:
+	var stage: Dictionary = _current_stage()
+	if stage.is_empty():
 		return
-	var target: int = int(active_mission.get("objective_value", 1))
+	if String(stage.get("objective", "")) != key:
+		return
+	var target: int = int(stage.get("objective_value", 1))
 	objective_updated.emit(String(active_mission.get("id", "")), value, target)
 	if value >= target:
 		progress = value
-		_complete()
+		_advance_stage()
 
 
 ## Fahndung ueberlebt: wird gerufen, wenn `GameState.wanted_level` auf 0 faellt
@@ -208,18 +340,24 @@ func report_event(event_key: String, amount: int = 1) -> void:
 	counter_events[event_key] = int(counter_events.get(event_key, 0)) + amount
 	if active_mission.is_empty():
 		return
-	var objective: String = String(active_mission.get("objective", ""))
+	# Ziel der AKTUELLEN Etappe, nicht der Mission: bei mehrstufigen Ketten
+	# steht das Objective nur in der Etappe.
+	var stage: Dictionary = _current_stage()
+	if stage.is_empty():
+		return
+	var objective: String = String(stage.get("objective", ""))
 	if objective != event_key:
 		return
-	progress = int(counter_events[event_key])
-	var target: int = int(active_mission.get("objective_value", 1))
+	var base: int = int(_stage_base.get(event_key, 0))
+	progress = int(counter_events[event_key]) - base
+	var target: int = int(stage.get("objective_value", 1))
 	objective_updated.emit(String(active_mission.get("id", "")), progress, target)
 	# Abschluss direkt hier pruefen, nicht erst im naechsten `tick()`.
 	# Vorher blieb eine Ereignis-Mission offen, wenn der Aufrufer tick() nicht
 	# mehr aufrief (gemessen im Test: `dismember_count`-Mission blieb aktiv,
 	# obwohl die Zielzahl erreicht war, und die Belohnung wurde nie gutgeschrieben).
 	if progress >= target:
-		_complete()
+		_advance_stage()
 
 
 func _complete() -> void:
@@ -232,6 +370,8 @@ func _complete() -> void:
 	GameState.add_money(int(m.get("reward_eur", 0)))
 	mission_completed.emit(m)
 	active_mission = {}
+	stage_index = 0
+	_stage_base.clear()
 	if available_missions().is_empty():
 		all_missions_completed.emit()
 

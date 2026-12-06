@@ -701,6 +701,79 @@ Texturen, LOD2-Bake, `test_gang_zum_bahnsteig_ist_begehbar`) — geprüft durch
 
 ---
 
+### 3.6 Missionen: Sequenzen für Heists — ERLEDIGT
+
+Bisher hatte jede Mission **genau ein** Objective. Eine Kette wie „hinfahren,
+Wachen räumen, rauskommen" wäre damit in einem einzigen Zähler gestanden — und
+drei Ziele nebeneinander wären in beliebiger Reihenfolge erfüllbar gewesen,
+also kein Heist, sondern eine Checkliste.
+
+**Gelöst über `stages` im JSON.** Jede Etappe hat dieselben Felder wie eine
+Mission (`objective`, `objective_value`, optional `target_pos`/`target_radius`/
+`title`/`hint`). Die Etappen laufen **streng der Reihe nach**: erst wenn Etappe
+1 erfüllt ist, zählt Etappe 2.
+
+Die eigentliche Schwierigkeit waren die **Zähler**. `counter_events` und
+`observed` laufen global über die ganze Mission — und müssen das auch, sonst
+verliert ein Spieler die 900 €, die er für die letzte Etappe schon verdient
+hat, sobald Etappe 2 beginnt. Gleichzeitig darf die Vorgeschichte die nächste
+Etappe nicht vorab erfüllen. Beides geht nur mit einem **Startwert je Etappe**
+(`_stage_base`): Ereignis-Ziele zählen ab ihrem Betreten, `reach` und
+`recruit_gang` brauchen keinen Startwert (Position bzw. Zustand, kein Zähler).
+
+`fernsehturm_heist` ist jetzt die erste echte Kette:
+
+| Etappe | Ziel | Wert |
+|---|---|---|
+| 1. Zum Turm | `reach` am Fernsehturm (4, 1, −6), Radius 40 m | — |
+| 2. Wachen räumen | `kill_count` | 4 |
+| 3. Rauskommen | `survive_wanted` (Fahndung abschütteln) | 1 |
+
+**Rückwärtskompatibilität:** sieben der acht Missionen haben keine `stages`
+und verhalten sich exakt wie vorher. `mission_stages()` liefert für sie die
+Mission selbst, `stage_count()` = 1. Ein eigener Test hält das fest.
+
+**Spielstand:** `GameState.active_mission_stage` merkt sich Mission + Etappe,
+`SaveSystem` schreibt das Feld mit. Ohne das stünde ein Heist nach F9 wieder
+in Etappe 1, obwohl `GameState.missions` ihn als `active` führt. Ein
+`restore_from_game_state()` stellt den Wert nur wieder her, wenn die Mission
+laut Spielstand noch läuft — eine abgeschlossene Mission hat keine offene
+Etappe.
+
+**HUD:** `stage_advanced` ist ein eigenes Signal. Vorher kannte das HUD nur
+`mission_started` und `objective_updated` und blieb bei „Ziel: 1 / 1" stehen,
+obwohl die zweite Etappe lief. Jetzt steht dort „Wachen räumen (2 / 3) —
+Ziel: 0 / 4"; die Zählung ist 1-basiert, damit „Etappe 1 von 3" auch so heißt.
+
+**Abnahme (9 neue Tests, `test_mission_chain` 22/22):**
+
+* Der Heist hat drei Etappen in fester Reihenfolge.
+* Etappe 1 braucht Anwesenheit: `kill_count` schiebt die Mission **nicht**
+  vor, solange Etappe 0 offen ist — gemessen `stage_index` bleibt 0.
+* Die vier Wachen aus Etappe 1 erfüllen Etappe 2 **nicht** (anderes Objective,
+  und der Startwert deckt den Rest).
+* Die letzte Etappe schließt ab, zahlt 1 450 € **genau einmal** und setzt den
+  Etappenzähler zurück.
+* Etappenstand überlebt Speichern/Laden; eine abgeschlossene Mission nicht.
+* Eine Mission ohne `stages` verhält sich wie vorher.
+* HUD zeigt „(2 / 3)" und springt auf „(3 / 3)".
+* `test_jede_mission_hat_vollstaendige_felder` prüft Pflichtfelder jetzt auch
+  **in jeder Etappe** — eine Etappe ohne `objective_value` würde sonst still
+  als Ziel 1 gelten und sofort erfüllen.
+* `test_ziele_liegen_an_der_echten_stelle` rechnet die Turmkoordinaten
+  (52.520815, 13.409419) gegen die Projektion aus der README nach.
+
+**Dabei ein Datenfehler gefunden, der schon vorher da war:**
+`fernsehturm_heist` hieß „Turmwache" und die Etappe „Zum Turm" — das Ziel
+stand aber bei (4, 1, −6), also **283 m daneben auf dem Alex**. Kein Test
+prüfte Missionsziele gegen die echte Lage; `test_missionen_liegen_in_der_spielwelt`
+fragt nur, ob das Ziel in einem gültigen Chunk liegt, und das trifft auf den
+Alex zu. Korrigiert auf **(−279, 1, 79)**, den echten Turm.
+
+**Suite: 525 Tests / 514 grün / 11 skipped / 17 003 Asserts.**
+
+---
+
 ## 3. Bewusst NICHT geplant
 
 * **Multiplayer.** Kein Bedarf, und die Physik-Architektur (Jolt, Ragdolls,
@@ -738,11 +811,10 @@ Texturen, LOD2-Bake, `test_gang_zum_bahnsteig_ist_begehbar`) — geprüft durch
     CC0 über `asset_fetch.py --targets pbr_berlin`. Vorher: nur prozedurale
     256-px-Kacheln **ohne Normal** — gemessen `normal_enabled=false` auf
     Boden, Pflaster und Fassade.
-12. **3.6 Missionen: Sequenzen für Heists** — das Missionssystem kann jetzt
-    Ereignisse (`ride_transit`, `survive_wanted`, `earn_money`) und Zustände
-    (`recruit_gang`), aber keine mehrstufigen Ketten mit Bedingungen zwischen
-    den Schritten. Das ist die Voraussetzung für Heists und der nächste
-    sinnvolle Schritt.
+12. ~~**3.6 Missionen: Sequenzen für Heists**~~ — **erledigt**: `stages` im
+    JSON, streng sequenziell, mit Startwert je Etappe gegen vorab erfüllte
+    Zähler. `fernsehturm_heist` ist eine dreistufige Kette, Etappenstand
+    überlebt F9, HUD nennt „Etappe 2 von 3". 8 neue Tests.
 13. **2.3 / 2.4** — Aufräumen und Daten, wenn Kapazität da ist.
 
 Jeder Punkt wird erst begonnen, wenn der vorherige **gemessen** abgenommen ist.

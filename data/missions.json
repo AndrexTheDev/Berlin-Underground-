@@ -156,12 +156,36 @@
       "id": "fernsehturm_heist",
       "title": "Turmwache",
       "briefing": "Die Sicherheit am Fernsehturm wird nervoes. Raeume vier von ihnen aus dem Weg.",
-      "objective": "kill_count",
-      "objective_value": 4,
+      "stages": [
+        {
+          "title": "Zum Turm",
+          "objective": "reach",
+          "objective_value": 1,
+          "target_pos": [
+            -278.9,
+            1,
+            78.7
+          ],
+          "target_radius": 40.0,
+          "hint": "Geh zum Fernsehturm, bevor der Sicherheitsdienst Alarm ausloest."
+        },
+        {
+          "title": "Wachen raeumen",
+          "objective": "kill_count",
+          "objective_value": 4,
+          "hint": "Vier Wachen am Eingang. Danach ist der Weg ins Innere frei."
+        },
+        {
+          "title": "Rauskommen",
+          "objective": "survive_wanted",
+          "objective_value": 1,
+          "hint": "Der Alarm haengt an dir. Verliere die Fahndung, bevor du abhaust."
+        }
+      ],
       "target_pos": [
-        4,
+        -278.9,
         1,
-        -6
+        78.7
       ],
       "target_radius": 40.0,
       "reward_eur": 1450,

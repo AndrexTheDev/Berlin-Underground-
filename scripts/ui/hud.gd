@@ -68,6 +68,9 @@ func setup(p: Node3D, missions: MissionSystem, police_dir: PoliceDirector) -> vo
 		mission_system.mission_started.connect(_on_mission_started)
 		mission_system.objective_updated.connect(_on_objective_updated)
 		mission_system.mission_completed.connect(_on_mission_completed)
+		# Mehrstufige Ketten (`stages`): ohne diesen Haken blieb das HUD bei
+		# "Ziel: 1 / 1" stehen, obwohl schon die zweite Etappe lief.
+		mission_system.stage_advanced.connect(_on_stage_advanced)
 
 
 func _build_ui() -> void:
@@ -421,6 +424,31 @@ func _on_objective_updated(_id: String, progress: int, target: int) -> void:
 	if mission_system == null:
 		return
 	_hint_label.text = "Ziel: %d / %d" % [progress, target]
+
+
+## Etappenwechsel einer mehrstufigen Mission. `index` ist die NEUE Etappe
+## (0-basiert). Das HUD nennt Etappe und Ziel, damit "Ziel: 0 / 4" nicht wie
+## ein Rueckschritt aussieht.
+func _on_stage_advanced(id: String, index: int, total: int) -> void:
+	if mission_system == null:
+		return
+	var stages: Array = mission_system.call("mission_stages",
+		mission_system.get("active_mission"))
+	if index < 0 or index >= stages.size():
+		return
+	var stage: Dictionary = stages[index]
+	var title: String = String(stage.get("title", ""))
+	var target: int = int(stage.get("objective_value", 1))
+	if title == "":
+		title = "Etappe %d / %d" % [index + 1, total]
+	else:
+		title = "%s (%d / %d)" % [title, index + 1, total]
+	_hint_label.text = "%s — Ziel: 0 / %d" % [title, target]
+	# Die Missionszeile behaelt den Missionstitel, damit man nicht vergisst,
+	# WELCHER Auftrag gerade laeuft.
+	if String(_mission_label.text).begins_with("Auftrag erledigt"):
+		return
+	_mission_label.text = title
 
 
 func _on_mission_completed(mission: Dictionary) -> void:
