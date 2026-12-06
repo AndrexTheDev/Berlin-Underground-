@@ -204,6 +204,7 @@ Sekunden — genug für Tests und einen Blick auf den Startsektor.
 | `docs/MCP_NOTES.md` | Status der `@satelliteoflove/godot-mcp`-Anbindung |
 | `docs/ATTRIBUTION.md` | Attributionsblock für Auslieferung mit OSM/LoD2 |
 | `docs/AUDIT_SUITE.md` | Automatisierte Audit-Suite: was geprüft wird, echte Befunde, bewusste Nicht-Befunde |
+| `docs/VALIDATION.md` | Geometrie-Validierung der gebauten Welt: AABB, Layout, Physik, Schwellenwerte, CI |
 
 ## Struktur
 

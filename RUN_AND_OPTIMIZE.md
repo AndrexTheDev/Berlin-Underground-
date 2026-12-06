@@ -106,6 +106,20 @@ Exitcode 1 bei mindestens einem `ERROR`. Laufzeit 7,0 s für alle sechs Module.
 Aktueller Stand: 0 ERROR, 4 WARN (Wartungsschuld, keine Fehlfunktion).
 Befunde und bewusste Nicht-Befunde: `docs/AUDIT_SUITE.md`.
 
+### Geometrie-Validierung (gebaute Welt)
+
+Ergänzt die Audit-Suite um Prüfungen, die eine existierende Szene brauchen:
+Maßstäbe, Pivots, Fahrbahnblockaden, Höhensprünge, Collider, Spawn-Freiraum.
+
+```bash
+"$GODOT_BIN" --headless --path . --script res://tests/validate_world.gd
+"$GODOT_BIN" --headless --path . --script res://tests/validate_world.gd -- --verbose
+```
+
+Exitcode 1 bei mindestens einem `ERROR`. Laufzeit 1,2 s für 4 Kacheln.
+Schwellenwerte: `scripts/validation/validation_config.gd`.
+Details: `docs/VALIDATION.md`.
+
 ### Pflicht-Tests → Datei
 
 | Abnahme-Kriterium | Datei | Prüft |
