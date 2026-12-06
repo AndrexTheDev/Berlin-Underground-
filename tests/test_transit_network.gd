@@ -13,6 +13,16 @@ var _net: TransitNetwork = null
 
 
 func before_each() -> void:
+	# Autoload-Streamer ZUERST zuruecksetzen. Er stromt ab dem ersten Frame um
+	# `focus_position` (0,0) und laedt dabei auch Kacheln mit einem
+	# `_add_ground()`, das `carve_rects` noch NICHT kennt — in der Produktion
+	# baut `main._ready()` das Netz davor, im Test gibt es diese Reihenfolge
+	# nicht. Der alte Boden bleibt unter dem Test-Chunk liegen und deckt den
+	# Graben zu: gemessen (2026-12-01) traf ein Ray in die Grabmitte bei
+	# y = 0,18 auf `/root/ChunkStreamer/Chunk_-1_-3/Collision/GroundBody_25_0`,
+	# und gleich zwei Begehbarkeitstests waren rot, obwohl die Geometrie
+	# stimmte. Die Tests bauen ihre Kachel selbst und brauchen keinen Streamer.
+	ChunkStreamer.reset()
 	_net = TransitNetwork.new()
 	_net.enabled = false
 	add_child_autofree(_net)
@@ -241,17 +251,44 @@ func test_rueckweg_funktioniert() -> void:
 ## blieb auf dem Podest stehen. Hier laeuft er dieselbe Strecke in echten
 ## Physik-Frames bis zur Muendung auf dem Bahnsteig.
 func test_gang_zum_bahnsteig_ist_begehbar() -> void:
+	# Autoload-Streamer ZUERST zuruecksetzen. Er stromt ab dem ersten Frame um
+	# `focus_position` (0,0) und laedt dabei auch `Chunk_-1_-3` — und zwar mit
+	# einem `_add_ground()`, das `carve_rects` noch NICHT kennt, weil
+	# `main._ready()` das Netz erst spaeter baut. Diese alte Bodenplatte liegt
+	# dann unter dem Test-Chunk und deckt den Graben zu: gemessen (2026-12-01)
+	# traf ein Ray in die Grabmitte bei y = 0,18 auf
+	# `/root/ChunkStreamer/Chunk_-1_-3/Collision/GroundBody_25_0` statt ins
+	# Leere, und der Koerper lief ueber die Strasse (y = 1,08) statt die Rampe
+	# hinunter. Der Test baut seine Kachel selbst und braucht keinen Streamer.
+	ChunkStreamer.reset()
 	var world := Node3D.new()
 	add_child_autofree(world)
 	var net := TransitNetwork.new()
 	net.enabled = false
 	world.add_child(net)
 	net.build()
+	# Nicht der ERSTE Schacht mit Gang: seit das Netz ganz Berlin abdeckt, gibt
+	# es 208 im Radius, und der erste liegt dicht an der Kachelkante (seine
+	# 29 m lange Rampe ragt in den Nachbarchunk, den der Test nicht baut) oder
+	# am Fluss (dort schneidet `_river_spans` das Band auf). Gesucht ist ein
+	# Schacht, dessen Graben KOMPLETT in seiner Kachel liegt — dieselbe Auswahl
+	# wie in `_shaft_in_chunk()`.
+	var size: float = WorldBuilder.get_chunk_size()
 	var idx: int = -1
 	for i in net.gang_targets.size():
-		if net.gang_targets[i] != Vector2.INF:
-			idx = i
-			break
+		if net.gang_targets[i] == Vector2.INF:
+			continue
+		var cc: Vector2 = net.shaft_positions[i]["position"]
+		var ccoord: Vector2i = WorldBuilder.world_to_chunk(Vector3(cc.x, 0.0, cc.y))
+		var corg: Vector3 = WorldBuilder.chunk_to_world(ccoord.x, ccoord.y)
+		var clx: float = cc.x - corg.x
+		var clz: float = cc.y - corg.z
+		if clx < -size * 0.5 + 10.0 or clx > size * 0.5 - 40.0:
+			continue
+		if absf(clz) > size * 0.5 - 10.0:
+			continue
+		idx = i
+		break
 	assert_gte(idx, 0, "mindestens ein Schacht mit Verbindungsgang")
 	if idx < 0:
 		return
@@ -264,7 +301,7 @@ func test_gang_zum_bahnsteig_ist_begehbar() -> void:
 	var depth: float = float(acc["depth"])
 	var goal: Vector2 = net.gang_targets[idx]
 	assert_ne(goal, Vector2.INF, "Gangziel bekannt")
-	var sz: float = WorldBuilder.get_chunk_size()
+	var sz: float = size
 	var coord: Vector2i = WorldBuilder.world_to_chunk(Vector3(c.x, 0.0, c.y))
 	var org: Vector3 = WorldBuilder.chunk_to_world(coord.x, coord.y)
 	var cs := Node3D.new()
@@ -296,6 +333,17 @@ func test_gang_zum_bahnsteig_ist_begehbar() -> void:
 		if body.global_position.y < -3.0:
 			break
 	assert_lt(best_y, -2.5, "Rampe fuehrt unter die Strasse")
+	# Podest- und Gangmasse aus der Schachtgeometrie ableiten statt sie zu
+	# raten: `run` haengt an `depth` (RAMP_SLOPE 0,34), das Podest ist 2,4 m
+	# lang und beginnt am Rampenfuss. Vorher standen hier feste 28,6/29,6 —
+	# die stammen von der 1,5-km-Geometrie mit 9 m tiefen Schaechten und
+	# passen bei `depth = 5,0` (run 14,7) nicht mehr: das Podest endet bei
+	# 19,4, die Stirnwand steht bei 19,5. Der Koerper lief deshalb bis 19,8
+	# in die Wand und die Gangetappe startete 10 m hinter ihrem Anfang.
+	var entrance_x: float = TransitNetwork.SHAFT_HALF_WIDTH + 0.6
+	var run: float = maxf(depth / TransitNetwork.RAMP_SLOPE, 4.0)
+	var landing_len: float = 2.4
+	var landing_end: float = entrance_x + run + landing_len
 	# Etappe 1: weiter die Rampe hinunter bis zum Fuss (nur +X). Wer sofort
 	# diagonal zum Gangziel steuert, drueckt in die Schachtwand und bleibt
 	# stehen (gemessen: y = -2,75, genau die Rampenoberflaeche).
@@ -306,17 +354,22 @@ func test_gang_zum_bahnsteig_ist_begehbar() -> void:
 		body.move_and_slide()
 		await get_tree().physics_frame
 		best_y = minf(best_y, body.global_position.y)
-		# Am Podest anhalten, NICHT weiterlaufen: das Podest endet bei
-		# Schacht+29,2, dahinter liegt die Stirnwand.
-		if body.global_position.x > c.x + 28.6:
+		# Am Podest anhalten, NICHT weiterlaufen: dahinter liegt die Stirnwand.
+		# Ihre Vorderkante liegt bei `landing_end + 0.2`, die Kapsel (r = 0,4)
+		# kommt also nur bis `landing_end - 0.2`. Weiter zu zielen hiesse,
+		# gegen die Wand zu laufen und die Etappe 2 von dort zu starten.
+		if body.global_position.x > c.x + landing_end - 0.4:
 			break
 	assert_lt(best_y, -depth + 1.0, "Rampe fuehrt bis auf Podestniveau")
-	assert_gt(body.global_position.x - c.x, 28.6, "Koerper steht auf dem Podest")
-	# Etappe 2: erst geradeaus auf die Podestmitte (x = Schacht + 29,6), dann
-	# in den Gang. Wer sofort schraeg steuert, drueckt gegen die Wand neben
-	# der Muendung (gemessen: blieb bei z = 1,0 m statt durchzulaufen).
+	# Podest ist ab dem Rampenfuss begehbar — nicht erst an seinem Ende. Die
+	# alte Schwelle (28,6) war laenger als das Podest bei `depth = 5` (19,4).
+	assert_gt(body.global_position.x - c.x, entrance_x + run,
+		"Koerper steht auf dem Podest")
+	# Etappe 2: erst geradeaus auf die Podestmitte, dann in den Gang. Wer
+	# sofort schraeg steuert, drueckt gegen die Wand neben der Muendung
+	# (gemessen: blieb bei z = 1,0 m statt durchzulaufen).
 	var start_z: float = body.global_position.z
-	var mid_x: float = c.x + 29.6
+	var mid_x: float = c.x + entrance_x + run + landing_len * 0.5
 	for i in 120:
 		var dx: float = mid_x - body.global_position.x
 		body.velocity.x = signf(dx) * 2.0 if absf(dx) > 0.15 else 0.0
@@ -356,7 +409,16 @@ func test_gang_zum_bahnsteig_ist_begehbar() -> void:
 		"Koerper erreicht das Bahnsteigniveau (gemessen %.2f, Ziel %.2f)"
 		% [best_y, -depth])
 	var travelled: float = absf(body.global_position.z - start_z)
-	assert_gt(travelled, 20.0, "Koerper laeuft den Gang entlang (%.1f m)" % travelled)
+	# Ganglaenge aus der Geometrie, nicht geraten: die Strecke laeuft vom
+	# Rampenfuss bis zur Bahnsteigachse. Die Schleife oben bricht bei
+	# `distance_to(goal) < 5,0` ab, also bleiben mindestens `walk - 5,0` Meter
+	# uebrig. Die alte Festschwelle 20,0 war knapp daneben: bei `depth = 5,0`
+	# ist der Gang nur 24,8 m lang, der Koerper kam auf 19,8 m und der Test
+	# war rot, obwohl er am Ziel stand.
+	var foot := Vector2(c.x + entrance_x + run + landing_len, c.y)
+	var walk_len: float = foot.distance_to(goal)
+	assert_gt(travelled, walk_len - 6.0,
+		"Koerper laeuft den Gang entlang (%.1f von %.1f m)" % [travelled, walk_len])
 	assert_lt(Vector2(body.global_position.x, body.global_position.z).distance_to(goal),
 		6.0, "Koerper erreicht die Bahnsteigmuendung")
 

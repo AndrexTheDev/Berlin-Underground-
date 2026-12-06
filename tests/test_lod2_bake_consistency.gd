@@ -13,18 +13,24 @@ extends GutTest
 const ChunkAssets := preload("res://tests/chunk_assets.gd")
 const CHUNK_DIR := "res://worlds/chunks/"
 const GEOJSON_PATH := "res://data/lod2_buildings.geojson"
-# Massgeblich ist `world_builder.gd` (CHUNK_SIZE 150, 10x10 -> WORLD_HALF 750).
-# Hier standen frueher 100 / 500 — also eine 1-km-Welt, die es nicht gibt. Diese
-# falschen Konstanten waren der Grund, warum der 75-m-Versatz der LoD2-Gebaeude
-# nie auffiel: der Chunk, in den der Test ein Gebaeude rechnete, war ohnehin
-# ein anderer als der, in den der Bake es schrieb.
-const CHUNK_SIZE := 150.0
-const WORLD_HALF := 750.0
-## Chunk-Mitte in Weltkoordinaten — Spiegel von `chunk_to_world()`.
+# Massgeblich ist `world_builder.gd`. Hier standen die Zahlen abgeschrieben
+# (erst 100 / 500 = 1-km-Welt, dann 150 / 750 = 1,5-km-Welt), und beide waren
+# irgendwann falsch: seit dem 1:1-Umbau ist CHUNK_SIZE 250 und WORLD_HALF
+# 21 750. Der Test rechnete dann Gebaeude in Nachbar-Chunks und meldete 511
+# "Gebaeude ausserhalb ihrer Platte", die alle korrekt lagen.
+#
+# Gemessen wird jetzt gegen `WorldBuilder` selbst — die Zahlen koennen nicht
+# mehr auseinanderlaufen.
+const CHUNK_SIZE: float = WorldBuilder.CHUNK_SIZE
+const WORLD_HALF: float = WorldBuilder.WORLD_HALF
+
+
+## Chunk-Mitte in Weltkoordinaten. `WorldBuilder.chunk_to_world()` liefert die
+## Mitte direkt (Chunk (0,0) deckt ±125 m), die fruehere Formel
+## `(cx - 5) * CHUNK + CHUNK/2` galt nur fuer das alte 10x10-Gitter.
 func _chunk_centre(cx: int, cy: int) -> Vector2:
-	return Vector2(
-		(float(cx) - 5.0) * CHUNK_SIZE + CHUNK_SIZE * 0.5,
-		(float(cy) - 5.0) * CHUNK_SIZE + CHUNK_SIZE * 0.5)
+	var p: Vector3 = WorldBuilder.chunk_to_world(cx, cy)
+	return Vector2(p.x, p.z)
 
 
 func _lod2_chunks() -> Dictionary:
@@ -44,8 +50,9 @@ func _lod2_chunks() -> Dictionary:
 			zs.append(float(point[1]))
 		var wx: float = (float(xs.min()) + float(xs.max())) * 0.5
 		var wz: float = (float(zs.min()) + float(zs.max())) * 0.5
-		var cx: int = int(floor((wx + WORLD_HALF) / CHUNK_SIZE))
-		var cy: int = int(floor((wz + WORLD_HALF) / CHUNK_SIZE))
+		var coord: Vector2i = WorldBuilder.world_to_chunk(Vector3(wx, 0.0, wz))
+		var cx: int = coord.x
+		var cy: int = coord.y
 		out[Vector2i(cx, cy)] = int(out.get(Vector2i(cx, cy), 0)) + 1
 	return out
 
@@ -294,14 +301,20 @@ func test_jeder_grundriss_hat_ein_gebaeude_darauf() -> void:
 		# 13 der 132 Grundrisse in der Welt, 119 bleiben.
 		if _is_river(wx, wz) or _is_plaza(wx, wz):
 			continue
-		var cx: int = int(floor((wx + WORLD_HALF) / CHUNK_SIZE))
-		var cy: int = int(floor((wz + WORLD_HALF) / CHUNK_SIZE))
-		if cx < 0 or cx >= 10 or cy < 0 or cy >= 10:
-			continue
+		var coord: Vector2i = WorldBuilder.world_to_chunk(Vector3(wx, 0.0, wz))
+		var cx: int = coord.x
+		var cy: int = coord.y
+		# Frueher stand hier `cx/cx >= 10` — das war das 10x10-Sample des
+		# Bakes, nicht die Welt. Bei 174 Kacheln gibt es Chunks in jeder
+		# Richtung. Geprueft wird jetzt, was tatsaechlich gebacken ist: der
+		# Bake deckt nur einen Ausschnitt ab, und fuer Grundrisse ohne GLB
+		# kann der Test keine Aussage treffen.
 		var key: Vector2i = Vector2i(cx, cy)
 		if not nodes_cache.has(key):
 			var path: String = CHUNK_DIR + ("chunk_%d_%d.glb" % [cx, cy])
 			nodes_cache[key] = _glb_nodes(path) if ResourceLoader.exists(path) else {}
+		if (nodes_cache[key] as Dictionary).is_empty():
+			continue
 		var nodes: Dictionary = nodes_cache[key]
 		var centre: Vector2 = _chunk_centre(cx, cy)
 		var local: Vector2 = Vector2(wx - centre.x, wz - centre.y)

@@ -83,6 +83,11 @@ func test_materials_carry_albedo_and_normal_texture() -> void:
 		for mi in _collect_meshes(root):
 			if mi.mesh.get_surface_count() == 0:
 				continue
+			# Wasser ist die EINE bewusste Ausnahme: es soll glatt und
+			# spiegelfrei sein, eine Steintextur darauf waere falsch. Es hat
+			# einen Farbfaktor (0,06 / 0,14 / 0,23) und roughness 0,08.
+			if String(mi.name).begins_with("Water"):
+				continue
 			var mat: Material = mi.mesh.surface_get_material(0)
 			total += 1
 			if not (mat is StandardMaterial3D):

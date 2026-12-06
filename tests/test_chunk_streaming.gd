@@ -1,7 +1,8 @@
 extends GutTest
 ## Abnahme-Test 1: Bewegung ueber 5 Chunks, konstante Node-Zahl, kein Leak.
 
-const CHUNK: float = 150.0
+## Aus `WorldBuilder`, nicht als Zahl: stand hier als 150,0 (alte Welt).
+const CHUNK: float = WorldBuilder.CHUNK_SIZE
 
 var _tree: SceneTree
 var _rig: Node3D

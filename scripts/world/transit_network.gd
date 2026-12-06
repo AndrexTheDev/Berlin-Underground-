@@ -560,14 +560,22 @@ func _build_shaft_geometry(x: float, z: float, depth: float, kind: String,
 			# mehr, damit der Gang nach +-Z offen ist.
 			# Schnitt erst HINTER dem Rampenende: sonst fehlt die Wand
 			# mitten im Abstieg und man faellt seitlich in den Graben.
+			# Wandhoehe = Graben+Tiefe, Oberkante GENAU auf Strassenniveau.
+			#
+			# Vorher war die Wand `depth + 1.2` hoch und sass bei
+			# `-depth * 0.5 + 0.6` — ihre Oberkante lag damit **1,2 m ueber**
+			# der Strasse. Der Spieler lief oben auf der 0,3 m breiten
+			# Wandkrone ueber den Graben, statt die Rampe hinunterzugehen
+			# (gemessen: y = 1,08 ueber die ganze Grabenbreite, "Rampe fuehrt
+			# unter die Strasse" 0,00 statt -2,5).
 			var cut: float = entrance_x + run + 0.2
-			wall_box.size = Vector3(cut, depth + 1.2, 0.3)
-			wall.position = Vector3(cut * 0.5, -depth * 0.5 + 0.6,
+			wall_box.size = Vector3(cut, depth, 0.3)
+			wall.position = Vector3(cut * 0.5, -depth * 0.5,
 				side * (SHAFT_HALF_WIDTH + 0.15))
 		else:
-			wall_box.size = Vector3(end_x + SHAFT_HALF_WIDTH + 8.0, depth + 1.2, 0.3)
+			wall_box.size = Vector3(end_x + SHAFT_HALF_WIDTH + 8.0, depth, 0.3)
 			wall.position = Vector3((end_x + SHAFT_HALF_WIDTH) * 0.5,
-				-depth * 0.5 + 0.6, side * (SHAFT_HALF_WIDTH + 0.15))
+				-depth * 0.5, side * (SHAFT_HALF_WIDTH + 0.15))
 		wall.shape = wall_box
 		body.add_child(wall)
 	# e) Stirnwand am Ende des Podests. Sie bleibt AUCH mit Gang: der Gang geht

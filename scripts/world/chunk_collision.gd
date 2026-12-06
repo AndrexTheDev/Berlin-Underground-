@@ -33,6 +33,9 @@ const GROUND_THICKNESS: float = 0.4
 ## ihre Kruemmung auf 25 m weit unter 1 m) und ergibt 10 Streifen x 4 Baender
 ## = 40 Boxen im Normalfall.
 const GROUND_STRIP: float = 25.0
+## Breite eines Wasserstreifens in X (m). Die Spree wandert bei 1:1 um bis zu
+## 333 m je Kachel — ein Balken ueber die ganze Breite liegt daneben.
+const WATER_STRIP: float = 10.0
 ## Das Deck ragt ueber das Wasser hinaus bis aufs Ufer.
 const BRIDGE_DECK_OVERHANG: float = 6.0
 ## Rechtecke (Weltkoordinaten), in denen KEIN Boden liegt: die Zugangsgraeben
@@ -348,27 +351,43 @@ static func _add_ground_span(parent: Node3D, x_span: Vector2, z_span: Vector2,
 ## Wasserflaeche (WATER_Y) und Brueckendecks (BRIDGE_Y) als Kollision.
 static func _add_water(parent: Node3D, origin: Vector2, chunk_size: float) -> int:
 	var half: float = chunk_size * 0.5
-	# Bei 1:1 ist die Spree keine Gerade in X mehr. Die Wasserflaeche wird
-	# deshalb streifenweise gesetzt: je 10-m-Streifen in X die Spree-Mitte an
-	# dieser Stelle. Vorher war es EIN Balken ueber die ganze Chunkbreite, und
-	# auf dem maandernden Fluss lag er halb ueber Land.
-	var mid_x: float = origin.x
-	var center: float = WorldBuilder.river_center_z(mid_x) - origin.y
+	# Bei 1:1 ist die Spree keine Gerade in X. Gemessen (2026-12-01): zwischen
+	# x = -125 und x = +125 wandert die Flussmitte um 333 m. Ein einziger Balken
+	# ueber die ganze Chunkbreite, ausgerichtet an `river_center_z(origin.x)`,
+	# liegt deshalb an den Chunkraendern bis zu 160 m neben dem Fluss — das
+	# Wasser war dort, wo es keins gibt, und fehlte, wo der Fluss ist.
+	# Gemessen ueber einen Ray in der Flussmitte bei x = -120: kein Treffer,
+	# die Wasserbox lag 160 m noetig daneben (z -721..-611 statt -827).
+	#
+	# Deshalb streifenweise: je WATER_STRIP Metern in X eine eigene Box an der
+	# dortigen Flussmitte. 10 m ist fein genug (Fluss 110 m breit, Kruemmung
+	# auf 10 m unter 13 m) und ergibt hoechstens 25 Boxen je Chunk — nur in
+	# Chunks, die den Fluss ueberhaupt beruehren.
 	var half_river: float = WorldBuilder.river_width() * 0.5
-	if center + half_river < -half or center - half_river > half:
-		return 0
-	var body := StaticBody3D.new()
-	body.name = "WaterBody"
-	body.collision_layer = STATIC_LAYER
-	body.collision_mask = 0
-	var shape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(chunk_size, GROUND_THICKNESS, half_river * 2.0)
-	shape.shape = box
-	shape.position = Vector3(0.0, WorldBuilder.WATER_Y - GROUND_THICKNESS * 0.5, center)
-	body.add_child(shape)
-	parent.add_child(body)
-	return 1
+	var added: int = 0
+	var strips: int = int(ceil(chunk_size / WATER_STRIP))
+	for i in strips:
+		var local_x0: float = -half + i * WATER_STRIP
+		var local_x1: float = minf(local_x0 + WATER_STRIP, half)
+		var mid_x: float = origin.x + (local_x0 + local_x1) * 0.5
+		var center: float = WorldBuilder.river_center_z(mid_x) - origin.y
+		# Streifen ausserhalb: der Fluss beruehrt diese Kachel dort nicht.
+		if center + half_river < -half or center - half_river > half:
+			continue
+		var body := StaticBody3D.new()
+		body.name = "WaterBody_%d" % i
+		body.collision_layer = STATIC_LAYER
+		body.collision_mask = 0
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(local_x1 - local_x0, GROUND_THICKNESS, half_river * 2.0)
+		shape.shape = box
+		shape.position = Vector3((local_x0 + local_x1) * 0.5,
+			WorldBuilder.WATER_Y - GROUND_THICKNESS * 0.5, center)
+		body.add_child(shape)
+		parent.add_child(body)
+		added += 1
+	return added
 
 
 ## Brueckendecks als Kollision — aus DENSELBEN Rechtecken, die

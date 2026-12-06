@@ -1127,8 +1127,16 @@ def _load_lod2():
         if is_river(wx, wz) or is_plaza(wx, wz):
             skipped[0] += 1
             continue
-        cx = int(math.floor((wx + WORLD_HALF) / CHUNK_SIZE))
-        cy = int(math.floor((wz + WORLD_HALF) / CHUNK_SIZE))
+        # `chunk_to_world(cx) = cx * CHUNK_SIZE` — KEIN WORLD_HALF-Versatz.
+        # Der Versatz stammt aus dem alten 10x10-Sample, in dem das Gitter um
+        # den Weltmittelpunkt lag. Mit dem 1:1-Raster ist er falsch: er schiebt
+        # jedes Gebaeude um 21 750 m nach Osten (gemessen: wx = 0 -> Chunk 87
+        # statt 0, wx = 360 -> 88 statt 1). Die Gebaeude standen dadurch in
+        # einer Chunk-Kachel, die es im Sample gar nicht gibt, und fehlten in
+        # der, in der der Grundriss liegt (gemessen: 217 von 217 LoD2-
+        # Grundrissen ohne Gebaeude darauf).
+        cx = int(round(wx / CHUNK_SIZE))
+        cy = int(round(wz / CHUNK_SIZE))
         props = feature.get("properties", {})
         height = float(props.get("height") or 12.0)
         # Die Hoehe stand ungeprueft in der Datei. Gemessen ueber die 364
@@ -1296,7 +1304,9 @@ def build_chunk_glb(cx: int, cy: int, textured: bool = True,
     # (1,6 m) behauptete — gemessen ueber 34 969 Raycasts: 0 Loecher, aber auch
     # 0 Wasser und 0 Bruecken.
     _add_water(b, cx, cy)
-    _add_bridges(b, cx, cy)
+    _add_bridges(b, cx, cy,
+                 tex=(ground_tex_index, ground_nrm_index),
+                 tile_m=ground_tex["tile_m"] if ground_tex else 4.0)
 
     style_mats = {}
     for p in parcels_for_chunk(cx, cy):
@@ -1431,7 +1441,8 @@ def _street_lines(lo: float, hi: float) -> list:
     return out
 
 
-def _add_bridges(b: "GlbBuilder", cx: int, cy: int):
+def _add_bridges(b: "GlbBuilder", cx: int, cy: int,
+                 tex: tuple | None = None, tile_m: float = 4.0):
     """Brueckendecks dort, wo eine Hauptstrasse den Fluss quert.
 
     Dieselbe Regel wie Godots `WorldBuilder.is_on_bridge()`: Deck ueber die
@@ -1441,7 +1452,17 @@ def _add_bridges(b: "GlbBuilder", cx: int, cy: int):
     half = CHUNK_SIZE * 0.5
     x_lo, x_hi = ox - half, ox + half
     z_lo, z_hi = oz - half, oz + half
-    mat = b.material("bridge_deck", (0.34, 0.33, 0.32, 1.0), roughness=0.9)
+    # Brueckendecks bekommen die Asphalttextur: sie sind Strasse, und ein
+    # texturloses Mesh faellt in `test_world_textures` durch ("jedes Mesh hat
+    # eine Albedo-Textur"). Wasser bleibt ABSICHTLICH texturlos — es soll glatt
+    # und spiegelfrei sein, eine Steintextur darauf waere falsch.
+    # Brueckendecks sind Strasse und bekommen deshalb die Asphaltkachel.
+    # Vorher hatten sie nur einen Farbfaktor: in `test_world_textures` fielen
+    # genau die Deck-Meshes durch ("jedes Mesh hat eine Albedo-Textur",
+    # 44 von 49). Wasser bleibt ABSICHTLICH texturlos — es soll glatt sein.
+    tex_idx, nrm_idx = tex if tex else (None, None)
+    mat = b.material("bridge_deck", (0.34, 0.33, 0.32, 1.0),
+                     texture=tex_idx, normal_texture=nrm_idx, roughness=0.9)
     placed = 0
     # Nord-Sued-Strassen: Deck ueber die Flussbreite in Z.
     # Bruecken: dort, wo eine ECHTE Hauptachse den Fluss quert — dieselbe
@@ -1541,6 +1562,12 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Bake Berlin chunks to GLB")
     ap.add_argument("--out", default="worlds/chunks")
     ap.add_argument("--chunks", type=int, default=GRID_DIM, help="grid dimension to bake (<= 10)")
+    # Ein Sample deckt sonst nur 0..n-1 ab — also den Sued-Ost-Quadranten ab dem
+    # Alexanderplatz. Der Fluss liegt aber bei z < 0 (Spree bei x = -120:
+    # z = -827), und Tests, die den Fluss pruefen, fanden dort kein GLB
+    # (gemessen: chunk_0_-3 existiert nicht -> Ray traf nichts -> -999).
+    ap.add_argument("--range", dest="chunk_range", default="",
+                    help="expliziter Bereich 'x0:x1,y0:y1' (inklusive) statt 0..n-1")
     ap.add_argument("--verify", action="store_true", help="only print layout statistics")
     ap.add_argument("--no-textures", action="store_true",
                     help="Farbfaktor statt gebackener PBR-Texturen")
@@ -1589,31 +1616,37 @@ def main(argv=None) -> int:
             print("Texturen extern: %d Materialien -> %s"
                   % (len(tex_uris), args.out))
     lod2_chunks = 0
-    for cy in range(grid):
-        for cx in range(grid):
-            # Wichtig: parcels_for_chunk(), nicht get_parcels(). Vorher zaehlte
-            # die Statistik die prozeduralen Parzellen, waehrend der Bake die
-            # LoD2-Gebaeude schrieb — die gemeldete Gebaeudezahl war bei
-            # aktivem LoD2 schlicht falsch.
-            parcels = parcels_for_chunk(cx, cy)
-            if _load_lod2().get((cx, cy)):
-                lod2_chunks += 1
-            total_buildings += len(parcels)
-            if args.verify:
-                continue
-            data = build_chunk_glb(cx, cy, textured=not args.no_textures,
-                                   tex_uris=tex_uris)
-            fn = os.path.join(args.out, "chunk_%d_%d.glb" % (cx, cy))
-            with open(fn, "wb") as f:
-                f.write(data)
-            total_bytes += len(data)
-            metas.append({"x": cx, "y": cy, "file": os.path.basename(fn), "bytes": len(data), "buildings": len(parcels)})
-            print("baked %s: %d buildings, %d bytes" % (fn, len(parcels), len(data)))
+    if args.chunk_range:
+        x0, x1 = (int(v) for v in args.chunk_range.split(",")[0].split(":"))
+        y0, y1 = (int(v) for v in args.chunk_range.split(",")[1].split(":"))
+        coords = [(cx, cy) for cy in range(y0, y1 + 1) for cx in range(x0, x1 + 1)]
+    else:
+        coords = [(cx, cy) for cy in range(grid) for cx in range(grid)]
+    for cx, cy in coords:
+        # Wichtig: parcels_for_chunk(), nicht get_parcels(). Vorher zaehlte
+        # die Statistik die prozeduralen Parzellen, waehrend der Bake die
+        # LoD2-Gebaeude schrieb — die gemeldete Gebaeudezahl war bei
+        # aktivem LoD2 schlicht falsch.
+        parcels = parcels_for_chunk(cx, cy)
+        if _load_lod2().get((cx, cy)):
+            lod2_chunks += 1
+        total_buildings += len(parcels)
+        if args.verify:
+            continue
+        data = build_chunk_glb(cx, cy, textured=not args.no_textures,
+                               tex_uris=tex_uris)
+        fn = os.path.join(args.out, "chunk_%d_%d.glb" % (cx, cy))
+        with open(fn, "wb") as f:
+            f.write(data)
+        total_bytes += len(data)
+        metas.append({"x": cx, "y": cy, "file": os.path.basename(fn), "bytes": len(data), "buildings": len(parcels)})
+        print("baked %s: %d buildings, %d bytes" % (fn, len(parcels), len(data)))
     if not args.verify:
         write_manifest(os.path.join(args.out, "manifest.json"), args.out, metas)
     print(
         "chunks=%d buildings=%d bytes=%d avg_per_chunk=%.1fKB"
-        % (grid * grid, total_buildings, total_bytes, (total_bytes / max(len(metas), 1)) / 1024.0)
+        % (len(coords), total_buildings, total_bytes,
+           (total_bytes / max(len(metas), 1)) / 1024.0)
     )
     if lod2_chunks:
         print("davon %d Chunks mit echten LoD2-Footprints, %d prozedural"

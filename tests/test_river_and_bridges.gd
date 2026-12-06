@@ -13,7 +13,10 @@ extends GutTest
 ## Der Test haelt die Kette "ground_height() == Kollision == Mesh" fest.
 
 const ChunkAssets := preload("res://tests/chunk_assets.gd")
-const CHUNK: float = 150.0
+## NICHT als Zahl dupliziert: `CHUNK_SIZE` stand hier als 150,0 und lief nach
+## dem 1:1-Umbau (250 m) still auseinander. Die Kollision deckte dann nur 60 %
+## der Kachel ab, und der Fluss lag ausserhalb (gemessen: -999 = kein Treffer).
+const CHUNK: float = WorldBuilder.CHUNK_SIZE
 
 var _world: Node3D = null
 
@@ -126,16 +129,20 @@ func test_bridge_meshes_exist_in_the_baked_chunk() -> void:
 	var water: Array = names.filter(func(n: String) -> bool: return n.begins_with("Water"))
 	assert_gt(bridges.size(), 0, "Brueckendeck ist im GLB (%s)" % str(bridges))
 	assert_gt(water.size(), 0, "Wasserflaeche ist im GLB")
-	# Und zwar auf der Strassenachse, nicht 75 m daneben. Die Node-Position ist
-	# 0,0 (die Vertices tragen die Koordinaten), deshalb wird die Mesh-Mitte
-	# gemessen.
+	# Und zwar an der Teststelle, nicht 75 m daneben. Die Node-Position ist 0,0
+	# (die Vertices tragen die Koordinaten), deshalb wird die AABB gemessen.
+	#
+	# Gemessen wird das UEBERDECKEN, nicht die Deckmitte: die Deckmitte liegt
+	# per Konstruktion bei `line ± bridge_half_width()` (das Deck ist 21 m breit
+	# und deckt die Fahrbahn symmetrisch), und ein Vergleich der Mitte mit der
+	# Achse war um genau diese halbe Breite daneben (gemessen: Deckmitte -160,0
+	# bei Testpunkt -150,0 -> 10 m "Fehler", der keiner war).
 	var origin: Vector3 = WorldBuilder.chunk_to_world(cc.x, cc.y)
 	var found: bool = false
 	for m: MeshInstance3D in ChunkCollision.collect_meshes(inst):
 		if not String(m.name).begins_with("Bridge_X"):
 			continue
 		var aabb: AABB = m.mesh.get_aabb()
-		var line: float = origin.x + aabb.position.x + aabb.size.x * 0.5
-		if absf(line - x) < 1.0:
+		if origin.x + aabb.position.x <= x and x <= origin.x + aabb.end.x:
 			found = true
-	assert_true(found, "das Deck liegt auf der Strasse x = %.0f" % x)
+	assert_true(found, "das Deck deckt die Strasse x = %.0f ab" % x)
