@@ -332,3 +332,41 @@ func test_knochen_sync_nur_ohne_clip() -> void:
 	m.spiele_zustand("walk")
 	assert_false(m.braucht_knochen_sync(),
 		"mit Clip: AnimationPlayer treibt das Skelett, kein Override")
+
+
+func test_figur_haengt_an_der_position_nicht_an_der_reihenfolge() -> void:
+	# Fund: `_build_modell()` lief in `_ready()`, also BEVOR der Aufrufer
+	# `global_position` setzt (alle Aufrufstellen: add_child, dann Position).
+	# Der Seed war damit bei jeder Figur 0 — alle NPCs sahen gleich aus.
+	#
+	# Jetzt wird die Figur im ersten Frame nachgezogen, mit der Position als
+	# Seed. Zwei Figuren an derselben Ecke muessen dieselbe Figur bekommen,
+	# auch wenn sie in verschiedener Reihenfolge entstehen.
+	var a := HumanoidActor.new()
+	var b := HumanoidActor.new()
+	add_child_autofree(a)
+	add_child_autofree(b)
+	a.global_position = Vector3(120, 0, 45)
+	b.global_position = Vector3(120, 0, 45)
+	a.call("_figur_nachziehen")
+	b.call("_figur_nachziehen")
+	assert_eq(String(a.get("figur_id")), String(b.get("figur_id")),
+		"gleiche Position, gleiche Figur (%s / %s)" % [a.get("figur_id"), b.get("figur_id")])
+	assert_ne(String(a.get("figur_id")), "", "es wurde eine Figur gewaehlt")
+
+
+func test_verschiedene_ecken_verschiedene_figuren() -> void:
+	# Gegenprobe: sonst waere „deterministisch" trivial erfuellt.
+	var gesehen: Dictionary = {}
+	var s: GDScript = load("res://scripts/actors/humanoid_actor.gd")
+	var proben: Array[String] = []
+	for i in 6:
+		var actor = s.new()
+		add_child_autofree(actor)
+		actor.global_position = Vector3(float(i) * 137.0, 0, float(i) * 291.0)
+		actor.call("_figur_nachziehen")
+		var f: String = String(actor.get("figur_id"))
+		gesehen[f] = true
+		proben.append(f)
+	assert_gte(gesehen.size(), 3,
+		"mindestens drei verschiedene Figuren auf sechs Ecken (%s)" % [proben])

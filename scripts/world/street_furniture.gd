@@ -81,9 +81,9 @@ func build(coord: Vector2i, origin: Vector3, world: WorldBuilder) -> void:
 	}
 	_add_multi("Ampeln", _ampel_mesh(), ampeln, _ampel_material())
 	_add_ampel_lenses(ampeln, rng)
-	_add_multi("Muelleimer", _bsr_mesh(), muell, _bsr_material())
-	_add_multi("Poller", _poller_mesh(), poller, _poller_material())
-	_add_multi("Fahrradbuegel", _buegel_mesh(), buegel, _poller_material())
+	_add_multi("Muelleimer", _bsr_mesh(), muell, _bsr_material(), 140.0)
+	_add_multi("Poller", _poller_mesh(), poller, _poller_material(), 140.0)
+	_add_multi("Fahrradbuegel", _buegel_mesh(), buegel, _buegel_material(), 140.0)
 	_build_graffiti(origin, world, rng)
 
 
@@ -200,9 +200,10 @@ func _add_ampel_lenses(ampeln: Array[Transform3D], rng: RandomNumberGenerator) -
 	var rot: Array[Transform3D] = []
 	var gruen: Array[Transform3D] = []
 	for xf: Transform3D in ampeln:
-		# Linse sitzt auf 3,62 m Hoehe (Kopfmitte), 0,13 m vor der Front.
-		var vorne: Vector3 = xf.basis.z * 0.13
-		var linse := Transform3D(xf.basis, xf.origin + vorne + Vector3(0, 3.62, 0))
+		# Linse sitzt auf 3,55 m Hoehe an der Fussgaengerseite (-Z), weil die
+		# 3D-Linsen (rot/gelb/gruen) nach vorn (+Z) zur Kreuzung zeigen.
+		var hinten: Vector3 = -xf.basis.z * 0.14
+		var linse := Transform3D(xf.basis, xf.origin + hinten + Vector3(0, 3.55, 0))
 		if rng.randf() < 0.7:
 			gruen.append(linse)
 			ampel_lens_green.append(true)
@@ -370,8 +371,11 @@ func _graffiti_color(rng: RandomNumberGenerator) -> Color:
 ##
 ## `_ampel_mesh_prozedural()` bleibt als Rueckfall fuer das Thin-Repo.
 func _ampel_mesh() -> Mesh:
+	# Das Quaternius-Modell schaut ab Werk entlang +X; -90 Grad um Y dreht
+	# die Front auf +Z, sodass die Linsen exakt in Blickrichtung der Kreuzung
+	# zeigen (`_collect_ampeln` dreht `basis.z` zur Kreuzungsmitte).
 	var modell: Mesh = _bake_glb("res://assets/props/street/TrafficLight.glb",
-		AMPEL_HOEHE, "ampel_glb")
+		AMPEL_HOEHE, "ampel_glb", -PI * 0.5)
 	if modell != null:
 		return modell
 	return _ampel_mesh_prozedural()
@@ -385,6 +389,10 @@ const AMPEL_HOEHE: float = 3.95
 func _ampel_mesh_prozedural() -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Vertex-Farbe setzen, damit `_ampel_material()` (mit `albedo_color = WHITE`
+	# fuer die bunten Modelllinsen) auch den prozeduralen Rueckfall dunkel
+	# einfaerbt.
+	_set_st_color(st, Color(0.13, 0.14, 0.15))
 	# Mast: 12 statt 8 Segmente. Bei 0.07 m Radius ist das der Unterschied
 	# zwischen einem sichtbaren Achteck und einem runden Rohr.
 	_append_cylinder(st, 0.07, 3.5, Vector3(0, 1.75, 0), 12)
@@ -398,17 +406,39 @@ func _ampel_mesh_prozedural() -> Mesh:
 	# Rueckwand-Verstaerkung: gibt dem Kopf Tiefe statt einer flachen Platte.
 	_append_box(st, Vector3(0.08, 0.70, 0.06), Vector3(0, 3.55, 0.15))
 	st.generate_normals()
+	_st_use_active_color = false
 	return st.commit()
 
 
+## BSR-Mülleimer: echtes Modell (Low Poly City Kit `lixeira`, CC0, 284 Dreiecke
+## in BSR-Orange mit Sockel und Deckel) mit Fallback auf Quaternius `Trashcan`
+## bzw. den prozeduralen Zylinder.
 func _bsr_mesh() -> Mesh:
+	var modell: Mesh = _bake_glb("res://assets/props/city/lixeira.glb",
+		MUENZEIMER_HOEHE, "bsr_glb")
+	if modell != null:
+		return modell
+	modell = _bake_glb("res://assets/props/survival/Trashcan.glb",
+		MUENZEIMER_HOEHE, "bsr_glb_alt")
+	if modell != null:
+		return modell
+	return _bsr_mesh_prozedural()
+
+
+## Höhe des Mülleimers in Metern (Berliner Modell: 1.05 m mit Sockel).
+const MUENZEIMER_HOEHE: float = 1.05
+
+
+func _bsr_mesh_prozedural() -> Mesh:
 	# Orange Zylinder mit Deckel — der Berliner BSR-Mülleimer an der Laterne.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_set_st_color(st, Color(0.86, 0.36, 0.06))
 	_append_cylinder(st, 0.26, 0.78, Vector3(0, 0.39, 0), 10)
 	_append_cylinder(st, 0.28, 0.05, Vector3(0, 0.80, 0), 10)
 	_append_cylinder(st, 0.045, 0.55, Vector3(0, 0.27, 0.30), 6)
 	st.generate_normals()
+	_st_use_active_color = false
 	return st.commit()
 
 
@@ -421,9 +451,20 @@ func _poller_mesh() -> Mesh:
 	return st.commit()
 
 
+## Fahrradbuegel: echtes Modell (`bicicletario.glb`, CC0, 476 Dreiecke mit
+## Betonsockel und Buegerln) mit prozeduralem Rueckfall.
 func _buegel_mesh() -> Mesh:
+	var modell: Mesh = _bake_glb("res://assets/props/city/bicicletario.glb",
+		0.95, "buegel_glb")
+	if modell != null:
+		return modell
+	return _buegel_mesh_prozedural()
+
+
+func _buegel_mesh_prozedural() -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_set_st_color(st, Color(0.20, 0.21, 0.23))
 	# Zwei Standrohre mit 8 statt 6 Segmenten (runder) und ein Bogen oben
 	# statt eines geraden Stegs: der Berliner Fahrradbuegel ist ein U.
 	_append_cylinder(st, 0.035, 0.78, Vector3(-0.28, 0.39, 0), 8)
@@ -441,7 +482,18 @@ func _buegel_mesh() -> Mesh:
 			_tri(st, p0 + Vector3(0, 0, dz), p1 + Vector3(0, 0, dz), p1 + Vector3(0, -0.04, dz))
 			_tri(st, p0 + Vector3(0, 0, dz), p1 + Vector3(0, -0.04, dz), p0 + Vector3(0, -0.04, dz))
 	st.generate_normals()
+	_st_use_active_color = false
 	return st.commit()
+
+
+static var _st_active_color: Color = Color.WHITE
+static var _st_use_active_color: bool = false
+
+
+func _set_st_color(st: SurfaceTool, c: Color) -> void:
+	_st_active_color = c
+	_st_use_active_color = true
+	st.set_color(c)
 
 
 ## Zylinder ohne `CylinderMesh`-Node direkt in den SurfaceTool schreiben —
@@ -487,9 +539,10 @@ func _append_box(st: SurfaceTool, size: Vector3, mitte: Vector3) -> void:
 
 
 func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
-	st.add_vertex(a)
-	st.add_vertex(b)
-	st.add_vertex(c)
+	for p: Vector3 in [a, b, c]:
+		if _st_use_active_color:
+			st.set_color(_st_active_color)
+		st.add_vertex(p)
 
 
 ## Backt ein GLB-Modell zu EINEM Mesh mit Vertex-Farben.
@@ -498,15 +551,29 @@ func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 ## auf 25 Kacheln sind das 60 Ampeln und 658 Laternen. 718 eigene Nodes waeren
 ## 718 Draw Calls. Ein MultiMesh braucht aber EIN Mesh mit EINEM Material.
 ##
-## Die Quaternius-Modelle (CC0, `assets/props/street/`) bringen ihre Farbe als
-## Materialfarbe je Flaeche mit, nicht als Textur. Beim Backen wird diese Farbe
-## in die Vertex-Farbe geschrieben; das Material setzt dann
+## Die Quaternius- und City-Modelle bringen ihre Farbe als Materialfarbe je
+## Flaeche mit, nicht als Textur. Beim Backen wird diese Farbe in die
+## Vertex-Farbe geschrieben; das Material setzt dann
 ## `vertex_color_use_as_albedo`. Dadurch bleibt die Farbgebung (gruene Ampel,
-## rote Linse, gelbe Laterne) erhalten, obwohl hinterher alles ein Material ist.
+## rote Linse, gelbe Laterne, oranger BSR-Eimer) erhalten, obwohl hinterher
+## alles ein Material ist.
 ##
-## `ziel_hoehe` skaliert das Modell in Metern — die Packs sind Spielzeugmassstab
-## (Ampel 0,87 m statt 4 m).
-func _bake_glb(pfad: String, ziel_hoehe: float, cache_key: String) -> Mesh:
+## `ziel_hoehe` skaliert das Modell in Metern; `rot_y` dreht um die Hochachse
+## (z. B. -PI/2 fuer Modelle, deren Front auf +X statt +Z liegt).
+func _bake_glb(pfad: String, ziel_hoehe: float, cache_key: String,
+		rot_y: float = 0.0) -> Mesh:
+	return bake_glb(pfad, ziel_hoehe, cache_key, rot_y)
+
+
+## Backt ein GLB-Modell zu EINEM Mesh mit Vertex-Farben (statisch, damit
+## auch `chunk_generator.gd`, `park_builder.gd` und `main.gd` Modelle fuer
+## MultiMeshes/Props daraus gewinnen koennen).
+##
+## `center_xz` / `center_y` schieben den Ursprung in die AABB-Mitte (fuer
+## PhysicsProps, deren BoxShape3D um (0,0,0) zentriert liegt); ohne diese
+## Flags steht der Fuss auf y=0 (fuer Gehweg- und Parkmoebel).
+static func bake_glb(pfad: String, ziel_hoehe: float, cache_key: String,
+		rot_y: float = 0.0, center_xz: bool = false, center_y: bool = false) -> Mesh:
 	if _mesh_cache.has(cache_key):
 		return _mesh_cache[cache_key]
 	if not ResourceLoader.exists(pfad):
@@ -517,6 +584,7 @@ func _bake_glb(pfad: String, ziel_hoehe: float, cache_key: String) -> Mesh:
 	var inst: Node = ps.instantiate()
 	if inst == null:
 		return null
+	var rot_basis := Basis.IDENTITY.rotated(Vector3.UP, rot_y)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var lo: Vector3 = Vector3(1e9, 1e9, 1e9)
@@ -525,6 +593,11 @@ func _bake_glb(pfad: String, ziel_hoehe: float, cache_key: String) -> Mesh:
 		if mi.mesh == null:
 			continue
 		var xf: Transform3D = mi.transform
+		var pnode: Node = mi.get_parent()
+		while pnode != null and pnode != inst:
+			if pnode is Node3D:
+				xf = (pnode as Node3D).transform * xf
+			pnode = pnode.get_parent()
 		for s in mi.mesh.get_surface_count():
 			var arr: Array = mi.mesh.surface_get_arrays(s)
 			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
@@ -536,8 +609,8 @@ func _bake_glb(pfad: String, ziel_hoehe: float, cache_key: String) -> Mesh:
 				c = (mat as StandardMaterial3D).albedo_color
 			var order: PackedInt32Array = idx if idx.size() > 0 else PackedInt32Array(range(verts.size()))
 			for k: int in order:
-				var p: Vector3 = xf * verts[k]
-				var n: Vector3 = (xf.basis * norms[k]).normalized() \
+				var p: Vector3 = rot_basis * (xf * verts[k])
+				var n: Vector3 = (rot_basis * xf.basis * norms[k]).normalized() \
 					if norms.size() > k else Vector3.UP
 				st.set_color(c)
 				st.set_normal(n)
@@ -546,16 +619,17 @@ func _bake_glb(pfad: String, ziel_hoehe: float, cache_key: String) -> Mesh:
 				hi = Vector3(maxf(hi.x, p.x), maxf(hi.y, p.y), maxf(hi.z, p.z))
 	inst.free()
 	var mesh: ArrayMesh = st.commit()
-	# Auf Zielhoehe skalieren (Vertexdaten, damit der MultiMesh-Transform
-	# weiterhin Position und Drehung traegt).
 	var h: float = hi.y - lo.y
 	if h > 0.0001 and ziel_hoehe > 0.0:
 		var f: float = ziel_hoehe / h
+		var shift_x: float = -(lo.x + hi.x) * 0.5 if center_xz else 0.0
+		var shift_y: float = -(lo.y + hi.y) * 0.5 if center_y else -lo.y
+		var shift_z: float = -(lo.z + hi.z) * 0.5 if center_xz else 0.0
 		var scaled: Array = mesh.surface_get_arrays(0)
 		var v: PackedVector3Array = scaled[Mesh.ARRAY_VERTEX]
 		for i in v.size():
-			# Fuss bleibt bei y=0, damit die Platzierung stimmt.
-			v[i] = Vector3(v[i].x * f, (v[i].y - lo.y) * f, v[i].z * f)
+			v[i] = Vector3((v[i].x + shift_x) * f, (v[i].y + shift_y) * f,
+				(v[i].z + shift_z) * f)
 		scaled[Mesh.ARRAY_VERTEX] = v
 		var m2 := ArrayMesh.new()
 		m2.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, scaled)
@@ -568,7 +642,7 @@ static var _mesh_cache: Dictionary = {}
 
 
 func _add_multi(node_name: String, mesh: Mesh, transforms: Array[Transform3D],
-		mat: Material) -> void:
+		mat: Material, vis_end: float = 0.0) -> void:
 	if transforms.is_empty():
 		return
 	var mm := MultiMesh.new()
@@ -581,6 +655,8 @@ func _add_multi(node_name: String, mesh: Mesh, transforms: Array[Transform3D],
 	mmi.name = node_name
 	mmi.multimesh = mm
 	mmi.material_override = mat
+	if vis_end > 0.0:
+		mmi.visibility_range_end = vis_end
 	# Strassenmöbel werfen keinen Schatten: auf einer Onboard-GPU ist der
 	# Schattendurchlauf bei hunderten kleinen Objekten teurer als der Nutzen.
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -610,24 +686,30 @@ static func _material(key: String, farbe: Color, rauheit: float,
 	return mat
 
 
-## Ampel-Material: die Farbe steckt jetzt in der Vertex-Farbe des gebackenen
-## Modells (gruene/gelbe/rote Linse), deshalb `vertex_color_use_as_albedo`.
-## Bei der prozeduralen Ersatzampel greift dieselbe Einstellung — deren
-## Geometrie hat keine Vertex-Farben, dann bleibt `albedo_color` sichtbar.
+## Ampel-Material: die Farbe steckt in der Vertex-Farbe des gebackenen
+## Modells (gruene/gelbe/rote Linse, Gehaeuse) und im prozeduralen Rueckfall.
+## `albedo_color` wirkt als Multiplikator und muss weiss bleiben, sonst wuerden
+## die bunten Linsen dunkel.
 static func _ampel_material() -> StandardMaterial3D:
-	var mat: StandardMaterial3D = _material("ampel", Color(0.13, 0.14, 0.15), 0.72, 0.25)
+	var mat: StandardMaterial3D = _material("ampel", Color.WHITE, 0.72, 0.25)
 	mat.vertex_color_use_as_albedo = true
 	return mat
 
 
 static func _bsr_material() -> StandardMaterial3D:
-	# BSR-Orange, das im Stadtbild auffaellt: der einzige warme Farbtupfer im
-	# sonst grauen Gehweg.
-	return _material("bsr", Color(0.86, 0.36, 0.06), 0.55, 0.0)
+	var mat: StandardMaterial3D = _material("bsr", Color.WHITE, 0.55, 0.0)
+	mat.vertex_color_use_as_albedo = true
+	return mat
 
 
 static func _poller_material() -> StandardMaterial3D:
 	return _material("poller", Color(0.20, 0.21, 0.23), 0.65, 0.55)
+
+
+static func _buegel_material() -> StandardMaterial3D:
+	var mat: StandardMaterial3D = _material("buegel", Color.WHITE, 0.60, 0.35)
+	mat.vertex_color_use_as_albedo = true
+	return mat
 
 
 static func _graffiti_material() -> StandardMaterial3D:

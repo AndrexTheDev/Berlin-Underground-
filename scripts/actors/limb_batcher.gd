@@ -129,6 +129,11 @@ func hide_bone(bone: StringName) -> void:
 	_hidden[bone] = true
 
 
+func show_all_bones() -> void:
+	_hidden.clear()
+	sync()
+
+
 func is_hidden(bone: StringName) -> bool:
 	return _hidden.has(bone)
 

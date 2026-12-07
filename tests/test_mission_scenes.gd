@@ -9,6 +9,7 @@ var _missions: Array[Dictionary] = []
 
 
 func before_each() -> void:
+	_missions.clear()
 	var raw: String = FileAccess.get_file_as_string(MISSIONS)
 	var doc: Variant = JSON.parse_string(raw)
 	assert_true(doc is Dictionary, "missions.json lesbar")

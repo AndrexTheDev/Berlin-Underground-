@@ -27,6 +27,11 @@ func before_each() -> void:
 
 func after_each() -> void:
 	GameState.reset_session()
+	if _world != null and is_instance_valid(_world):
+		_world.queue_free()
+		_world = null
+	await get_tree().process_frame
+	await get_tree().process_frame
 
 
 func _make_prop(pos: Vector3, mass_value: float = 15.0) -> PhysicsProp3D:

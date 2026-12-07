@@ -275,17 +275,20 @@ func _night_factor() -> float:
 	return float(gs.call("night_factor"))
 
 
+const CROWD_COLORS := {
+	"berghain": Color(0.38, 0.42, 0.52),
+	"tresor": Color(0.30, 0.45, 0.70),
+	"kitkat": Color(0.72, 0.18, 0.30),
+	"kater": Color(0.78, 0.58, 0.32),
+	"sisyphos": Color(0.80, 0.48, 0.28),
+	"aboutblank": Color(0.52, 0.34, 0.72),
+}
+
+
 ## Farben je Ort: dieselbe Zuordnung wie die Fassade, damit die Menschen im
 ## Berghain kalt und im KitKat rot wirken, ohne ein zweites Farbschema.
 func _crowd_color(id: String) -> Color:
-	match id:
-		"berghain": return Color(0.38, 0.42, 0.52)
-		"tresor": return Color(0.30, 0.45, 0.70)
-		"kitkat": return Color(0.72, 0.18, 0.30)
-		"kater": return Color(0.78, 0.58, 0.32)
-		"sisyphos": return Color(0.80, 0.48, 0.28)
-		"aboutblank": return Color(0.52, 0.34, 0.72)
-		_: return Color(0.62, 0.56, 0.52)
+	return CROWD_COLORS.get(id, Color(0.62, 0.56, 0.52))
 
 
 func _counter_material() -> StandardMaterial3D:
@@ -330,6 +333,7 @@ class ActorStub extends CharacterBody3D:
 	var _phase: float = 0.0
 	## Figur-ID des geladenen Modells (leer = Platzhalter).
 	var figur: String = ""
+	var _face: FacialAnimator = null
 
 	func _ready() -> void:
 		collision_layer = 1 << 2      # Charakterkapseln (wie HumanoidActor)
@@ -356,7 +360,9 @@ class ActorStub extends CharacterBody3D:
 		if cm == null:
 			_baue_platzhalter()
 			return
-		var fid: String = String(cm.call("figur_fuer_seed", get_instance_id()))
+		# Position als Seed: stabil ueber Neuladen (siehe `humanoid_actor`).
+		var seed_wert: int = int(absf(global_position.x * 13.0 + global_position.z * 71.0))
+		var fid: String = String(cm.call("figur_fuer_seed", seed_wert))
 		if fid.is_empty():
 			_baue_platzhalter()
 			return
@@ -370,6 +376,9 @@ class ActorStub extends CharacterBody3D:
 			return
 		figur = fid
 		_mesh.add_child(inst)
+		_face = FacialAnimator.attach(inst, seed_wert)
+		if _face != null:
+			_face.trigger_happy(60.0)
 		# Tanz-Animation: das Modell bringt fuenf bewegte Clips mit, die zu
 		# einem Club passen. `torcer` (jubeln) und `comemorar` lesen sich auf
 		# der Tanzflaeche am besten; `parado` (stehen) dagegen nicht.
@@ -431,10 +440,18 @@ class ActorStub extends CharacterBody3D:
 			position += _knock_dir * delta * 2.4
 			rotation.z = lerpf(rotation.z, -1.35, delta * 6.0)
 			_mesh.position.y = lerpf(_mesh.position.y, -0.35, delta * 6.0)
+			if _face != null:
+				_face.update(delta, "hit", false)
 			return
 		_phase += delta * 2.6
 		if _mesh != null:
 			_mesh.position.y = sin(_phase) * 0.045
+		if _face != null:
+			if randf() < delta * 0.22:
+				_face.trigger_talk(randf_range(1.0, 2.4))
+			elif randf() < delta * 0.18:
+				_face.trigger_happy(randf_range(2.0, 4.0))
+			_face.update(delta, "celebrate", false)
 			_mesh.rotation.z = sin(_phase * 0.5) * 0.045
 			rotation.y += delta * 0.25 * sin(_phase * 0.3)
 

@@ -134,6 +134,26 @@ tools/vendor/
 !/assets/props/*.glb
 !/assets/props/colormap.png
 !/assets/props/Textures/*.png
+!/assets/props/street/*.glb
+!/assets/props/street/LICENSE-CC0.txt
+!/assets/props/survival/*.glb
+!/assets/props/survival/LICENSE-CC0.txt
+!/assets/props/city/*.glb
+!/assets/props/city/LICENSE-CC0.txt
+!/assets/props/quaternius/*.glb
+!/assets/props/quaternius/LICENSE-CC0.txt
+!/assets/props/kaykit/*.gltf
+!/assets/props/kaykit/*.bin
+!/assets/props/kaykit/*.png
+!/assets/props/kaykit/LICENSE-CC0.txt
+!/assets/vehicles/racing/*.glb
+!/assets/vehicles/racing/*.png
+!/assets/vehicles/racing/LICENSE-CC0.txt
+!/assets/vehicles/skate/*.glb
+!/assets/vehicles/skate/Textures/*.png
+!/assets/vehicles/skate/LICENSE-CC0.txt
+!/assets/gore/*.glb
+!/assets/gore/LICENSE-CC0.txt
 
 # Import-Metadaten bleiben auch hier draussen (Projektregel oben). Diese
 # Regeln stehen NACH den Ausnahmen, weil in .gitignore die letzte passende

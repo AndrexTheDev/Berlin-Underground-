@@ -73,15 +73,15 @@ var prop_count: int = 0
 ##   * Props werden mit ihrem Chunk freigegeben (RAM-Deckel),
 ##   * beim Zurueckkommen in einen Chunk entsteht exakt dieselbe Szene.
 const PROP_KINDS: Array[Dictionary] = [
-	{"id": &"crate", "size": Vector3(0.7, 0.7, 0.7), "mass": 18.0, "material": &"wood", "color": Color(0.45, 0.32, 0.18)},
-	{"id": &"bin", "size": Vector3(0.62, 1.0, 0.62), "mass": 26.0, "material": &"metal", "color": Color(0.16, 0.22, 0.20)},
-	{"id": &"barrel", "size": Vector3(0.55, 0.95, 0.55), "mass": 34.0, "material": &"metal", "color": Color(0.55, 0.42, 0.10), "explosive": true},
-	{"id": &"chair", "size": Vector3(0.5, 0.9, 0.5), "mass": 6.0, "material": &"plastic", "color": Color(0.30, 0.10, 0.10)},
-	{"id": &"bike", "size": Vector3(0.4, 1.0, 1.7), "mass": 12.0, "material": &"metal", "color": Color(0.12, 0.12, 0.16)},
-	{"id": &"sign", "size": Vector3(0.9, 1.6, 0.1), "mass": 9.0, "material": &"metal", "color": Color(0.75, 0.72, 0.35)},
+	{"id": &"crate", "size": Vector3(0.7, 0.7, 0.7), "mass": 18.0, "material": &"wood", "color": Color(0.45, 0.32, 0.18), "model": "res://assets/props/quaternius/Crate.glb"},
+	{"id": &"bin", "size": Vector3(0.62, 1.0, 0.62), "mass": 26.0, "material": &"metal", "color": Color(0.16, 0.22, 0.20), "model": "res://assets/props/city/lixeira.glb"},
+	{"id": &"barrel", "size": Vector3(0.55, 0.95, 0.55), "mass": 34.0, "material": &"metal", "color": Color(0.55, 0.42, 0.10), "explosive": true, "model": "res://assets/props/quaternius/Barrel.glb"},
+	{"id": &"chair", "size": Vector3(0.5, 0.9, 0.5), "mass": 6.0, "material": &"plastic", "color": Color(0.30, 0.10, 0.10), "model": "res://assets/props/quaternius/Chair_1.glb"},
+	{"id": &"bike", "size": Vector3(0.4, 1.0, 1.7), "mass": 12.0, "material": &"metal", "color": Color(0.12, 0.12, 0.16), "model": "res://assets/props/city/bicicleta.glb"},
+	{"id": &"sign", "size": Vector3(0.9, 1.6, 0.1), "mass": 9.0, "material": &"metal", "color": Color(0.75, 0.72, 0.35), "model": "res://assets/props/street/Sign_Stop.glb", "rot_y": -PI * 0.5},
 	# Benzinkanister: nicht nur Deko, sondern Nachschub fuer die brennbare Spur
 	# (`PlayerController.pickup_canister()`), aufgehoben mit E wie jeder Prop.
-	{"id": &"canister", "size": Vector3(0.34, 0.46, 0.22), "mass": 5.0, "material": &"metal", "color": Color(0.72, 0.22, 0.10)},
+	{"id": &"canister", "size": Vector3(0.34, 0.46, 0.22), "mass": 5.0, "material": &"metal", "color": Color(0.72, 0.22, 0.10), "model": "res://assets/props/survival/GasCan.glb"},
 ]
 
 
@@ -858,18 +858,32 @@ static func _prop_material(kind: Dictionary) -> StandardMaterial3D:
 	var id: StringName = kind["id"]
 	if _prop_materials.has(id):
 		return _prop_materials[id] as StandardMaterial3D
+	var mesh: Mesh = _prop_mesh(kind)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = kind["color"]
-	mat.roughness = 0.75
+	if mesh is BoxMesh:
+		mat.albedo_color = kind["color"]
+	else:
+		mat.albedo_color = Color.WHITE
+		mat.vertex_color_use_as_albedo = true
+	mat.roughness = 0.72
 	mat.metallic = 0.25 if kind["material"] == &"metal" else 0.0
 	_prop_materials[id] = mat
 	return mat
 
 
-static func _prop_mesh(kind: Dictionary) -> BoxMesh:
+static func _prop_mesh(kind: Dictionary) -> Mesh:
 	var id: StringName = kind["id"]
 	if _prop_meshes.has(id):
-		return _prop_meshes[id] as BoxMesh
+		return _prop_meshes[id] as Mesh
+	var model_path: String = String(kind.get("model", ""))
+	if not model_path.is_empty():
+		var rot_y: float = float(kind.get("rot_y", 0.0))
+		var baked: Mesh = StreetFurniture.bake_glb(
+			model_path, float((kind["size"] as Vector3).y),
+			"prop_" + String(id), rot_y, true, true)
+		if baked != null:
+			_prop_meshes[id] = baked
+			return baked
 	var box := BoxMesh.new()
 	box.size = kind["size"]
 	_prop_meshes[id] = box

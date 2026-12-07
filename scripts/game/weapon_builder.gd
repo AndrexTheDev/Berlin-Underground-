@@ -226,6 +226,42 @@ static func build_attachment(attachment_id: String) -> Node3D:
 	return root
 
 
+static func _attach_part_glb(parent: Node3D, pfad: String, ziel_laenge: float) -> bool:
+	if not ResourceLoader.exists(pfad):
+		return false
+	if not _waffen_cache.has(pfad):
+		_waffen_cache[pfad] = load(pfad) as PackedScene
+	var ps: PackedScene = _waffen_cache.get(pfad) as PackedScene
+	if ps == null:
+		return false
+	var inst: Node3D = ps.instantiate() as Node3D
+	if inst == null:
+		return false
+	var lo := Vector3(1e9, 1e9, 1e9)
+	var hi := Vector3(-1e9, -1e9, -1e9)
+	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		var xf: Transform3D = mi.transform
+		var bb: AABB = mi.mesh.get_aabb()
+		for e in 8:
+			var p: Vector3 = bb.position + bb.size * Vector3(
+				1.0 if (e & 1) else 0.0, 1.0 if (e & 2) else 0.0,
+				1.0 if (e & 4) else 0.0)
+			var w: Vector3 = xf * p
+			lo = Vector3(minf(lo.x, w.x), minf(lo.y, w.y), minf(lo.z, w.z))
+			hi = Vector3(maxf(hi.x, w.x), maxf(hi.y, w.y), maxf(hi.z, w.z))
+	var max_dim: float = maxf(hi.x - lo.x, maxf(hi.y - lo.y, hi.z - lo.z))
+	if max_dim <= 0.0001:
+		inst.free()
+		return false
+	var f: float = ziel_laenge / max_dim
+	inst.scale = Vector3.ONE * f
+	inst.position = -(lo + hi) * 0.5 * f
+	parent.add_child(inst)
+	return true
+
+
 ## Baut ein Nahkampfteil. `role` entscheidet, wo der Socket sitzt: ein Griff
 ## traegt seinen Kopf an der Spitze, ein Kopf traegt seinen Griff am Fuss.
 static func build_melee_part(part: Dictionary) -> Node3D:
@@ -248,14 +284,16 @@ static func build_melee_part(part: Dictionary) -> Node3D:
 			_cyl(root, 0.014, 1.20, Vector3.ZERO, "wood")
 			_box(root, Vector3(0.024, 0.110, 0.024), Vector3(0.0, -0.60, 0.0), "tape")
 		"part_knife":
-			_box(root, Vector3(0.010, 0.040, 0.180), Vector3(0.0, 0.0, -0.060), "steel")
-			_box(root, Vector3(0.022, 0.026, 0.090), Vector3(0.0, 0.0, 0.070), "polymer")
+			if not _attach_part_glb(root, "res://assets/weapons/knife_sharp.glb", 0.28):
+				_box(root, Vector3(0.010, 0.040, 0.180), Vector3(0.0, 0.0, -0.060), "steel")
+				_box(root, Vector3(0.022, 0.026, 0.090), Vector3(0.0, 0.0, 0.070), "polymer")
 		"part_machete":
 			_box(root, Vector3(0.012, 0.055, 0.380), Vector3(0.0, 0.0, -0.150), "steel")
 			_box(root, Vector3(0.026, 0.030, 0.120), Vector3(0.0, 0.0, 0.090), "polymer")
 		"part_hatchet":
-			_box(root, Vector3(0.014, 0.110, 0.075), Vector3(0.0, 0.0, -0.045), "steel")
-			_box(root, Vector3(0.026, 0.026, 0.180), Vector3(0.0, 0.0, 0.060), "wood")
+			if not _attach_part_glb(root, "res://assets/props/survival/Axe.glb", 0.34):
+				_box(root, Vector3(0.014, 0.110, 0.075), Vector3(0.0, 0.0, -0.045), "steel")
+				_box(root, Vector3(0.026, 0.026, 0.180), Vector3(0.0, 0.0, 0.060), "wood")
 		"part_nails":
 			_box(root, Vector3(0.100, 0.014, 0.170), Vector3.ZERO, "wood")
 			for i in 4:
@@ -266,11 +304,13 @@ static func build_melee_part(part: Dictionary) -> Node3D:
 			_box(root, Vector3(0.006, 0.006, 0.030), Vector3(-0.012, 0.0, -0.060), "steel")
 			_box(root, Vector3(0.006, 0.006, 0.030), Vector3(0.012, 0.0, -0.060), "steel")
 		"part_grenade":
-			_cyl(root, 0.026, 0.070, Vector3.ZERO, "polymer", Vector3.ZERO)
-			_box(root, Vector3(0.014, 0.020, 0.014), Vector3(0.0, 0.042, 0.0), "steel")
+			if not _attach_part_glb(root, "res://assets/weapons/grenade.glb", 0.11):
+				_cyl(root, 0.026, 0.070, Vector3.ZERO, "polymer", Vector3.ZERO)
+				_box(root, Vector3(0.014, 0.020, 0.014), Vector3(0.0, 0.042, 0.0), "steel")
 		"part_torch":
-			_cyl(root, 0.016, 0.090, Vector3.ZERO, "metal_dark")
-			_cyl(root, 0.018, 0.008, Vector3(0.0, 0.048, 0.0), "glass", Vector3.ZERO)
+			if not _attach_part_glb(root, "res://assets/props/survival/Torch.glb", 0.16):
+				_cyl(root, 0.016, 0.090, Vector3.ZERO, "metal_dark")
+				_cyl(root, 0.018, 0.008, Vector3(0.0, 0.048, 0.0), "glass", Vector3.ZERO)
 		_:
 			_box(root, Vector3(0.030, 0.030, 0.150), Vector3.ZERO, "metal_mid")
 	var socket := Marker3D.new()

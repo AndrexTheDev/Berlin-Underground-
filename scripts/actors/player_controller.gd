@@ -80,6 +80,10 @@ var _body_mesh: MeshInstance3D = null
 ## Knoten mit dem echten Charaktermodell (Scitizia, CC0).
 var _modell_root: Node3D = null
 var _spieler_modell = null
+var _muzzle_light: OmniLight3D = null
+var _muzzle_mesh: MeshInstance3D = null
+var _muzzle_timer: float = 0.0
+var _spark_particles: CPUParticles3D = null
 ## Postal-2-Mechanik "Pinkeln" (Taste Q). Optional: ohne das System laeuft das
 ## Spiel unveraendert weiter, `urination` bleibt dann null.
 var urination: UrinationSystem = null
@@ -133,6 +137,7 @@ func _build_body() -> void:
 	# `refresh_view_model()` (Waffe in der Hand) unveraendert funktioniert.
 	_modell_root = Node3D.new()
 	_modell_root.name = "Figur"
+	_modell_root.rotation.y = PI
 	add_child(_modell_root)
 	var cm: GDScript = load("res://scripts/actors/character_model.gd")
 	var figur: String = ""
@@ -140,14 +145,8 @@ func _build_body() -> void:
 		figur = String(cm.call("figur_fuer_seed", 7))
 	var geladen: bool = false
 	if cm != null and not figur.is_empty():
-		var ps: PackedScene = load("res://assets/characters/scitizia/%s.glb" % figur) as PackedScene
-		if ps != null:
-			var inst: Node3D = ps.instantiate() as Node3D
-			if inst != null:
-				inst.set_script(null)
-				_modell_root.add_child(inst)
-				_spieler_modell = cm.call("instance", _modell_root, figur, null)
-				geladen = inst.get_child_count() >= 0
+		_spieler_modell = cm.call("instance", _modell_root, figur, null)
+		geladen = _spieler_modell != null and _spieler_modell.ist_bereit()
 	# Kein Modell im Repo (Thin-Repo): Kapsel als sichtbarer Rueckfall.
 	if not geladen:
 		var mesh := MeshInstance3D.new()
@@ -207,7 +206,62 @@ func _build_camera() -> void:
 	weapon_holder = Node3D.new()
 	weapon_holder.name = "WeaponHolder"
 	camera.add_child(weapon_holder)
+	_build_muzzle_flash()
 	AudioDirector.set_listener(camera)
+
+
+func _build_muzzle_flash() -> void:
+	_muzzle_light = OmniLight3D.new()
+	_muzzle_light.name = "MuzzleLight"
+	_muzzle_light.light_color = Color(1.0, 0.78, 0.36)
+	_muzzle_light.light_energy = 0.0
+	_muzzle_light.omni_range = 9.0
+	_muzzle_light.shadow_enabled = false
+	_muzzle_light.position = VIEW_MODEL_OFFSET + Vector3(0.0, 0.06, -0.35)
+	camera.add_child(_muzzle_light)
+
+	_muzzle_mesh = MeshInstance3D.new()
+	_muzzle_mesh.name = "MuzzleStar"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.18, 0.18)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.86, 0.42, 0.92)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.74, 0.28)
+	mat.emission_energy_multiplier = 3.2
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	quad.material = mat
+	_muzzle_mesh.mesh = quad
+	_muzzle_mesh.position = VIEW_MODEL_OFFSET + Vector3(0.0, 0.06, -0.35)
+	_muzzle_mesh.visible = false
+	camera.add_child(_muzzle_mesh)
+
+	_spark_particles = CPUParticles3D.new()
+	_spark_particles.name = "ImpactSparks"
+	_spark_particles.amount = 14
+	_spark_particles.lifetime = 0.28
+	_spark_particles.one_shot = true
+	_spark_particles.explosiveness = 0.95
+	_spark_particles.spread = 48.0
+	_spark_particles.gravity = Vector3(0.0, -14.0, 0.0)
+	_spark_particles.initial_velocity_min = 3.5
+	_spark_particles.initial_velocity_max = 8.5
+	_spark_particles.particle_flag_align_y = true
+	_spark_particles.scale_amount_min = 0.02
+	_spark_particles.scale_amount_max = 0.055
+	_spark_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var smesh := QuadMesh.new()
+	smesh.size = Vector2(0.025, 0.16)
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(1.0, 0.85, 0.40)
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	smesh.material = smat
+	_spark_particles.mesh = smesh
+	_spark_particles.emitting = false
+	add_child(_spark_particles)
 
 
 ## Baut das Sichtmodell der aktuellen Waffe in die Hand. Prozedural (siehe
@@ -454,18 +508,41 @@ func _physics_process(delta: float) -> void:
 		AudioDirector.play_at(&"footstep", global_position, 0.35, 1.4)
 	_update_footstep_sound(delta)
 	move_and_slide()
+	_update_player_visual(delta)
 	# Absturzschutz: unter y = -50 wird der Spieler zurueckgesetzt (kein Softlock).
 	if global_position.y < -50.0:
 		global_position = WorldBuilder.player_spawn()
 
 
+func _update_player_visual(delta: float) -> void:
+	if _spieler_modell == null:
+		return
+	var state_id: String = "idle"
+	if current_vehicle != null:
+		state_id = "drive"
+	elif not is_on_floor():
+		state_id = "jump"
+	else:
+		var spd: float = Vector2(velocity.x, velocity.z).length()
+		if spd > 7.5:
+			state_id = "sprint"
+		elif spd > 4.2:
+			state_id = "run"
+		elif spd > 0.5:
+			state_id = "walk"
+	_spieler_modell.spiele_zustand(state_id)
+	_spieler_modell.update_face(delta, state_id, health <= 0.0)
+
+
 func _process(delta: float) -> void:
-	# Der Abkling-Timer MUSS hier laufen, nicht in `_physics_process`: die
-	# Waffe feuert in `_process`, und Godot ruft `_physics_process` nur mit
-	# fester Rate (60 Hz) auf, waehrend `_process` so oft laeuft, wie das Bild
-	# fertig wird. Stand der Timer in der Physik, feuerte eine Waffe mit
-	# 0,13 s Sollrate gemessen 3,33/s statt 7,69/s (Faktor 0,43) — und die
-	# Rate hing am Frame-Timing statt an den Waffendaten.
+	if _muzzle_timer > 0.0:
+		_muzzle_timer = maxf(_muzzle_timer - delta, 0.0)
+		var k: float = _muzzle_timer / 0.055
+		if _muzzle_light != null:
+			_muzzle_light.light_energy = 4.5 * k
+		if _muzzle_mesh != null:
+			_muzzle_mesh.visible = _muzzle_timer > 0.0
+			_muzzle_mesh.rotation.z += delta * 24.0
 	_weapon_cooldown = maxf(_weapon_cooldown - delta, 0.0)
 	if current_vehicle != null:
 		# Im Fahrzeug: Eingaben gehen ans Fahrzeug, nicht an die Waffe.
@@ -782,12 +859,24 @@ func _hurl_body(from: Vector3, target: Vector3) -> bool:
 	var cs := CollisionShape3D.new()
 	cs.shape = shape
 	body.add_child(cs)
-	var mesh_instance := MeshInstance3D.new()
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.14
-	sphere.height = 0.28
-	mesh_instance.mesh = sphere
-	body.add_child(mesh_instance)
+	var hat_grenade: bool = false
+	const GRENADE_PATH := "res://assets/weapons/grenade.glb"
+	if ResourceLoader.exists(GRENADE_PATH):
+		var ps: PackedScene = load(GRENADE_PATH) as PackedScene
+		if ps != null:
+			var gnode: Node3D = ps.instantiate() as Node3D
+			if gnode != null:
+				gnode.scale = Vector3.ONE * 1.8
+				gnode.position = Vector3(0.0, -0.12, 0.0)
+				body.add_child(gnode)
+				hat_grenade = true
+	if not hat_grenade:
+		var mesh_instance := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.14
+		sphere.height = 0.28
+		mesh_instance.mesh = sphere
+		body.add_child(mesh_instance)
 	body.collision_layer = 1 << 4
 	body.collision_mask = (1 << 0) | (1 << 1) | (1 << 2)
 	# In die Welt haengen, sonst hat der Koerper keine Physik.
@@ -843,6 +932,7 @@ func _fire() -> void:
 		"grenade":
 			sound_key = &"explosion"
 	_weapon_cooldown = cooldown
+	_trigger_muzzle_flash()
 	AudioDirector.play_at(sound_key, camera.global_position, 0.9, randf_range(0.94, 1.06))
 	_shoot_ray.force_raycast_update()
 	if not _shoot_ray.is_colliding():
@@ -883,14 +973,29 @@ func _fire() -> void:
 ## erkennen, wo er getroffen hat. Der Marker laeuft ueber den vorhandenen
 ## Decal-Pool (Ring-Buffer, fester Speicher, kein Node-Wachstum).
 ## Auf einem NPC/Prop ist der Bluteffekt zustaendig, dort kein Marker.
+func _trigger_muzzle_flash() -> void:
+	_muzzle_timer = 0.055
+	if _muzzle_light != null:
+		_muzzle_light.light_energy = 4.5
+	if _muzzle_mesh != null:
+		_muzzle_mesh.visible = true
+		_muzzle_mesh.rotation.z = randf() * TAU
+	if _spieler_modell != null and _spieler_modell.face != null:
+		_spieler_modell.update_face(0.016, "shoot", false)
+
+
 func _spawn_impact_mark(point: Vector3, normal: Vector3, collider: Object) -> void:
 	if collider is Node3D and (collider as Node3D).has_method("apply_hit"):
 		return
 	if normal.length_squared() < 0.01:
 		return
-	# Staubiger Kalksandstein/Gips: heller, trockener Einschlag.
 	GorePool.spawn_decal(point, normal, randf_range(0.09, 0.16),
 		Color(0.62, 0.60, 0.56, 0.55))
+	if _spark_particles != null and _spark_particles.is_inside_tree():
+		_spark_particles.global_position = point + normal.normalized() * 0.04
+		_spark_particles.direction = normal.normalized()
+		_spark_particles.emitting = true
+		_spark_particles.restart()
 
 
 func _melee_hit(weapon: Dictionary) -> void:
@@ -942,6 +1047,8 @@ func apply_hit(info: Dictionary) -> void:
 		urination.cancel()
 	var damage: float = float(info.get("damage", 0.0))
 	health -= damage
+	if _spieler_modell != null and _spieler_modell.face != null:
+		_spieler_modell.face.trigger_pain(0.65, info.get("direction", Vector3.BACK))
 	if health <= 0.0:
 		health = 0.0
 		GameState.player_died.emit()

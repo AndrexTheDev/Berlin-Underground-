@@ -103,10 +103,9 @@ static func apply(mat: StandardMaterial3D, set_name: String,
 	if n != null:
 		mat.normal_enabled = true
 		mat.normal_texture = n
-		# Ohne Skalierung wirkt ein Normalmap auf grossen Flaechen wie Plastik:
-		# das Korn wird gestreckt. 1.6 ist der Wert, bei dem 512 px auf einem
-		# 12-m-Chunk noch Fuge zeigen.
-		mat.normal_scale = 1.0
+		# Krausigere HL2-/Source-Reliefstaerke, damit Ziegel, Putz und Asphalt
+		# bei streifendem Sonnen- und Laternenlicht deutlich Struktur werfen.
+		mat.normal_scale = 1.48
 	var r: Texture2D = roughness(set_name)
 	if r != null:
 		# Godot liest Rauheit aus dem Kanal, den `roughness_texture_channel`

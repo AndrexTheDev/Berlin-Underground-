@@ -1,0 +1,19 @@
+Quelle: Quaternius, "Survival Pack"
+URL:    https://quaternius.com/packs/survival.html
+Abruf:  2026-12-02 / 2026-12-07 ueber den geprueften Spiegel
+        https://github.com/trebeljahr/quaternius-showcase
+        (public/glb/survival_pack/)
+
+Lizenz: CC0-1.0 (Public Domain Dedication)
+Nachweis im Spiegel: LICENSES.md, Zeile
+    | `survival_pack` | Survival Pack | CC0-1.0 | https://quaternius.com/packs/survival.html |
+
+Dateien und Verwendung:
+  Trashcan.glb      739 Dreiecke -> Reserve (gruener Parkmuelleimer)
+  GasCan.glb        Benzinkanister -> Strassen-Prop "canister"
+  FirstAidKit.glb   Reserve
+  Axe.glb           236 Dreiecke -> Nahkampfteil "part_hatchet"
+  Torch.glb         610 Dreiecke -> Nahkampfteil "part_torch"
+
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/

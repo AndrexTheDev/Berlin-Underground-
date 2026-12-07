@@ -153,11 +153,15 @@ func _make_prop(kind: String, pos: Vector3, drehung: float) -> Node3D:
 	root.rotation.y = drehung
 	match kind:
 		"crate", "kiste":
-			_add_box(root, Vector3(0.8, 0.8, 0.8), Vector3(0, 0.4, 0), "wood")
+			# Echte Holzkiste (Quaternius, CC0) statt eines Wuerfels — die
+			# haeufigste Requisite der Missionen (fuenf Szenen).
+			if not _attach_prop(root, "res://assets/props/quaternius/Crate.glb", 0.8):
+				_add_box(root, Vector3(0.8, 0.8, 0.8), Vector3(0, 0.4, 0), "wood")
 		"barrier", "absperrung":
-			_add_box(root, Vector3(1.8, 0.12, 0.12), Vector3(0, 0.95, 0), "accent")
-			_add_box(root, Vector3(0.1, 0.95, 0.1), Vector3(-0.75, 0.48, 0), "metal_mid")
-			_add_box(root, Vector3(0.1, 0.95, 0.1), Vector3(0.75, 0.48, 0), "metal_mid")
+			if not _attach_prop(root, "res://assets/props/quaternius/Fence.glb", 0.95):
+				_add_box(root, Vector3(1.8, 0.12, 0.12), Vector3(0, 0.95, 0), "accent")
+				_add_box(root, Vector3(0.1, 0.95, 0.1), Vector3(-0.75, 0.48, 0), "metal_mid")
+				_add_box(root, Vector3(0.1, 0.95, 0.1), Vector3(0.75, 0.48, 0), "metal_mid")
 		"car", "fahrzeug":
 			# Echtes Modell statt fuenf Quadern. Faellt bei fehlenden Assets
 			# auf die alte Kastenform zurueck, damit die Mission auch im
@@ -172,10 +176,68 @@ func _make_prop(kind: String, pos: Vector3, drehung: float) -> Node3D:
 			if not _attach_vehicle(root, "truck", rng):
 				_add_box(root, Vector3(2.0, 1.0, 5.0), Vector3(0, 0.8, 0), "metal_dark")
 		"dumpster", "container":
-			_add_box(root, Vector3(1.4, 1.1, 1.0), Vector3(0, 0.55, 0), "metal_dark")
+			if not _attach_prop(root, "res://assets/props/kaykit/dumpster.gltf", 1.1):
+				_add_box(root, Vector3(1.4, 1.1, 1.0), Vector3(0, 0.55, 0), "metal_dark")
+		"bin", "muelleimer":
+			if not _attach_prop(root, "res://assets/props/city/lixeira.glb", 1.05):
+				_add_box(root, Vector3(0.6, 1.0, 0.6), Vector3(0, 0.5, 0), "metal_dark")
+		"sign", "schild":
+			if not _attach_prop(root, "res://assets/props/street/Sign_Stop.glb", 1.8):
+				_add_box(root, Vector3(0.9, 1.6, 0.1), Vector3(0, 0.8, 0), "accent")
+		"barrel", "fass":
+			if not _attach_prop(root, "res://assets/props/quaternius/Barrel.glb", 0.95):
+				_add_box(root, Vector3(0.6, 0.95, 0.6), Vector3(0, 0.48, 0), "metal_mid")
 		_:
-			_add_box(root, Vector3(0.6, 0.6, 0.6), Vector3(0, 0.3, 0), "wood")
+			if not _attach_prop(root, "res://assets/props/quaternius/Crate.glb", 0.6):
+				_add_box(root, Vector3(0.6, 0.6, 0.6), Vector3(0, 0.3, 0), "wood")
 	return root
+
+
+## Haengt ein echtes Requisitenmodell an `parent` und normiert es auf
+## `ziel_hoehe` Meter. Gibt false zurueck, wenn die GLB fehlt.
+##
+## Anders als bei den Fahrzeugen wird hier NICHT der gemeinsame Massstab
+## benutzt: eine Kiste hat keine Referenzgroesse wie ein Auto, sie muss einfach
+## in die Szene passen. Der Fuss wird auf y=0 gesetzt, damit sie auf dem
+## Gehweg steht statt darin.
+static func _attach_prop(parent: Node3D, pfad: String, ziel_hoehe: float) -> bool:
+	if not ResourceLoader.exists(pfad):
+		return false
+	var ps: PackedScene = load(pfad) as PackedScene
+	if ps == null:
+		return false
+	var root: Node3D = ps.instantiate() as Node3D
+	if root == null:
+		return false
+	var meshes: Array = root.find_children("*", "MeshInstance3D", true, false)
+	var lo: float = 1e9
+	var hi: float = -1e9
+	for mi: MeshInstance3D in meshes:
+		if mi.mesh == null:
+			continue
+		var bb: AABB = mi.mesh.get_aabb()
+		var xf: Transform3D = mi.transform
+		var pnode: Node = mi.get_parent()
+		while pnode != null and pnode != root:
+			if pnode is Node3D:
+				xf = (pnode as Node3D).transform * xf
+			pnode = pnode.get_parent()
+		for e in 8:
+			var p: Vector3 = bb.position + bb.size * Vector3(
+				1.0 if (e & 1) else 0.0, 1.0 if (e & 2) else 0.0,
+				1.0 if (e & 4) else 0.0)
+			var y: float = (xf * p).y
+			lo = minf(lo, y)
+			hi = maxf(hi, y)
+	var h: float = hi - lo
+	if h <= 0.0001:
+		root.free()
+		return false
+	var f: float = ziel_hoehe / h
+	root.scale = Vector3.ONE * f
+	root.position.y = -lo * f
+	parent.add_child(root)
+	return true
 
 
 ## Haengt ein echtes Fahrzeugmodell an `parent`. Gibt false zurueck, wenn die
@@ -226,56 +288,58 @@ static func _attach_vehicle(parent: Node3D, modell: String, rng: RandomNumberGen
 ## dem Radmittelpunkt auf y=0. Das Ergebnis wird zwischengespeichert, weil
 ## `duplicate()` billiger ist als ein GLB-Import je Requisite.
 static func _fahrzeug_instanz(pfad: String) -> Node3D:
-	if _fahrzeug_cache.has(pfad):
-		return (_fahrzeug_cache[pfad] as Node3D).duplicate() as Node3D
-	var ps: PackedScene = load(pfad) as PackedScene
-	if ps == null:
-		return null
-	var root: Node3D = ps.instantiate() as Node3D
+	var meta: Dictionary = _fahrzeug_cache.get(pfad, {})
+	if meta.is_empty():
+		var ps: PackedScene = load(pfad) as PackedScene
+		if ps == null:
+			return null
+		var probe: Node3D = ps.instantiate() as Node3D
+		if probe == null:
+			return null
+		var tex: Texture2D = load("res://assets/vehicles/racing/colormap.png") as Texture2D
+		if tex == null:
+			tex = load("res://assets/vehicles/models/%s_colormap.png" % pfad.get_file().get_basename()) as Texture2D
+		var meshes: Array = probe.find_children("*", "MeshInstance3D", true, false)
+		var bb := AABB()
+		var first: bool = true
+		for mi: MeshInstance3D in meshes:
+			if mi.mesh == null:
+				continue
+			var mbb: AABB = mi.mesh.get_aabb()
+			var xf: Transform3D = mi.transform
+			for ecke in 8:
+				var p: Vector3 = mbb.position + mbb.size * Vector3(
+					1.0 if (ecke & 1) else 0.0,
+					1.0 if (ecke & 2) else 0.0,
+					1.0 if (ecke & 4) else 0.0)
+				var wp: Vector3 = xf * p
+				if first:
+					bb = AABB(wp, Vector3.ZERO)
+					first = false
+				else:
+					bb = bb.expand(wp)
+		probe.free()
+		meta = {
+			"scene": ps,
+			"tex": tex,
+			"y_offset": -bb.position.y * MODELL_MASSSTAB,
+		}
+		_fahrzeug_cache[pfad] = meta
+	var cached_ps: PackedScene = meta["scene"] as PackedScene
+	var root: Node3D = cached_ps.instantiate() as Node3D
 	if root == null:
 		return null
-	# Textur auf alle Oberflaechen.
-	var tex: Texture2D = load("res://assets/vehicles/racing/colormap.png") as Texture2D
-	if tex == null:
-		tex = load("res://assets/vehicles/models/%s_colormap.png" % pfad.get_file().get_basename()) as Texture2D
-	var meshes: Array = root.find_children("*", "MeshInstance3D", true, false)
-	for mi: MeshInstance3D in meshes:
-		if mi.mesh == null:
-			continue
-		for s in mi.mesh.get_surface_count():
-			var mat: Material = mi.mesh.surface_get_material(s)
-			if mat is StandardMaterial3D and tex != null:
-				(mat as StandardMaterial3D).albedo_texture = tex
-	# Massstab und Bodenkontakt aus der Welt-AABB ueber alle Meshes.
-	#
-	# Die Kenney-Modelle sind Spielzeugmassstab: der Sedan ist 2.55 m lang
-	# und 1.30 m hoch, nicht 4.4 m. Und der Ursprung einer MeshInstance3D
-	# liegt NICHT zwingend bei ihrem `aabb.position` — beim Sedan sitzt er
-	# auf Radmitte, die Raeder reichen 0.30 m darunter. Deshalb wird hier
-	# jede Ecke der AABB durch den Node-Transform geschickt, statt
-	# `position` zu addieren (das war der erste, falsche Versuch: der Wagen
-	# stand danach 0.52 m in der Erde).
-	var bb := AABB()
-	var first: bool = true
-	for mi: MeshInstance3D in meshes:
-		if mi.mesh == null:
-			continue
-		var mbb: AABB = mi.mesh.get_aabb()
-		var xf: Transform3D = mi.transform
-		for ecke in 8:
-			var p: Vector3 = mbb.position + mbb.size * Vector3(
-				1.0 if (ecke & 1) else 0.0,
-				1.0 if (ecke & 2) else 0.0,
-				1.0 if (ecke & 4) else 0.0)
-			var wp: Vector3 = xf * p
-			if first:
-				bb = AABB(wp, Vector3.ZERO)
-				first = false
-			else:
-				bb = bb.expand(wp)
+	var tex_cached: Texture2D = meta["tex"] as Texture2D
+	if tex_cached != null:
+		for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+			if mi.mesh == null:
+				continue
+			for s in mi.mesh.get_surface_count():
+				var mat: Material = mi.mesh.surface_get_material(s)
+				if mat is StandardMaterial3D:
+					(mat as StandardMaterial3D).albedo_texture = tex_cached
 	root.scale = Vector3.ONE * MODELL_MASSSTAB
-	root.position.y = -bb.position.y * MODELL_MASSSTAB
-	_fahrzeug_cache[pfad] = root.duplicate() as Node3D
+	root.position.y = float(meta["y_offset"])
 	return root
 
 

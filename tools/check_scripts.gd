@@ -24,9 +24,9 @@ func _init() -> void:
 
 
 func _sammle(pfad: String, out: Array[String]) -> void:
-	# addons/ und tests/ ausschliessen: Addons sind Fremdcode, Tests werden von
-	# GUT geladen (und von test_test_hygiene.gd geprueft).
-	if pfad.begins_with("res://addons") or pfad.begins_with("res://tests"):
+	# addons/, tests/ und build/ ausschliessen: build/ enthaelt den lokalen
+	# Engine-Quellbaum inkl. fehlerhafter Syntax-Testfaelle.
+	if pfad.begins_with("res://addons") or pfad.begins_with("res://tests") or pfad.begins_with("res://build"):
 		return
 	var dir := DirAccess.open(pfad)
 	if dir == null:

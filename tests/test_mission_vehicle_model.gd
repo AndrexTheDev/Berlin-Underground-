@@ -116,3 +116,63 @@ func test_unbekanntes_modell_meldet_false() -> void:
 	add_child_autofree(parent)
 	assert_false(b.call("_attach_vehicle", parent, "gibtesnicht", _rng()))
 	assert_eq(parent.get_child_count(), 0)
+
+
+func test_kiste_ist_ein_modell() -> void:
+	# Fünf Missionen benutzen "crate". Vorher war das ein Würfel (bzw. WoodLog).
+	var b = _builder()
+	var parent := Node3D.new()
+	add_child_autofree(parent)
+	var ok: bool = b.call("_attach_prop", parent,
+		"res://assets/props/quaternius/Crate.glb", 0.8)
+	assert_true(ok, "Crate.glb liegt im Repo")
+	assert_eq(parent.get_child_count(), 1)
+
+
+func test_kiste_steht_auf_dem_boden_und_hat_die_zielhoehe() -> void:
+	var b = _builder()
+	var parent := Node3D.new()
+	add_child_autofree(parent)
+	b.call("_attach_prop", parent, "res://assets/props/quaternius/Crate.glb", 0.8)
+	var c: Node3D = parent.get_child(0)
+	var lo: float = 1e9
+	var hi: float = -1e9
+	for mi: MeshInstance3D in c.find_children("*", "MeshInstance3D", true, false):
+		var bb: AABB = mi.mesh.get_aabb()
+		var xf: Transform3D = c.transform * mi.transform
+		for e in 8:
+			var p: Vector3 = bb.position + bb.size * Vector3(
+				1.0 if (e & 1) else 0.0, 1.0 if (e & 2) else 0.0, 1.0 if (e & 4) else 0.0)
+			var y: float = (xf * p).y
+			lo = minf(lo, y)
+			hi = maxf(hi, y)
+	assert_almost_eq(lo, 0.0, 0.02, "Kiste steht auf dem Gehweg (ist %.3f)" % lo)
+	assert_almost_eq(hi - lo, 0.8, 0.03, "Kiste ist 0.8 m hoch")
+
+
+func test_bsr_tonne_ist_ein_modell() -> void:
+	# Bei 14 Mülleimern je Kachel steht die Tonne die ganze Stadt entlang auf
+	# Augenhöhe — jetzt lixeira.glb (284 Tris) statt drei nackter Zylinder.
+	var s: GDScript = load("res://scripts/world/street_furniture.gd")
+	var inst: Node = s.new()
+	add_child_autofree(inst)
+	var m: Mesh = inst.call("_bsr_mesh")
+	assert_not_null(m)
+	var v: PackedVector3Array = (m as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	assert_gt(v.size() / 3, 200, "Modell statt drei Zylindern (%d Tris)" % (v.size() / 3))
+	var farben: PackedColorArray = (m as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	assert_gt(farben.size(), 0, "Vertex-Farben für Korpus/Deckel/Pfosten")
+
+
+func test_requisiten_modelle_liegen_im_repo() -> void:
+	for p: String in [
+		"res://assets/props/quaternius/Crate.glb",
+		"res://assets/props/quaternius/Fence.glb",
+		"res://assets/props/kaykit/dumpster.gltf",
+		"res://assets/props/city/lixeira.glb",
+		"res://assets/props/survival/Trashcan.glb",
+		"res://assets/props/survival/GasCan.glb",
+		"res://assets/props/survival/Axe.glb",
+		"res://assets/props/survival/Torch.glb",
+	]:
+		assert_true(ResourceLoader.exists(p), "%s liegt im Repo" % p)

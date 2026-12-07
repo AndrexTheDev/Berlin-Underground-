@@ -65,30 +65,158 @@ func generate(chunk_coord: Vector2i) -> void:
 # ------------------------------------------------------------------ Boden
 func _build_ground() -> void:
 	var size: float = WorldBuilder.CHUNK_SIZE
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(size, size)
-	plane.subdivide_width = 1
-	plane.subdivide_depth = 1
+	var origin := Vector2(position.x, position.z)
+	var half: float = size * 0.5
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	var strip_w: float = ChunkCollision.GROUND_STRIP
+	var strips: int = int(ceil(size / strip_w))
+	var bands: int = 4
+	var band_len: float = size / float(bands)
+	var verts_added: int = 0
+	for i in strips:
+		var x0: float = -half + float(i) * strip_w
+		var x1: float = minf(x0 + strip_w, half)
+		for j in bands:
+			var z0: float = -half + float(j) * band_len
+			var z1: float = minf(z0 + band_len, half)
+			var spans: Array = ChunkCollision._river_spans(
+				origin.x + x0, origin.x + x1, origin.y, Vector2(z0, z1), origin)
+			for span: Vector2 in spans:
+				var blocks: Array = ChunkCollision._street_rects(
+					origin.x + x0, origin.x + x1, span, origin)
+				for block: Array in blocks:
+					var lx: Vector2 = (block[0] as Vector2) - Vector2(origin.x, origin.x)
+					var lz: Vector2 = block[1] as Vector2
+					var a := Vector3(lx.x, 0.0, lz.x)
+					var b := Vector3(lx.y, 0.0, lz.x)
+					var c := Vector3(lx.y, 0.0, lz.y)
+					var d := Vector3(lx.x, 0.0, lz.y)
+					for pt: Vector3 in [a, b, c, a, c, d]:
+						st.set_uv(Vector2((pt.x + half) / size, (pt.z + half) / size))
+						st.add_vertex(pt)
+						verts_added += 1
+	if verts_added > 0:
+		var mi := MeshInstance3D.new()
+		mi.name = "Ground"
+		mi.mesh = st.commit()
+		mi.position = Vector3.ZERO
+		mi.material_override = _ground_material()
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		chunk_root.add_child(mi)
+
+	_build_water(origin, size)
+	_build_bridges(origin, size)
+	ChunkCollision._add_ground(chunk_root, size, origin)
+	ChunkCollision._add_water(chunk_root, origin, size)
+
+
+func _build_bridges(origin: Vector2, size: float) -> void:
+	var corner: Vector2 = origin - Vector2(size, size) * 0.5
+	var decks: Array[Rect2] = WorldBuilder.bridge_decks(corner, size)
+	if decks.is_empty():
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for deck: Rect2 in decks:
+		var lx: float = deck.position.x + deck.size.x * 0.5 - origin.x
+		var lz: float = deck.position.y + deck.size.y * 0.5 - origin.y
+		var w: float = deck.size.x
+		var d: float = deck.size.y
+		var h: float = 0.55
+		var cy: float = WorldBuilder.BRIDGE_Y - h * 0.5
+		_add_box_to_surface(st, Vector3(lx, cy, lz), Vector3(w, h, d))
+		# Schutzgelaender links & rechts
+		_add_box_to_surface(st, Vector3(lx - w * 0.5 + 0.18, WorldBuilder.BRIDGE_Y + 0.45, lz),
+			Vector3(0.28, 0.90, d))
+		_add_box_to_surface(st, Vector3(lx + w * 0.5 - 0.18, WorldBuilder.BRIDGE_Y + 0.45, lz),
+			Vector3(0.28, 0.90, d))
 	var mi := MeshInstance3D.new()
-	mi.name = "Ground"
-	mi.mesh = plane
-	mi.position = Vector3(0, 0, 0)
-	mi.material_override = _ground_material()
+	mi.name = "Bridges"
+	mi.mesh = st.commit()
+	mi.material_override = _attika_material()
+	chunk_root.add_child(mi)
+
+
+static func _add_box_to_surface(st: SurfaceTool, center: Vector3, sz: Vector3) -> void:
+	var hx: float = sz.x * 0.5
+	var hy: float = sz.y * 0.5
+	var hz: float = sz.z * 0.5
+	var p: Array[Vector3] = [
+		center + Vector3(-hx, hy, -hz), center + Vector3(hx, hy, -hz),
+		center + Vector3(hx, hy, hz), center + Vector3(-hx, hy, hz),
+		center + Vector3(-hx, -hy, -hz), center + Vector3(hx, -hy, -hz),
+		center + Vector3(hx, -hy, hz), center + Vector3(-hx, -hy, hz),
+	]
+	var faces: Array[Array] = [
+		[p[0], p[1], p[2], p[3], Vector3.UP],
+		[p[7], p[6], p[5], p[4], Vector3.DOWN],
+		[p[3], p[2], p[6], p[7], Vector3.BACK],
+		[p[1], p[0], p[4], p[5], Vector3.FORWARD],
+		[p[0], p[3], p[7], p[4], Vector3.LEFT],
+		[p[2], p[1], p[5], p[6], Vector3.RIGHT],
+	]
+	for f: Array in faces:
+		st.set_normal(f[4] as Vector3)
+		for idx: int in [0, 1, 2, 0, 2, 3]:
+			st.set_uv(Vector2(float(idx == 1 or idx == 2), float(idx >= 2)))
+			st.add_vertex(f[idx] as Vector3)
+
+
+func _build_water(origin: Vector2, size: float) -> void:
+	var half: float = size * 0.5
+	var half_river: float = WorldBuilder.river_width() * 0.5 + 1.0
+	var step_w: float = ChunkCollision.WATER_STRIP
+	var strips: int = int(ceil(size / step_w))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	var added: int = 0
+	for i in strips:
+		var lx0: float = -half + float(i) * step_w
+		var lx1: float = minf(lx0 + step_w, half)
+		var mid_x: float = origin.x + (lx0 + lx1) * 0.5
+		var center: float = WorldBuilder.river_center_z(mid_x) - origin.y
+		var lz0: float = maxf(center - half_river, -half)
+		var lz1: float = minf(center + half_river, half)
+		if lz1 <= lz0:
+			continue
+		var y: float = WorldBuilder.WATER_Y
+		var a := Vector3(lx0, y, lz0)
+		var b := Vector3(lx1, y, lz0)
+		var c := Vector3(lx1, y, lz1)
+		var d := Vector3(lx0, y, lz1)
+		for pt: Vector3 in [a, b, c, a, c, d]:
+			st.set_uv(Vector2((pt.x + half) / size, (pt.z + half) / size))
+			st.add_vertex(pt)
+			added += 1
+	if added == 0:
+		return
+	var mi := MeshInstance3D.new()
+	mi.name = "Water"
+	mi.mesh = st.commit()
+	mi.material_override = _water_material()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	chunk_root.add_child(mi)
 
-	# Die Kollision kommt aus `ChunkCollision._add_ground()`, NICHT aus einer
-	# 250x250-Platte. Die Platte deckte die U-Bahn-Zugaenge zu: `ChunkCollision`
-	# spart die Graeben im Boden aus, die Platte legte sie wieder darueber.
-	# Gemessen (2026-12-01): ein Ray in die Grabmitte traf bei y = 0,00 auf
-	# `GroundBody` mit 250 x 0,4 x 250 m — der Spieler lief ueber den Graben,
-	# statt die Rampe hinunterzugehen (5 Tests in `test_transit_network` rot).
-	# Nur der Boden: die Gebaeudeboxen baut `_build_buildings()` selbst, sonst
-	# staenden sie doppelt (und die Props-Pruefung in `main.gd` saehe jede Wand
-	# zweimal).
-	var origin := Vector2(position.x, position.z)
-	ChunkCollision._add_ground(chunk_root, size, origin)
-	ChunkCollision._add_water(chunk_root, origin, size)
+
+static func _water_material() -> Material:
+	if _shared_materials.has("water"):
+		return _shared_materials["water"]
+	var sh: Shader = load("res://shaders/hl2_water.gdshader") as Shader
+	if sh != null:
+		var sm := ShaderMaterial.new()
+		sm.shader = sh
+		sm.set_shader_parameter(&"night_amount", 0.0)
+		_shared_materials["water"] = sm
+		return sm
+	var fallback := StandardMaterial3D.new()
+	fallback.albedo_color = Color(0.06, 0.14, 0.18)
+	fallback.roughness = 0.12
+	fallback.metallic = 0.35
+	_shared_materials["water"] = fallback
+	return fallback
 
 
 ## Materialien werden ueber alle Chunks geteilt: 100 Chunks x eigenes Material
@@ -107,10 +235,25 @@ static var _shared_meshes: Dictionary = {}
 ##
 ## Aufruf ohne gebauten Chunk (Tests) ist ein No-op.
 static func apply_wetness(night: float) -> void:
-	if not _shared_materials.has("ground"):
-		return
-	var mat: StandardMaterial3D = _shared_materials["ground"]
-	Atmosphere.wet_asphalt_material(mat, night)
+	var k: float = clampf(night, 0.0, 1.0)
+	if _shared_materials.has("ground"):
+		var mat: StandardMaterial3D = _shared_materials["ground"]
+		Atmosphere.wet_asphalt_material(mat, k)
+	if _shared_materials.has("side_street"):
+		var s_mat: StandardMaterial3D = _shared_materials["side_street"]
+		s_mat.roughness = lerpf(0.88, 0.48, k)
+		s_mat.metallic_specular = lerpf(0.30, 0.62, k)
+	if _shared_materials.has("road_markings"):
+		var r_mat: StandardMaterial3D = _shared_materials["road_markings"]
+		r_mat.roughness = lerpf(0.82, 0.45, k)
+	if _shared_materials.has("window"):
+		var w_mat: Material = _shared_materials["window"]
+		if w_mat is ShaderMaterial:
+			(w_mat as ShaderMaterial).set_shader_parameter(&"night_amount", k)
+	if _shared_materials.has("water"):
+		var wa_mat: Material = _shared_materials["water"]
+		if wa_mat is ShaderMaterial:
+			(wa_mat as ShaderMaterial).set_shader_parameter(&"night_amount", k)
 
 
 ## Nur für Tests/Diagnose: das geteilte Bodenmaterial, falls schon gebaut.
@@ -487,20 +630,53 @@ func _build_facade_details(parcels: Array) -> void:
 						Vector3(FENSTER_BREITE, FENSTER_HOEHE, 1.0))
 					fenster.append(Transform3D(wand_basis,
 						Vector3(c.x, y, c.z) + basis * Vector3(sx * (size.x * 0.5 + 0.02), 0.0, fz)))
-	# Fensterglas: dunkel, leicht glaenzend, kein Schattenwurf.
+	_add_multimesh("Fenster", fenster, _unit_quad(), _window_material(), 0.0, LOD_NEAR)
+	_add_multimesh("Sockel", sockel, _unit_box(), _sockel_material(), 0.0, LOD_FAR)
+	_add_multimesh("Attika", attika, _unit_box(), _attika_material(), 0.0, LOD_FAR)
+
+
+static func _window_material() -> Material:
+	if _shared_materials.has("window"):
+		return _shared_materials["window"]
+	var sh: Shader = load("res://shaders/hl2_window.gdshader") as Shader
+	if sh != null:
+		var sm := ShaderMaterial.new()
+		sm.shader = sh
+		sm.set_shader_parameter(&"night_amount", 0.0)
+		_shared_materials["window"] = sm
+		return sm
 	var glas := StandardMaterial3D.new()
 	glas.albedo_color = Color(0.10, 0.12, 0.15)
 	glas.roughness = 0.18
 	glas.metallic = 0.35
-	_add_multimesh("Fenster", fenster, _unit_quad(), glas, 0.0, LOD_NEAR)
-	var sockel_mat := StandardMaterial3D.new()
-	sockel_mat.albedo_color = Color(0.30, 0.29, 0.27)
-	sockel_mat.roughness = 0.95
-	_add_multimesh("Sockel", sockel, _unit_box(), sockel_mat, 0.0, LOD_FAR)
-	var attika_mat := StandardMaterial3D.new()
-	attika_mat.albedo_color = Color(0.52, 0.51, 0.49)
-	attika_mat.roughness = 0.9
-	_add_multimesh("Attika", attika, _unit_box(), attika_mat, 0.0, LOD_FAR)
+	_shared_materials["window"] = glas
+	return glas
+
+
+static func _sockel_material() -> StandardMaterial3D:
+	if _shared_materials.has("sockel"):
+		return _shared_materials["sockel"]
+	var mat := StandardMaterial3D.new()
+	if not PbrTextures.apply(mat, "concrete012"):
+		mat.albedo_texture = ProceduralTextures.plaster(128)
+	mat.albedo_color = Color(0.32, 0.31, 0.29)
+	mat.roughness = 0.90
+	mat.uv1_scale = Vector3(3.0, 1.0, 3.0)
+	_shared_materials["sockel"] = mat
+	return mat
+
+
+static func _attika_material() -> StandardMaterial3D:
+	if _shared_materials.has("attika"):
+		return _shared_materials["attika"]
+	var mat := StandardMaterial3D.new()
+	if not PbrTextures.apply(mat, "concrete012"):
+		mat.albedo_texture = ProceduralTextures.plaster(128)
+	mat.albedo_color = Color(0.56, 0.54, 0.51)
+	mat.roughness = 0.85
+	mat.uv1_scale = Vector3(4.0, 1.0, 4.0)
+	_shared_materials["attika"] = mat
+	return mat
 
 
 ## Flaches Quad fuer Fenster: 2 Dreiecke statt 12 einer Box.
@@ -659,14 +835,22 @@ func _build_road_markings() -> void:
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = "RoadMarkings"
 	mmi.multimesh = mm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.78, 0.77, 0.70)
-	mat.roughness = 0.85
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
-	mmi.material_override = mat
+	mmi.material_override = _road_marking_material()
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.visibility_range_end = LOD_FAR
 	chunk_root.add_child(mmi)
+
+
+static func _road_marking_material() -> StandardMaterial3D:
+	if _shared_materials.has("road_markings"):
+		return _shared_materials["road_markings"]
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.82, 0.80, 0.72)
+	mat.roughness = 0.82
+	mat.metallic_specular = 0.45
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	_shared_materials["road_markings"] = mat
+	return mat
 
 
 # ------------------------------------------------------------------ Deko
@@ -689,7 +873,11 @@ func _build_decor() -> void:
 		var xf := Transform3D(Basis.IDENTITY, Vector3(lx, 0, lz))
 		if WorldBuilder.is_sidewalk(wx, wz):
 			if rng.randf() < 0.55:
-				lamps.append(Transform3D(Basis.IDENTITY, Vector3(lx, 4.6, lz)))
+				# Fuss auf dem Buergersteig (`SIDEWALK_Y`): sowohl das gebackene
+				# Modell als auch `_lamp_mesh_far()` starten bei y = 0. Mit
+				# dem alten `4.6` schwebten alle Laternen ueber dem Gehweg.
+				lamps.append(Transform3D(Basis.IDENTITY,
+					Vector3(lx, WorldBuilder.SIDEWALK_Y, lz)))
 			else:
 				bollards.append(Transform3D(Basis.IDENTITY, Vector3(lx, 0.5, lz)))
 		elif WorldBuilder.can_build_at(wx, wz) and rng.randf() < 0.18:
@@ -699,9 +887,12 @@ func _build_decor() -> void:
 	prop_count = lamps.size() + trees.size() + bollards.size()
 	lamp_positions.clear()
 	for xf: Transform3D in lamps:
-		lamp_positions.append(position + xf.origin)
+		# Lichtquelle sitzt am Laternenkopf (~4.4 m ueber Fuss), nicht am Boden.
+		lamp_positions.append(position + xf.origin + Vector3(0, 4.4, 0))
 	# Vertex-Farben: das gebackene Laternenmodell bringt Mast, Arm und
-	# Leuchtkopf mit eigener Farbe mit.
+	# Leuchtkopf mit eigener Farbe mit. `albedo_color` wirkt als Multiplikator
+	# — mit Weiss bleiben Gruen, Glas und warmes Lampenlicht erhalten (mit
+	# Dunkelgrau waere der Leuchtkopf fast schwarz).
 	#
 	# Zweistufig wie die Baeume: das Modell hat 1028 Dreiecke, bei 658
 	# Laternen auf 25 Kacheln waeren das 676.000 — mehr als die ganze Stadt.
@@ -709,7 +900,7 @@ func _build_decor() -> void:
 	# ein Zylinder mit 24 Dreiecken. Bei 140 m ist eine Laterne ein senkrechter
 	# Strich; der Arm ist dort nicht mehr aufloesbar.
 	_add_multimesh("Lamps", lamps, _lamp_mesh(),
-		_vertex_mat(Color(0.12, 0.12, 0.13), 0.6, 0.35), 0.0, LOD_NEAR)
+		_vertex_mat(Color.WHITE, 0.6, 0.35), 0.0, LOD_NEAR)
 	_add_multimesh("LampsFar", lamps, _lamp_mesh_far(),
 		_simple_mat(Color(0.12, 0.12, 0.13), 0.6, 0.35), LOD_NEAR, LOD_FAR)
 	# Baeume zweistufig: das echte Modell bis LOD_NEAR (140 m), darueber ein
@@ -752,13 +943,27 @@ func _lamp_mesh() -> Mesh:
 		"res://assets/props/street/Streetlight_Single.glb", LAMP_HOEHE, "lamp_glb")
 	if modell != null:
 		return modell
+	if _shared_meshes.has("lamp_fallback"):
+		return _shared_meshes["lamp_fallback"]
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.08
 	cyl.bottom_radius = 0.12
-	cyl.height = 4.6
+	cyl.height = LAMP_HOEHE
 	cyl.radial_segments = 6
 	cyl.rings = 1
-	return cyl
+	var arr: Array = cyl.get_mesh_arrays()
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var c := PackedColorArray()
+	c.resize(v.size())
+	c.fill(Color(0.12, 0.12, 0.13))
+	for i in v.size():
+		v[i] = v[i] + Vector3(0, LAMP_HOEHE * 0.5, 0)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_COLOR] = c
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_shared_meshes["lamp_fallback"] = mesh
+	return mesh
 
 
 ## Hoehe der Laterne in Metern (Modell ist 1.09 m).

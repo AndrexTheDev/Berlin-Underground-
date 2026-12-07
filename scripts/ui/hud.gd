@@ -795,10 +795,7 @@ func _refresh_workbench_attachments() -> void:
 				zeile.add_child(b)
 				break
 		_wb_body.add_child(zeile)
-	var bilanz := Label.new()
-	bilanz.add_theme_font_size_override("font_size", 14)
-	bilanz.text = WeaponStats.summary(weapon, _wb.attachment_data(id))
-	_wb_status.text = bilanz.text
+	_wb_status.text = WeaponStats.summary(weapon, _wb.attachment_data(id))
 
 
 func _refresh_workbench_combo() -> void:

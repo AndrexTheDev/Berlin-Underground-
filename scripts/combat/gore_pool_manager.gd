@@ -1,25 +1,26 @@
 extends Node
-## GorePoolManager — strikt gedeckelte Blut-/Gib-Pools (RAM- & Draw-Call-schonend).
+## GorePoolManager — strikt gedeckelte Action-Film-Blut-/Gib-Pools.
 ##
 ## Designentscheidungen (Low-End / Compatibility-Fallback):
-##  * Blutspritzer = einzelne QuadMesh-Instanzen mit Billboard-Shader statt Decal-Node.
-##    Der Decal-Node rendert in Mobile nicht und in Compatibility nur eingeschraenkt;
-##    ein QuadMesh + Shader laeuft in ALLEN Renderern (siehe shaders/blood_splat.gdshader).
+##  * Blutspritzer & Blutlachen = flach auf Boden/Wand ausgerichtete QuadMeshes
+##    mit prozeduralem Shader (shaders/blood_splat.gdshader) statt Decal-Node.
+##    Laeuft in ALLEN Renderern (Mobile, Compatibility, Forward+).
 ##  * Decals leben in einem Ring-Buffer (MAX_DECALS = 50): aeltester Spritzer wird
 ##    recycelt, nie mehr Nodes als das Limit.
-##  * Gibs (abgetrennte Koerperteile) = eigener Ring-Buffer (MAX_GIBS = 25) mit
-##    Freeze-Automatik: erst kurz full physics, dann schlafen legen und ausblenden.
-##  * Blut-Partikel = CPUParticles3D (nicht GPUParticles3D!) — GPUParticles3D ist im
-##    Compatibility-Renderer derzeit nicht verfuegbar, CPUParticles3D schon.
+##  * Gibs (abgetrennte Koerperteile / Organe / Knochen) = Ring-Buffer (MAX_GIBS = 25)
+##    mit Blutspur waehrend des Flugs und Freeze-Automatik.
+##  * Blut-Partikel = CPUParticles3D (keine GPUParticles3D!), mit geschwindigkeits-
+##    ausgerichteten Bluttropfen fuer actionfilmreife Fontaenen.
 
 signal gore_budget_exhausted
 
 const MAX_DECALS: int = 50
 const MAX_GIBS: int = 25
 const MAX_BLOOD_PARTICLES: int = 8
-const DECAL_FADE_START: float = 18.0   ## Sekunden, bevor Decals zu trocknen beginnen
+const DECAL_FADE_START: float = 18.0
 const DECAL_LIFETIME: float = 34.0
 const GIB_SLEEP_AFTER: float = 22.0
+const POOL_GROW_TIME: float = 2.1
 
 ## Öffentlich lesbar fuer Tests (test_dismemberment_and_pooling.gd).
 var active_decals: int = 0
@@ -29,11 +30,13 @@ var total_gibs_requested: int = 0
 
 var _decals: Array[Node3D] = []
 var _decal_ages: PackedFloat32Array = PackedFloat32Array()
+var _decal_is_pool: Array[bool] = []
 var _decal_shaders: Array[ShaderMaterial] = []
 var _decal_cursor: int = 0
 
 var _gibs: Array[RigidBody3D] = []
 var _gib_ages: PackedFloat32Array = PackedFloat32Array()
+var _gib_trail_cd: PackedFloat32Array = PackedFloat32Array()
 var _gib_cursor: int = 0
 
 var _particles: Array[CPUParticles3D] = []
@@ -42,6 +45,7 @@ var _particle_cooldown: float = 0.0
 
 var _decal_mesh: QuadMesh
 var _decal_shader: Shader
+var _particle_mat: StandardMaterial3D
 var _container: Node3D
 var _root_ready: bool = false
 
@@ -51,7 +55,8 @@ func _ready() -> void:
 	_decal_shader = load("res://shaders/blood_splat.gdshader") as Shader
 	_decal_mesh = QuadMesh.new()
 	_decal_mesh.size = Vector2.ONE
-	_decal_mesh.orientation = PlaneMesh.FACE_Z
+	# FACE_Y: Quad liegt flach in XZ mit Normale +Y -> passt direkt zu Basis(right, normal, fwd)
+	_decal_mesh.orientation = PlaneMesh.FACE_Y
 	set_process(true)
 
 
@@ -68,11 +73,9 @@ func bind_world(root: Node3D) -> void:
 func _ensure_world() -> bool:
 	if _root_ready and _container != null and is_instance_valid(_container):
 		return true
-	# Fallback: irgendwo in den aktuellen Szenenbaum haengen.
 	var tree := Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root == null:
 		return false
-	# tree.root ist ein Window (kein Node3D) -> nur akzeptieren, wenn es eine 3D-Szene ist.
 	if tree.current_scene is Node3D:
 		bind_world(tree.current_scene as Node3D)
 		return true
@@ -87,14 +90,18 @@ func _process(delta: float) -> void:
 
 func _tick_decals(delta: float) -> void:
 	for i in _decals.size():
-		if _decals[i] == null:
+		if _decals[i] == null or not is_instance_valid(_decals[i]):
 			continue
 		_decal_ages[i] += delta
 		var age: float = _decal_ages[i]
 		var mat: ShaderMaterial = _decal_shaders[i]
-		if age > DECAL_FADE_START and mat != null:
-			var dry: float = clampf((age - DECAL_FADE_START) / (DECAL_LIFETIME - DECAL_FADE_START), 0.0, 1.0)
-			mat.set_shader_parameter(&"dryness", dry)
+		if mat != null:
+			if i < _decal_is_pool.size() and _decal_is_pool[i]:
+				var prog: float = clampf(0.22 + (age / POOL_GROW_TIME) * 0.78, 0.22, 1.0)
+				mat.set_shader_parameter(&"pool_progress", prog)
+			if age > DECAL_FADE_START:
+				var dry: float = clampf((age - DECAL_FADE_START) / (DECAL_LIFETIME - DECAL_FADE_START), 0.0, 1.0)
+				mat.set_shader_parameter(&"dryness", dry)
 		if age >= DECAL_LIFETIME:
 			_decals[i].visible = false
 
@@ -108,17 +115,37 @@ func _tick_gibs(delta: float) -> void:
 		if not is_instance_valid(gib) or gib.is_queued_for_deletion():
 			_gibs[i] = null
 			continue
-		if _gib_ages[i] > 1.2 and not gib.freeze:
-			# Gibs nach kurzer Physikphase einfrieren -> keine Dauer-Simulation.
+		# Fliegende Gibs tropfen Blut auf die Strasse darunter
+		if not gib.freeze and _gib_ages[i] < 1.15 and i < _gib_trail_cd.size():
+			_gib_trail_cd[i] -= delta
+			if _gib_trail_cd[i] <= 0.0:
+				_gib_trail_cd[i] = 0.22
+				if gib.linear_velocity.length_squared() > 2.0 and gib.is_inside_tree():
+					_drop_floor_blood(gib.global_position, randf_range(0.32, 0.58))
+		if _gib_ages[i] > 1.35 and not gib.freeze:
 			gib.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
 			gib.freeze = true
 		if _gib_ages[i] > GIB_SLEEP_AFTER:
 			gib.visible = false
 
 
+func _drop_floor_blood(from_pos: Vector3, size: float) -> void:
+	if _container == null or not _container.is_inside_tree():
+		return
+	var space := _container.get_world_3d().direct_space_state
+	if space == null:
+		return
+	var q := PhysicsRayQueryParameters3D.create(from_pos + Vector3.UP * 0.25, from_pos + Vector3.DOWN * 3.5)
+	q.collision_mask = (1 << 0) | (1 << 1)
+	var hit: Dictionary = space.intersect_ray(q)
+	if not hit.is_empty():
+		spawn_decal(hit["position"] as Vector3, hit["normal"] as Vector3, size)
+
+
 # ---------------------------------------------------------------- Blut-Decals
 ## Setzt einen Blutspritzer an eine Weltposition (mit Normale + Skalierung).
-func spawn_decal(world_pos: Vector3, normal: Vector3, size: float = 1.0, tint: Color = Color(0.42, 0.03, 0.03)) -> Node3D:
+func spawn_decal(world_pos: Vector3, normal: Vector3, size: float = 1.0,
+		tint: Color = Color(0.46, 0.02, 0.02), pool_mode: bool = false) -> Node3D:
 	total_decals_requested += 1
 	if not _ensure_world():
 		return null
@@ -131,27 +158,25 @@ func spawn_decal(world_pos: Vector3, normal: Vector3, size: float = 1.0, tint: C
 	mat.set_shader_parameter(&"tint", tint)
 	mat.set_shader_parameter(&"dryness", 0.0)
 	mat.set_shader_parameter(&"seed", randf() * 100.0)
-	mat.set_shader_parameter(&"splat_scale", 0.85 + randf() * 0.5)
+	mat.set_shader_parameter(&"splat_scale", (0.95 + randf() * 0.55) if not pool_mode else 1.25)
+	mat.set_shader_parameter(&"is_pool", 1.0 if pool_mode else 0.0)
+	mat.set_shader_parameter(&"pool_progress", 0.22 if pool_mode else 1.0)
+	mat.set_shader_parameter(&"billboard_mode", 0.0)
 
 	var node: MeshInstance3D
 	if _decals.size() < MAX_DECALS:
 		node = MeshInstance3D.new()
 		node.mesh = _decal_mesh
-		node.layers = 1 << 2  # Render-Layer 3 "Gore"
+		node.layers = 1 << 2
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_decal_shaders.append(mat)
 		_decal_ages.append(0.0)
+		_decal_is_pool.append(pool_mode)
 		_decals.append(node)
 		_container.add_child(node)
 		active_decals = _decals.size()
 	else:
-		# Ring-Buffer: aeltesten Spritzer recyceln (kein neuer Node, keine Allokation).
 		var idx: int = _decal_cursor
-		# Ein Decal kann mit seiner Szene gestorben sein (Test, Szenenwechsel),
-		# steht aber noch im Puffer — die Instanz-ID bleibt in `_decals`.
-		# `_decals[idx] as MeshInstance3D` auf eine Leiche wirft dann
-		# "Trying to cast a freed object" (gemessen ueber das Feuersystem, das
-		# viele Decals in kurzer Zeit anfordert). In dem Fall neu aufbauen.
 		if not is_instance_valid(_decals[idx]):
 			node = MeshInstance3D.new()
 			node.mesh = _decal_mesh
@@ -163,13 +188,18 @@ func spawn_decal(world_pos: Vector3, normal: Vector3, size: float = 1.0, tint: C
 			node = _decals[idx] as MeshInstance3D
 		_decal_shaders[idx] = mat
 		_decal_ages[idx] = 0.0
+		_decal_is_pool[idx] = pool_mode
 		_decal_cursor = (_decal_cursor + 1) % MAX_DECALS
 		node.visible = true
+
 	node.material_override = mat
-	node.global_position = world_pos + normal.normalized() * 0.012
-	node.scale = Vector3.ONE * size * (0.5 + randf() * 0.4)
-	# Ausrichtung der Flaeche entlang der getroffenen Normale.
-	var up: Vector3 = normal.normalized()
+	var up: Vector3 = normal.normalized() if normal.length_squared() > 0.001 else Vector3.UP
+	node.global_position = world_pos + up * (0.015 if not pool_mode else 0.018)
+	var base_scale: float = size * (0.7 + randf() * 0.45)
+	if pool_mode:
+		node.scale = Vector3(base_scale, 1.0, base_scale * randf_range(0.85, 1.15))
+	else:
+		node.scale = Vector3(base_scale * randf_range(0.85, 1.35), 1.0, base_scale)
 	var right: Vector3 = up.cross(Vector3.FORWARD)
 	if right.length_squared() < 0.001:
 		right = up.cross(Vector3.RIGHT)
@@ -179,13 +209,74 @@ func spawn_decal(world_pos: Vector3, normal: Vector3, size: float = 1.0, tint: C
 	return node
 
 
+## Expandierende Blutlache direkt auf dem Boden unter einer Wunde/Leiche.
+func spawn_blood_pool(world_pos: Vector3, size: float = 1.65) -> Node3D:
+	if not _ensure_world():
+		return null
+	var floor_pos: Vector3 = world_pos
+	var floor_norm: Vector3 = Vector3.UP
+	if _container.is_inside_tree():
+		var space := _container.get_world_3d().direct_space_state
+		if space != null:
+			var q := PhysicsRayQueryParameters3D.create(
+				world_pos + Vector3.UP * 0.6,
+				world_pos + Vector3.DOWN * 3.5)
+			q.collision_mask = (1 << 0) | (1 << 1)
+			var hit: Dictionary = space.intersect_ray(q)
+			if not hit.is_empty():
+				floor_pos = hit["position"] as Vector3
+				floor_norm = hit["normal"] as Vector3
+			else:
+				var wb: Node = get_tree().root.get_node_or_null(NodePath("WorldBuilder"))
+				if wb != null and wb.has_method("ground_height"):
+					floor_pos.y = float(wb.call("ground_height", world_pos.x, world_pos.z))
+	return spawn_decal(floor_pos, floor_norm, size, Color(0.36, 0.012, 0.012), true)
+
+
+## Action-Film-Austrittswunde: spritzt Blutflecken an dahinterliegende Waende UND Boden.
+func spawn_hit_splatter(hit_pos: Vector3, direction: Vector3, power: float = 1.0) -> void:
+	if not _ensure_world():
+		return
+	var dir: Vector3 = direction.normalized() if direction.length_squared() > 0.001 else Vector3.FORWARD
+	var placed_wall: bool = false
+	if _container.is_inside_tree():
+		var space := _container.get_world_3d().direct_space_state
+		if space != null:
+			# Wand / Boden in Schussrichtung hinter dem Opfer treffen
+			var q_wall := PhysicsRayQueryParameters3D.create(
+				hit_pos + dir * 0.15,
+				hit_pos + dir * 4.2)
+			q_wall.collision_mask = (1 << 0) | (1 << 1)
+			var w_hit: Dictionary = space.intersect_ray(q_wall)
+			if not w_hit.is_empty():
+				spawn_decal(
+					w_hit["position"] as Vector3,
+					w_hit["normal"] as Vector3,
+					randf_range(0.95, 1.75) * clampf(power, 0.7, 1.6))
+				placed_wall = true
+			# Bodenspritzer unterhalb der Austrittswunde
+			var q_floor := PhysicsRayQueryParameters3D.create(
+				hit_pos + dir * 0.45 + Vector3.UP * 0.25,
+				hit_pos + dir * 0.65 + Vector3.DOWN * 3.5)
+			q_floor.collision_mask = (1 << 0) | (1 << 1)
+			var f_hit: Dictionary = space.intersect_ray(q_floor)
+			if not f_hit.is_empty():
+				spawn_decal(
+					f_hit["position"] as Vector3,
+					f_hit["normal"] as Vector3,
+					randf_range(0.85, 1.45) * clampf(power, 0.7, 1.5))
+				return
+	if not placed_wall:
+		spawn_decal(hit_pos + dir * -0.3, Vector3.UP, randf_range(0.75, 1.25))
+
+
 # ---------------------------------------------------------------- Blut-Partikel
 func spawn_blood_burst(world_pos: Vector3, direction: Vector3, amount: float = 1.0) -> void:
 	if _particle_cooldown > 0.0:
 		return
 	if not _ensure_world():
 		return
-	_particle_cooldown = 0.02  # harte Obergrenze pro Frame
+	_particle_cooldown = 0.016
 	var p: CPUParticles3D
 	if _particles.size() < MAX_BLOOD_PARTICLES:
 		p = _make_blood_particles()
@@ -194,45 +285,47 @@ func spawn_blood_burst(world_pos: Vector3, direction: Vector3, amount: float = 1
 	else:
 		p = _particles[_particle_cursor]
 		_particle_cursor = (_particle_cursor + 1) % MAX_BLOOD_PARTICLES
-	if p == null:
+	if p == null or not is_instance_valid(p):
 		return
 	p.global_position = world_pos
 	var dir: Vector3 = direction.normalized() if direction.length_squared() > 0.001 else Vector3.UP
+	var power: float = clampf(amount, 0.6, 2.4)
 	p.direction = dir
-	p.initial_velocity_min = 1.4 * clampf(amount, 0.5, 2.0)
-	p.initial_velocity_max = 4.2 * clampf(amount, 0.5, 2.0)
+	p.initial_velocity_min = 3.0 * power
+	p.initial_velocity_max = 8.8 * power
 	p.emitting = true
 	p.restart()
 
 
 func _make_blood_particles() -> CPUParticles3D:
 	var p := CPUParticles3D.new()
-	p.amount = 18
-	p.lifetime = 1.1
+	p.amount = 34
+	p.lifetime = 0.95
 	p.one_shot = true
-	p.explosiveness = 0.9
-	p.spread = 32.0
-	p.gravity = Vector3(0, -9.0, 0)
-	p.scale_amount_min = 0.03
-	p.scale_amount_max = 0.09
+	p.explosiveness = 0.92
+	p.spread = 26.0
+	p.gravity = Vector3(0, -11.5, 0)
+	p.scale_amount_min = 0.045
+	p.scale_amount_max = 0.13
+	# Geschwindigkeitsausgerichtete Bluttropfen -> echte Spruehstrahlen!
+	p.particle_flag_align_y = true
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mesh := QuadMesh.new()
-	mesh.size = Vector2(0.06, 0.16)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.35, 0.02, 0.02)
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.disable_receive_shadows = true
-	mesh.material = mat
+	mesh.size = Vector2(0.055, 0.24)
+	if _particle_mat == null:
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.48, 0.018, 0.018, 0.92)
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.disable_receive_shadows = true
+		_particle_mat = mat
+	mesh.material = _particle_mat
 	p.mesh = mesh
 	return p
 
 
 # ------------------------------------------------------------------- Gibs
-## Meldet ein neues Gib-Teil an. Gibt false zurueck, wenn das Budget voll ist
-## UND der Ring-Buffer nicht recyceln konnte (dann muss der Aufrufer den Node
-## selbst freigeben).
 func register_gib(gib: RigidBody3D) -> bool:
 	total_gibs_requested += 1
 	if not _ensure_world():
@@ -242,9 +335,9 @@ func register_gib(gib: RigidBody3D) -> bool:
 	if _gibs.size() < MAX_GIBS:
 		_gibs.append(gib)
 		_gib_ages.append(0.0)
+		_gib_trail_cd.append(0.12)
 		active_gibs = _gibs.size()
 		return true
-	# Recycle den aeltesten Gib: BUDGET HART BLEIBT BEI MAX_GIBS.
 	var idx: int = _gib_cursor
 	var old: RigidBody3D = _gibs[idx]
 	_gib_cursor = (_gib_cursor + 1) % MAX_GIBS
@@ -252,6 +345,7 @@ func register_gib(gib: RigidBody3D) -> bool:
 		old.queue_free()
 	_gibs[idx] = gib
 	_gib_ages[idx] = 0.0
+	_gib_trail_cd[idx] = 0.12
 	return true
 
 
@@ -275,8 +369,10 @@ func clear_all() -> void:
 	_decals.clear()
 	_decal_shaders.clear()
 	_decal_ages.clear()
+	_decal_is_pool.clear()
 	_gibs.clear()
 	_gib_ages.clear()
+	_gib_trail_cd.clear()
 	active_decals = 0
 	active_gibs = 0
 	_decal_cursor = 0

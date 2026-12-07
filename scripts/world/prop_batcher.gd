@@ -361,7 +361,7 @@ func _create_batch(key: StringName, source: MeshInstance3D) -> Dictionary:
 	if not is_inside_tree():
 		return {}
 	var multimesh := MultiMesh.new()
-	multimesh.mesh = _unit_box()
+	multimesh.mesh = _unit_box() if source.mesh is BoxMesh else source.mesh
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.instance_count = CAPACITY_STEP
 	multimesh.visible_instance_count = 0
@@ -421,13 +421,9 @@ func _size_of(prop: Node3D, batch: Dictionary) -> Vector3:
 	return out
 
 
-func _mesh_size(source: MeshInstance3D, prop: Node3D) -> Vector3:
+func _mesh_size(source: MeshInstance3D, _prop: Node3D) -> Vector3:
 	if source.mesh is BoxMesh:
 		return (source.mesh as BoxMesh).size
-	for child: Node in prop.find_children("*", "CollisionShape3D", true, false):
-		var shape: Shape3D = (child as CollisionShape3D).shape
-		if shape is BoxShape3D:
-			return (shape as BoxShape3D).size
 	return Vector3.ONE
 
 

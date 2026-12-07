@@ -125,6 +125,22 @@ exakt `<modellname>_<texturname>.png` lauten.
 | Genutzt | pistol, shotgun, uzi (= Spiel-ID `smg`), machinegun (= `rifle`), sniper, knife_sharp, rocketlauncher |
 | Rest | 30 weitere Varianten (Schalldaempfer, Gold, Munition) liegen bereit, aber ungenutzt |
 
+### Weitere CC0-Props, Fahrzeuge und Gore-Modelle (2026-12-07)
+
+Alle folgenden Ordner enthalten eigene `LICENSE-CC0.txt`-Nachweise im selben
+Verzeichnis und bleiben je Datei deutlich unter 1 MB (zusammen ~1,3 MB):
+
+| Ordner | Inhalt | Quelle / Pack | Lizenz |
+|---|---|---|---|
+| `assets/gore/` | `Skull.glb`, `Bones.glb`, `Bones2.glb` | Quaternius „Modular Dungeon Pack" (Spiegel `trebeljahr/quaternius-showcase`) | **CC0-1.0** |
+| `assets/props/street/` | `TrafficLight`, `Streetlight_Single`, `Streetlight_Double`, `Sign_*` | Quaternius „Modular Streets Pack" | **CC0-1.0** |
+| `assets/props/survival/` | `Axe`, `FirstAidKit`, `GasCan`, `Torch`, `Trashcan` | Quaternius „Survival Pack" | **CC0-1.0** |
+| `assets/props/quaternius/` | `Barrel`, `Chair_1`, `Crate`, `Fence` | Quaternius „Ultimate Fantasy RTS" | **CC0-1.0** |
+| `assets/props/city/` | `banco_praca`, `bicicleta`, `bicicletario`, `lixeira` | kayquer „Low Poly City Kit" (`kayquer/kit-cidade-lowpoly`) | **CC0-1.0** |
+| `assets/props/kaykit/` | `bento.gltf` + Textur/Bin | Kay Lousberg „KayKit: City Builder Bits 1.0" | **CC0-1.0** |
+| `assets/vehicles/racing/` | `vehicle-motorcycle`, `vehicle-truck-green`, `vehicle-truck-red`, `colormap.png` | Kenney „Starter-Kit-Racing" | **CC0-1.0** |
+| `assets/vehicles/skate/` | `skateboard.glb` + Textur | Kenney „Mini Skate 1.2" | **CC0-1.0** |
+
 ### Was bewusst NICHT genommen wurde
 
 | Quelle | Grund |

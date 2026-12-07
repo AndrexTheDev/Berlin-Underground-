@@ -1,0 +1,19 @@
+Quelle: Kenney, "Mini Skate (1.2)"
+URL:    https://kenney.nl/assets/mini-skate
+Abruf:  2026-12-07 ueber https://github.com/lalomorales22/threejskate
+        (mini-skate/Models/GLB format/)
+
+Lizenz: CC0 1.0 Universal (Creative Commons Zero)
+Nachweis im Paket-License.txt:
+    Mini Skate (1.2)
+    Created/distributed by Kenney (www.kenney.nl)
+    Creation date: 29-02-2024 16:27
+    License: (Creative Commons Zero, CC0)
+    http://creativecommons.org/publicdomain/zero/1.0/
+
+Dateien:
+  skateboard.glb             240 Dreiecke (Deck, Achsen, Rollen)
+  Textures/colormap.png      Textur-Atlas (512x512)
+
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/

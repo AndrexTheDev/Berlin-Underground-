@@ -26,11 +26,15 @@ static func create_environment() -> Environment:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_sky_contribution = 1.0
-	env.ambient_light_energy = 0.85
+	env.ambient_light_energy = 0.88
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.02
+	env.tonemap_exposure = 1.06
 	env.tonemap_white = 6.0
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 1.0
+	env.adjustment_contrast = 1.09
+	env.adjustment_saturation = 1.07
 	env.glow_enabled = false  # iGPU: kein Glow im Basissetup
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.62, 0.64, 0.66)
@@ -41,9 +45,9 @@ static func create_environment() -> Environment:
 	env.fog_height_density = 0.004
 	if _supports_ssao():
 		env.ssao_enabled = true
-		env.ssao_radius = 1.6
-		env.ssao_intensity = 1.1
-		env.ssao_power = 1.4
+		env.ssao_radius = 1.4
+		env.ssao_intensity = 1.35
+		env.ssao_power = 1.5
 	else:
 		env.ssao_enabled = false
 	env.ssr_enabled = false
@@ -62,17 +66,30 @@ static func _supports_ssao() -> bool:
 static func create_sun() -> DirectionalLight3D:
 	var sun := DirectionalLight3D.new()
 	sun.name = "Sun"
-	sun.light_color = Color(1.0, 0.95, 0.86)
-	sun.light_energy = 1.15
-	sun.rotation_degrees = Vector3(-42.0, -128.0, 0.0)
+	sun.light_color = Color(1.0, 0.94, 0.84)
+	sun.light_energy = 1.38
+	sun.rotation_degrees = Vector3(-40.0, -128.0, 0.0)
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 180.0
+	sun.directional_shadow_max_distance = 160.0
 	sun.directional_shadow_blend_splits = true
-	sun.shadow_bias = 0.04
-	sun.shadow_normal_bias = 1.4
-	sun.light_angular_distance = 0.4
+	sun.shadow_bias = 0.025
+	sun.shadow_normal_bias = 0.85
+	sun.light_angular_distance = 0.45
 	return sun
+
+
+## Half-Life-2-Radiosity-Gegenlicht (schattenlos): hellt Unterseiten und
+## abgewandte Hauswaende kuehl-blaeulich auf, sodass Figuren und Gebaeude
+## dreidimensional im Raum stehen statt schwarz abzusaufen.
+static func create_bounce_light() -> DirectionalLight3D:
+	var bounce := DirectionalLight3D.new()
+	bounce.name = "BounceLight"
+	bounce.light_color = Color(0.58, 0.68, 0.80)
+	bounce.light_energy = 0.30
+	bounce.rotation_degrees = Vector3(50.0, 52.0, 0.0)
+	bounce.shadow_enabled = false
+	return bounce
 
 
 ## Schaltet Sky3D (Tag/Nacht) an oder aus. Ohne Addon bleibt alles wie vorher.
@@ -148,6 +165,10 @@ static func overlay_settings(sky3d: Node) -> void:
 	env.tonemap_mode = reference.tonemap_mode
 	env.tonemap_exposure = reference.tonemap_exposure
 	env.tonemap_white = reference.tonemap_white
+	env.adjustment_enabled = reference.adjustment_enabled
+	env.adjustment_brightness = reference.adjustment_brightness
+	env.adjustment_contrast = reference.adjustment_contrast
+	env.adjustment_saturation = reference.adjustment_saturation
 	env.glow_enabled = reference.glow_enabled
 	env.fog_enabled = reference.fog_enabled
 	env.fog_light_color = reference.fog_light_color
@@ -158,9 +179,11 @@ static func overlay_settings(sky3d: Node) -> void:
 	env.fog_height_density = reference.fog_height_density
 	env.ssao_enabled = reference.ssao_enabled
 	env.ssao_radius = reference.ssao_radius
+	env.ssao_intensity = reference.ssao_intensity
+	env.ssao_power = reference.ssao_power
 
 
-## Baut Himmel + Sonne + LightmapGI in `parent`.
+## Baut Himmel + Sonne + Radiosity-Bounce + LightmapGI in `parent`.
 ##
 ## `use_day_cycle` ist absichtlich STANDARDMAESSIG AUS: Sky3D bringt seine
 ## EIGENE Sonne und Mond mit, also gibt es dann keinen Knoten "Sun". Der
@@ -174,6 +197,7 @@ static func build_into(parent: Node, use_day_cycle: bool = false) -> Node:
 		# Sky3D ist selbst ein WorldEnvironment — ein zweites waere unnoetig.
 		overlay_settings(sky3d)
 		configure_location(sky3d)
+		parent.add_child(create_bounce_light())
 		return sky3d
 	var we := WorldEnvironmentSetup.new()
 	we.name = "WorldEnvironment"
@@ -181,6 +205,7 @@ static func build_into(parent: Node, use_day_cycle: bool = false) -> Node:
 	parent.add_child(we)
 	var sun: DirectionalLight3D = create_sun()
 	parent.add_child(sun)
+	parent.add_child(create_bounce_light())
 	# LightmapGI: im Startsektor ohne gebackene Lightmap nutzbar (dann inaktiv),
 	# aber vorbereitet, damit ein Bake per Editor/CI eingespielt werden kann.
 	var gi := LightmapGI.new()

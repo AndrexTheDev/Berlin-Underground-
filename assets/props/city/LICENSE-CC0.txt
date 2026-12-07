@@ -1,0 +1,16 @@
+Quelle: kayquer, "Low Poly City Kit (Kit Cidade Low Poly)"
+URL:    https://github.com/kayquer/kit-cidade-lowpoly
+Abruf:  2026-12-07
+
+Lizenz: CC0 1.0 Universal (siehe `LICENSE` im Quell-Repository)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Die Modelle bringen ihre Farbe als Materialfarbe je Flaeche mit
+(Attribute POSITION und NORMAL). Beim Backen in MultiMeshes wandern die
+Materialfarben in Vertex-Farben.
+
+Dateien:
+  lixeira.glb        284 Dreiecke -> BSR-Muelleimer (orange/dunkel/Betonsockel)
+  bicicletario.glb   476 Dreiecke -> Fahrradbuegel
+  bicicleta.glb      332 Dreiecke -> Strassen-Prop "bike" (Fahrrad)
+  banco_praca.glb    420 Dreiecke -> Parkbank

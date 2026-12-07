@@ -1,49 +1,16 @@
 class_name CharacterModel
 extends RefCounted
-## Echtes Charakter-Modell am Spielskelett.
-##
-## **Warum diese Klasse existiert.** Bis hierher war jede Figur im Spiel ein
-## Bündel aus 13–17 Boxen (`LimbBatcher`) auf einem selbstgebauten Skelett.
-## Das war als Platzhalter richtig — die Ragdoll-, Trefferzonen- und
-## Dismemberment-Logik haengt an genau diesen Knochennamen —, aber eine Stadt
-## voller Boxenmenschen sieht nach Baustelle aus. Der Auftrag verlangt fuer
-## Figuren, NPCs und Spielfigur echte Modelle; Gebaeude duerfen prozedural
-## bleiben.
-##
-## **Der Knackpunkt ist nicht das Modell, sondern das Skelett.** Die
-## Spiel-Logik (`HumanoidActor`) spricht eigene Knochennamen und treibt sie
-## ueber `PhysicalBone3D`. Ein fremdes Rig einfach einzuhängen wuerde Ragdoll
-## und Trefferzonen zerstören. Deshalb bleibt das **Spielskelett** die Quelle
-## der Wahrheit, und das Modell haengt als reine Anzeige daran:
-##
-##   * Das Modell wird über `BoneAttachment3D` an die passenden Spielknochen
-##     gehaengt (siehe `KNOCHEN_MAP`) und folgt damit jeder Pose und jedem
-##     Ragdoll-Durchgang, ohne dass ein einziger Knochen umbenannt wird.
-##   * Die 10 Clips des Modells haben dieselbe Knochenhierarchie wie das
-##     Spielskelett (13 gemeinsame Glieder, siehe unten). Sie werden auf die
-##     **Spiel-Zustände** abgebildet (`ZUSTAND_CLIP`) und auf dem
-##     Modell-Skelett abgespielt — dieses Skelett ist ein Kind des
-##     Spielknochens, also bewegt es sich mit.
-##
-## **Warum das mit dem Ragdoll zusammenpasst.** Beim Umfallen schaltet
-## `HumanoidActor` die PhysicalBones ein; die Spielknochen bewegen sich dann
-## physikalisch, und weil das Modell per BoneAttachment an ihnen haengt, geht
-## es mit — ohne Kleiderflattern-Simulation und ohne zweiten Simulationspfad.
+## Echtes Charakter-Modell am Spielskelett mit Gesichtsanimation & Gore-Anbindung.
 ##
 ## Quelle der Modelle: **Scitizia: people**, 55 Figuren, CC0-1.0
 ## (`assets/characters/scitizia/LICENSE-CC0.txt`).
 ##   * 19 Knochen, dieselbe Hierarchie in allen Dateien
 ##   * 10 Clips: parado, andar, correr, empurrar, comemorar, acenar, pular,
 ##     sentar, torcer, apontar
-##   * 1.058–1.806 Dreiecke, eine durchgehende Skinned-Mesh
-##   * metrisch, Y hoch, Blick nach +Z, Ursprung zwischen den Fuessen
-##   * 256×512-Textur, im GLB eingebettet
+##   * 31 Figuren mit 4 Morph-Targets (boca, sorriso, sobrancelha, franze)
+##   * Alle 55 Figuren mit 6 Augen-/Brauen- und 7 Mund-Ausdruckszellen im Atlas
 
 ## Scitizia-Knochenname -> Spielknochen (`HumanoidActor.BONE_*`).
-##
-## `E` = linker Knochen des Modells (+X), `D` = rechter. Achtung: das Modell
-## schaut nach +Z, das Spiel nach -Z. Die Zuordnung links/rechts ist deshalb
-## gespiegelt — wer das ohne Prüfung geradezieht, bekommt vertauschte Arme.
 const KNOCHEN_MAP := {
 	"Quadril": &"pelvis",
 	"Coluna": &"spine",
@@ -64,28 +31,20 @@ const KNOCHEN_MAP := {
 	"Pe_D": &"foot_r",
 }
 
+## Spielknochen -> abzutrennende Modellknochen inkl. Kinder.
+const DISMEMBER_MODELL_KNOCHEN := {
+	&"head": ["Cabeca"],
+	&"forearm_l": ["Antebraco_E", "Mao_E"],
+	&"upperarm_l": ["Braco_E", "Antebraco_E", "Mao_E"],
+	&"forearm_r": ["Antebraco_D", "Mao_D"],
+	&"upperarm_r": ["Braco_D", "Antebraco_D", "Mao_D"],
+	&"shin_l": ["Canela_E", "Pe_E"],
+	&"thigh_l": ["Coxa_E", "Canela_E", "Pe_E"],
+	&"shin_r": ["Canela_D", "Pe_D"],
+	&"thigh_r": ["Coxa_D", "Canela_D", "Pe_D"],
+}
+
 ## Spiel-Zustand -> Clip im Modell.
-##
-## **Das Modell kennt 10 Clips, der Spielkatalog 16 Zustaende** (deckungsgleich
-## mit `data/animations.json` — ein Test vergleicht beide Listen). Acht
-## Zustaende haben kein direktes Gegenstueck und werden bewusst auf den
-## naechsten sinnvollen gelegt, statt zu fehlen:
-##
-##   * `crouch`, `crouch_walk` -> `andar`: das Modell hat keine Hocke. Die
-##     Spielfigur duckt sich ohnehin ueber die Kapsel; ein stehender Clip
-##     waere auffaelliger als ein gehender.
-##   * `sprint` -> `correr`
-##   * `air`, `land`, `jump` -> `pular` (Sprung und Landung in einem Clip)
-##   * `hit`, `death`, `get_up` -> `parado`: das Modell hat keinen
-##     Treffer-/Sterbeclip. `parado` (stehen) ist die ehrlichste Wahl —
-##     beim Ragdoll uebernimmt ohnehin die Physik, der Clip steuert nur die
-##     Sekunde davor.
-##   * `melee`, `shoot` -> `apontar` (Arm nach vorn): der naechste sichtbare
-##     Ersatz fuer „etwas mit dem Arm tun"; der eigentliche Angriff wird ueber
-##     Waffe und Trefferlogik dargestellt, nicht ueber die Koerperpose.
-##   * `drive` -> `sentar` (sitzen, wie hinter dem Lenkrad)
-##   * `swim` -> `correr` (Bewegung in Bauchlage gibt es nicht)
-##   * `work` -> `empurrar` (schieben/tragen)
 const ZUSTAND_CLIP := {
 	"idle": "parado",
 	"walk": "andar",
@@ -109,32 +68,35 @@ const ZUSTAND_CLIP := {
 	"drive": "sentar",
 	"swim": "correr",
 	"work": "empurrar",
-	# `torcer` (jubeln, huepfend) ist der zehnte Modellclip. Er ist nicht
-	# deckungsgleich mit `comemorar` (Arme hoch, ein Sprung), sondern ein
-	# eigenstaendiges Hüpfen — auf einer Tanzflaeche oder nach einem Sieg
-	# liest er sich anders. Ohne diesen Eintrag waere der Clip ungenutzt.
 	"celebrate": "torcer",
 }
 
-## Alle Spielzustaende, fuer die es KEINEN Modellclip gibt. Wird von
-## `tests/test_character_model.gd` geprueft: entweder taucht der Zustand hier
-## auf (bewusste Luecke mit Begruendung) oder er hat einen Clip.
-## Zustaende, fuer die es absichtlich KEINEN Clip gibt. Aktuell leer: alle 16
-## Katalog-Zustaende sind abgebildet. Der Test prueft, dass diese Liste und die
-## Abbildung zusammen den Katalog abdecken — eine stille Luecke faellt damit auf.
 const BEWUSST_OHNE_CLIP: Array[String] = []
-
 const BASIS_PFAD := "res://assets/characters/scitizia/"
 
-## Geladene Szenen, einmal je Figur. Ohne Cache parst jede Instanz ihre GLB
-## neu — bei 18 NPCs waeren das 18 Ladevorgaenge pro Frame.
 static var _szene_cache: Dictionary = {}
-
-## Alle verfuegbaren Figuren (aus `catalog.json`, sonst aus dem Ordner).
 static var _katalog: Array[String] = []
 
 
-## Alle Figuren-IDs, die im Repo liegen (ohne `.glb`).
+## Modifier nach AnimationPlayer & Knochen-Sync: haelt abgetrennte Glieder
+## ausgeblendet und ueberlagert Kopf-Mikrogestik / Treffer-Ruck.
+class ScitiziaBoneModifier extends SkeletonModifier3D:
+	var hidden_indices: PackedInt32Array = PackedInt32Array()
+	var cabeca_idx: int = -1
+	var head_offset_euler: Vector3 = Vector3.ZERO
+
+	func _process_modification() -> void:
+		var sk: Skeleton3D = get_skeleton()
+		if sk == null:
+			return
+		for idx: int in hidden_indices:
+			if idx >= 0 and idx < sk.get_bone_count():
+				sk.set_bone_pose_scale(idx, Vector3(0.0001, 0.0001, 0.0001))
+		if cabeca_idx >= 0 and head_offset_euler.length_squared() > 0.00001:
+			var cur: Quaternion = sk.get_bone_pose_rotation(cabeca_idx)
+			sk.set_bone_pose_rotation(cabeca_idx, cur * Quaternion.from_euler(head_offset_euler))
+
+
 static func figuren() -> Array[String]:
 	if not _katalog.is_empty():
 		return _katalog
@@ -148,8 +110,6 @@ static func figuren() -> Array[String]:
 	return _katalog
 
 
-## Deterministische Figur fuer einen Seed. Gleicher Seed -> gleiche Figur,
-## damit ein NPC nach einem Neuladen nicht ploetzlich anders aussieht.
 static func figur_fuer_seed(seed_wert: int) -> String:
 	var alle: Array[String] = figuren()
 	if alle.is_empty():
@@ -157,14 +117,11 @@ static func figur_fuer_seed(seed_wert: int) -> String:
 	return alle[absi(seed_wert) % alle.size()]
 
 
-## Baut das Modell fuer einen Spielknochen-Traeger.
-##
-## Rueckgabe null, wenn keine Modelle im Repo liegen (Thin-Repo) — der
-## Aufrufer bleibt dann beim prozeduralen Platzhalter. Das ist Absicht: das
-## Spiel muss ohne Assets starten koennen, nur eben weniger huebsch.
+## Baut das Modell fuer einen Spielknochen-Traeger (oder direkt an `parent`,
+## wenn `skelett == null`, z. B. beim Spieler-Sichtmodell).
 static func instance(parent: Node3D, figur_id: String,
 		skelett: Skeleton3D) -> CharacterModel:
-	if figur_id.is_empty() or skelett == null:
+	if figur_id.is_empty() or parent == null:
 		return null
 	var ps: PackedScene = _szene_cache.get(figur_id) as PackedScene
 	if ps == null:
@@ -175,9 +132,6 @@ static func instance(parent: Node3D, figur_id: String,
 	var root: Node3D = ps.instantiate() as Node3D
 	if root == null:
 		return null
-	# Ueber das Skript laden statt ueber den globalen Klassennamen: der wird
-	# erst beim Projektstart registriert, und `--script` (Tests, Tools) laedt
-	# ihn nicht. Mit `load()` funktioniert die Fabrik in beiden Faellen.
 	var m: CharacterModel = (load("res://scripts/actors/character_model.gd") as GDScript).new()
 	m.figur_id = figur_id
 	m._root = root
@@ -187,88 +141,114 @@ static func instance(parent: Node3D, figur_id: String,
 
 
 var figur_id: String = ""
+var face: FacialAnimator = null
 var _root: Node3D = null
 var _spiel_skelett: Skeleton3D = null
 var _modell_skelett: Skeleton3D = null
 var _player: AnimationPlayer = null
 var _aktueller_clip: String = ""
 var _anhaenge: Array[BoneAttachment3D] = []
+var _modifier: ScitiziaBoneModifier = null
+var _verdeckte_knochen: Dictionary = {}  ## String -> true
 
 
-## Haengt das Modell per BoneAttachment an die Spielknochen.
-##
-## Ein BoneAttachment3D je Spielknochen, der im Modell ein Gegenstueck hat.
-## Seine Kinder sind die Modellteile, die zu diesem Knochen gehoeren; weil
-## Scitizia ein **durchgehendes** Skinned-Mesh hat, gibt es genau ein Kind —
-## das Mesh mit seinem eigenen Skelett. Es reicht also, das Modell einmal an
-## `pelvis` zu haengen und ihm zu sagen, welchem Spielknochen jeder seiner
-## Knochen folgt.
 func _anhaengen(parent: Node3D) -> void:
 	_modell_skelett = _root.find_child("Skeleton3D", true, false) as Skeleton3D
 	_player = _root.find_child("AnimationPlayer", true, false) as AnimationPlayer
-	# Ohne Skelett ist es ein starres Modell — dann einfach als Kind anhaengen.
-	if _modell_skelett == null:
+	var attached_via_bone: bool = false
+	if _modell_skelett != null and _spiel_skelett != null:
+		var idx: int = _spiel_skelett.find_bone("pelvis")
+		if idx >= 0:
+			var att := BoneAttachment3D.new()
+			att.name = "ModellAnker"
+			att.bone_name = "pelvis"
+			_spiel_skelett.add_child(att)
+			att.add_child(_root)
+			_anhaenge.append(att)
+			attached_via_bone = true
+	if not attached_via_bone:
 		parent.add_child(_root)
-		return
-	# Das Modell-Skelett bekommt pro Knochen ein BoneAttachment3D am
-	# passenden Spielknochen. Damit folgt es Pose und Ragdoll.
-	var idx: int = _spiel_skelett.find_bone("pelvis")
-	if idx < 0:
-		parent.add_child(_root)
-		return
-	# Das Modell hängt unter EINEM Attachment am Becken und wird von dort
-	# über sein eigenes Skelett bewegt; die Knochenzuordnung passiert in
-	# `_knochen_uebernehmen()`.
-	var att := BoneAttachment3D.new()
-	att.name = "ModellAnker"
-	att.bone_name = "pelvis"
-	_spiel_skelett.add_child(att)
-	att.add_child(_root)
-	_anhaenge.append(att)
+
+	if _modell_skelett != null:
+		_modifier = ScitiziaBoneModifier.new()
+		_modifier.name = "ScitiziaBoneModifier"
+		_modifier.cabeca_idx = _modell_skelett.find_bone("Cabeca")
+		_modell_skelett.add_child(_modifier)
+
+	face = FacialAnimator.attach(_root, hash(figur_id))
 
 
-## Überträgt die Spielknochen-Posen auf das Modell-Skelett.
-##
-## **Nur für den Fall „kein Clip".** Sobald ein Clip läuft, darf diese
-## Funktion NICHT mehr laufen: sie setzt jede Knochenpose einzeln, und weil
-## das jeden Physik-Frame passiert, überschreibt sie die Animation. Im Test
-## war das ein Springen zwischen +25° und −31° im Beinwinkel — ein
-## vollständiger Schritt pro Frame statt pro Sekunde, also 30× zu schnell.
-##
-## Die Aufteilung ist deshalb:
-##   * Clip vorhanden  -> der `AnimationPlayer` treibt das Modell-Skelett,
-##     das per BoneAttachment am Spielknochen hängt und der Bewegung ohnehin
-##     folgt.
-##   * Kein Clip (Ragdoll, Sonderfälle) -> diese Funktion überträgt die
-##     physikalischen Posen, damit das Modell beim Umfallen mitgeht.
+func verberge_glied(spiel_bone: StringName) -> void:
+	if _modell_skelett == null or _modifier == null:
+		return
+	var names: Array = DISMEMBER_MODELL_KNOCHEN.get(spiel_bone, [])
+	if names.is_empty():
+		return
+	var changed: bool = false
+	for bn: String in names:
+		if not _verdeckte_knochen.has(bn):
+			_verdeckte_knochen[bn] = true
+			var idx: int = _modell_skelett.find_bone(bn)
+			if idx >= 0:
+				_modell_skelett.set_bone_pose_scale(idx, Vector3(0.0001, 0.0001, 0.0001))
+			changed = true
+	if changed:
+		var packed := PackedInt32Array()
+		for bn_key: String in _verdeckte_knochen.keys():
+			var idx: int = _modell_skelett.find_bone(bn_key)
+			if idx >= 0:
+				packed.append(idx)
+		_modifier.hidden_indices = packed
+
+
+func zeige_alle_glieder() -> void:
+	_verdeckte_knochen.clear()
+	if _modifier != null:
+		_modifier.hidden_indices = PackedInt32Array()
+	if _modell_skelett != null:
+		for i in _modell_skelett.get_bone_count():
+			_modell_skelett.set_bone_pose_scale(i, Vector3.ONE)
+
+
+func stoppe_clip() -> void:
+	if _player != null and _player.is_playing():
+		_player.stop()
+	_aktueller_clip = ""
+
+
 func knochen_uebernehmen() -> void:
 	if _modell_skelett == null or _spiel_skelett == null:
 		return
 	for modell_name: String in KNOCHEN_MAP:
+		if _verdeckte_knochen.has(modell_name):
+			continue
 		var spiel_bone: StringName = KNOCHEN_MAP[modell_name]
 		var mi: int = _modell_skelett.find_bone(modell_name)
 		var si: int = _spiel_skelett.find_bone(String(spiel_bone))
 		if mi < 0 or si < 0:
 			continue
-		# Absolute (globale) Pose, nicht die lokale: die Ruheposen der beiden
-		# Skelette sind verschiedene Proportionen, lokale Winkel wuerden die
-		# Kette verbiegen. `get_bone_global_pose` liefert die Weltpose relativ
-		# zum Skeleton3D — die ist vergleichbar.
 		var global_pose: Transform3D = _spiel_skelett.get_bone_global_pose(si)
 		_modell_skelett.set_bone_global_pose(mi, global_pose)
 
 
-## Ob die Knochenübertragung nötig ist. Genau dann, wenn kein Clip läuft —
-## im Ragdoll, beim Tod und als Rückfall ohne Modellclip.
 func braucht_knochen_sync() -> bool:
 	if _modell_skelett == null or _spiel_skelett == null:
 		return false
 	return _player == null or not _player.is_playing()
 
 
-## Clip fuer einen Spielzustand abspielen. Gibt false zurueck, wenn es fuer
-## den Zustand keinen Clip gibt — der Aufrufer laesst dann die vorige Pose
-## stehen, statt auf einen fehlenden Clip zu warten.
+func update_face(delta: float, actor_state: String = "idle", is_dead: bool = false,
+		look_offset: Vector2 = Vector2.ZERO) -> void:
+	if face == null:
+		return
+	face.update(delta, actor_state, is_dead, look_offset)
+	if _modifier != null:
+		var euler: Vector3 = face.head_recoil_euler()
+		if not is_dead and face.mood == FacialAnimator.Mood.TALK:
+			euler.x += sin(Time.get_ticks_msec() * 0.011) * 0.06
+		_modifier.head_offset_euler = euler
+
+
 func spiele_zustand(zustand: String) -> bool:
 	if _player == null:
 		return false
@@ -284,7 +264,6 @@ func spiele_zustand(zustand: String) -> bool:
 	return true
 
 
-## Clip direkt nach Namen (fuer Rollen und Spezialfaelle).
 func spiele_clip(clip: String) -> bool:
 	if _player == null or not _player.has_animation(clip):
 		return false
@@ -302,18 +281,21 @@ func clips() -> Array[String]:
 	return out
 
 
-## Freigeben. Das Modell haengt an einem BoneAttachment des Spielskeletts und
-## wird mit ihm frei — hier nur die Referenzen loesen, damit ein
-## wiederverwendeter CharacterModel nicht auf tote Knoten zeigt.
 func freigeben() -> void:
+	var had_attachments: bool = not _anhaenge.is_empty()
 	for a: BoneAttachment3D in _anhaenge:
 		if is_instance_valid(a):
 			a.queue_free()
 	_anhaenge.clear()
+	if not had_attachments and _root != null and is_instance_valid(_root) and _root.get_parent() != null:
+		_root.queue_free()
 	_root = null
 	_player = null
 	_modell_skelett = null
 	_spiel_skelett = null
+	_modifier = null
+	face = null
+	_verdeckte_knochen.clear()
 
 
 func ist_bereit() -> bool:

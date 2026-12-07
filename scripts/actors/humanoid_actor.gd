@@ -1,20 +1,8 @@
 class_name HumanoidActor
 extends CharacterBody3D
-## Humanoid-NPC mit Ragdoll, Health und vollstaendigem Postal-2-Dismemberment.
-##
-## Skelett-Struktur (bewusst 13 Kernelemente, KEINE Finger):
-##   pelvis -> spine -> chest -> neck -> head
-##                        -> upperarm_l/r -> forearm_l/r
-##                        -> thigh_l/r -> shin_l/r -> foot_l/r -> toe_l/r
-##
-## Warum ein manuell aufgebautes Skelett statt Quaternius-Rig?
-##   Quaternius-Figuren (CC0) haben ein stark vereinfachtes Rig, dessen
-##   PhysicalBone3D-Konvertierung in Godot unvollstaendige Endknochen erzeugt.
-##   Der Auftrag verlangt ausdruecklich die manuelle Ergaenzung fehlender
-##   Endknochen. Hier wird das Skelett komplett deterministisch erzeugt:
-##   identische Knochennamen fuer Meshes, Hitboxen, PhysicalBones und Gibs.
-##   Ein optionaler GLB-Skin (Quaternius, CC0) kann spaeter meshes ersetzen,
-##   ohne dass die Ragdoll-/Dismemberment-Logik angefasst werden muss.
+## Humanoid-NPC mit Ragdoll, Health, Scitizia-Gesichtsanimation und Dismemberment.
+
+const CHARACTER_MODEL_SCRIPT := preload("res://scripts/actors/character_model.gd")
 
 signal died(actor: HumanoidActor)
 signal damaged(amount: float, source: StringName)
@@ -55,19 +43,7 @@ const BONE_LAYOUT := {
 	&"upperarm_r": {"offset": Vector3(0.24, 0.10, 0), "size": Vector3(0.07, 0.16, 0.07), "parent": &"chest", "detachable": true},
 	&"forearm_l": {"offset": Vector3(0, -0.19, 0), "size": Vector3(0.06, 0.15, 0.06), "parent": &"upperarm_l", "detachable": true},
 	&"forearm_r": {"offset": Vector3(0, -0.19, 0), "size": Vector3(0.06, 0.15, 0.06), "parent": &"upperarm_r", "detachable": true},
-	# Beinkette auf echte Anatomie bei 1,75 m Koerpergroesse: Huefte 0,90,
-	# Knie 0,47, Knoechel 0,075 ueber dem Boden.
-	#
-	# Vorher standen hier -0,06/-0,22/-0,30, zusammen also nur 0,58 m statt
-	# 0,83 m. Das Knie lag bei 0,67 m (echt 0,47) und der Fuss bei 0,37 m —
-	# die Figur schwebte 0,35 m ueber dem Boden, waehrend die Kapsel sauber
-	# aufstand. Genau das war der offene Foot-IK-Punkt aus ROADMAP 0a: es war
-	# keine fehlende IK, sondern eine zu kurze Beinkette. Der Test hat den
-	# Ist-Zustand korrekt festgehalten ("tiefster Fuss 0,358 m, noch NICHT
-	# auf dem Boden"), die Ursache stand aber nirgends.
-	#
-	# `anim_retarget` misst die Kettenlaengen aus dem Skelett, die Fusshoehen
-	# und der Hub skalieren also automatisch mit.
+	# Beinkette auf echte Anatomie bei 1,75 m Koerpergroesse (Huefte 0,90, Knie 0,47, Knoechel 0,075)
 	&"thigh_l": {"offset": Vector3(-0.11, -0.05, 0), "size": Vector3(0.09, 0.19, 0.09), "parent": &"pelvis", "detachable": true},
 	&"thigh_r": {"offset": Vector3(0.11, -0.05, 0), "size": Vector3(0.09, 0.19, 0.09), "parent": &"pelvis", "detachable": true},
 	&"shin_l": {"offset": Vector3(0, -0.43, 0), "size": Vector3(0.07, 0.18, 0.07), "parent": &"thigh_l", "detachable": true},
@@ -124,6 +100,9 @@ var skeleton: Skeleton3D = null
 ## Rueckfall. Traegt die sichtbare Figur; das Spielskelett bleibt die Quelle
 ## der Wahrheit fuer Ragdoll, Trefferzonen und Dismemberment.
 var modell = null
+## Figur wurde noch nicht aus der Position gewaehlt (`_build_modell` lief vor
+## dem Setzen von `global_position`).
+var _figur_offen: bool = false
 ## Figur-ID. Leer = deterministisch aus der Instanz-ID ableiten, damit
 ## dieselbe Figur nach einem Neuladen gleich aussieht.
 @export var figur_id: String = ""
@@ -137,6 +116,17 @@ var capsule: CollisionShape3D = null
 
 var _bleed_timers: Dictionary = {}
 var _stump_meshes: Dictionary = {}
+var _torso_wound: Node3D = null
+var _head_wound: Node3D = null
+var _death_anim_active: bool = false
+var _death_anim_t: float = 0.0
+var _death_anim_duration: float = 0.36
+var _death_anim_kind: int = DeathAnimations.Kind.BACKWARD_STAGGER
+var _death_anim_spin: float = 1.0
+var _death_hit_dir: Vector3 = Vector3.BACK
+var _death_hit_info: Dictionary = {}
+var _ambient_face_timer: float = 3.5
+var _blood_pool_spawned: bool = false
 ## Bündelung der 13 Koerperteile zu EINEM Draw Call (siehe limb_batcher.gd).
 ## null = Einzel-Meshes (Fallback, z. B. wenn das Skelett fehlt).
 var _limbs: LimbBatcher = null
@@ -270,20 +260,23 @@ func _build_bone_meshes() -> void:
 	_limbs.sync()
 
 
-## Echtes Modell an das Skelett haengen.
-##
-## Das Modell ersetzt die Boxen optisch, aber **nicht** die Logik: die
-## 13 BoxInstanzen im `LimbBatcher` bleiben bestehen (sie sind die
-## Ragdoll-/Dismemberment-Darstellung und werden bei `dismember()` gebraucht),
-## werden aber unsichtbar geschaltet, sobald ein Modell da ist. So bleibt jeder
-## bestehende Test und jede Kollisionsabfrage gueltig.
+## Echtes Modell an das Skelett haengen (LimbBatcher bleibt unsichtbar fuer Tests/Physik).
 func _build_modell() -> void:
-	var cm: GDScript = load("res://scripts/actors/character_model.gd")
+	var cm: GDScript = CHARACTER_MODEL_SCRIPT
 	if cm == null:
 		return
 	var fid: String = figur_id
 	if fid.is_empty():
-		fid = String(cm.call("figur_fuer_seed", get_instance_id()))
+		# `_ready()` laeuft, BEVOR der Aufrufer `global_position` setzt (alle
+		# Aufrufstellen: `add_child()` dann Position). Hier ist die Position
+		# also noch (0,0,0) und als Seed wertlos — dann ein Platzhalter-Flag
+		# setzen und die Figur im ersten Frame nachwaehlen
+		# (`_figur_nachziehen()`).
+		if global_position.length_squared() < 0.0001:
+			_figur_offen = true
+			fid = String(cm.call("figur_fuer_seed", 0))
+		else:
+			fid = String(cm.call("figur_fuer_seed", _figur_seed()))
 	if fid.is_empty():
 		return
 	modell = cm.call("instance", self, fid, skeleton)
@@ -375,31 +368,22 @@ func _build_physical_bones() -> void:
 
 
 func _configure_joint(pb: PhysicalBone3D, bone: StringName) -> void:
-	# Godot 4.7 bindet die Gelenkgrenzen als Properties "joint_constraints/*"
-	# (Cone-Twist: swing_span/twist_span, Hinge: angular_limit_lower/upper).
-	# Die frueheren JointLimits-JointConstraints-Objekte existieren ab 4.4+ nicht
-	# mehr als eigene Klasse -> Selbstheilung statt toter API.
 	var name_str: String = String(bone)
 	var is_limb: bool = name_str.begins_with("upperarm") or name_str.begins_with("thigh")
 	var is_elbow: bool = name_str.begins_with("forearm") or name_str.begins_with("shin")
 	pb.set("joint_offset", Transform3D(Basis.IDENTITY, BONE_LAYOUT[bone]["offset"] as Vector3))
-	# Achtung: PhysicalBone3D hat in 4.7 KEIN 'joint_axis'-Property (frueher gab es
-	# eine Achse pro Typ). Die Gelenkausrichtung laeuft ueber 'joint_rotation'.
 	if is_elbow:
-		# Ellenbogen/Knie: Scharnier mit klarer Grenze.
 		pb.joint_type = PhysicalBone3D.JOINT_TYPE_HINGE
 		pb.set("joint_rotation", Vector3(0.0, 0.0, PI * 0.5))
 		pb.set("joint_constraints/angular_limit_enabled", true)
 		pb.set("joint_constraints/angular_limit_lower", -110.0)
 		pb.set("joint_constraints/angular_limit_upper", 5.0)
 	elif is_limb:
-		# Schulter/Huefte: Kegel (Cone-Twist).
 		pb.joint_type = PhysicalBone3D.JOINT_TYPE_CONE
 		pb.set("joint_rotation", Vector3(0.0, 0.0, PI * 0.5))
 		pb.set("joint_constraints/swing_span", 80.0)
 		pb.set("joint_constraints/twist_span", 60.0)
 	else:
-		# Wirbel/Hals: eng gefuehrter Kegel.
 		pb.joint_type = PhysicalBone3D.JOINT_TYPE_CONE
 		pb.set("joint_constraints/swing_span", 32.0)
 		pb.set("joint_constraints/twist_span", 30.0)
@@ -409,12 +393,9 @@ func _configure_joint(pb: PhysicalBone3D, bone: StringName) -> void:
 
 
 # ------------------------------------------------------------------ Animation
-## Zustandsmaschine aufsetzen. Kein `AnimationTree`: siehe `locomotion_state.gd`.
 func _setup_animation() -> void:
 	loco = LocomotionState.new(catalog())
 	loco.variant = walk_variant
-	# Phase zufaellig versetzen: ohne das liefen alle Figuren im Gleichschritt,
-	# was auf einer belebten Strasse sofort auffaellt.
 	_anim_phase = randf() * TAU
 	for bone: StringName in BONE_LAYOUT.keys():
 		var idx: int = skeleton.find_bone(String(bone))
@@ -422,10 +403,7 @@ func _setup_animation() -> void:
 			_rest_pose[bone] = skeleton.get_bone_pose_rotation(idx)
 
 
-## Echte Clips anbinden. Bewusst optimistisch und ohne Fehler: fehlt die Datei
-## (THIN-REPO: `assets/` ist nicht eingecheckt) oder passt das Rig nicht, bleibt
-## `retarget` null und `_update_animation()` nimmt wie bisher die prozedurale
-## Pose. Kein Sonderfall im Spiel, kein Absturz auf einem Rechner ohne Assets.
+## Echte Clips anbinden (Thin-Repo faellt sauber auf prozedurale Pose zurueck).
 func _setup_clips() -> void:
 	var cat := catalog()
 	var katalog: Dictionary = AnimRetarget.catalog()
@@ -488,49 +466,71 @@ func set_walk_variant(variant_id: String) -> void:
 
 
 ## Modell an die aktuelle Spielpose haengen und den Zustandsclip setzen.
-##
-## Zwei Dinge muessen jeden Frame passieren, damit eine Figur nicht steif
-## dasteht:
-##   1. Die Knochen-Globalposen des Spielskeletts auf das Modell-Skelett
-##      uebertragen (`knochen_uebernehmen`). Das Spielskelett wird von
-##      `_apply_pose()`, von Clips und von den PhysicalBones bewegt — das
-##      Modell hat keine eigene Quelle.
-##   2. Den Clip zum Zustand abspielen (`spiele_zustand`). Das Modell bringt
-##      10 Clips mit; ohne diesen Aufruf bleibt es in seiner A-Pose stehen.
-##
-## Ohne Modell (Thin-Repo) ist das ein leerer Aufruf.
-func _sync_modell() -> void:
+func _figur_seed() -> int:
+	return int(absf(global_position.x * 13.0 + global_position.z * 71.0))
+
+
+func _figur_nachziehen() -> void:
+	if not _figur_offen:
+		return
+	_figur_offen = false
+	var cm: GDScript = CHARACTER_MODEL_SCRIPT
+	if cm == null or modell == null:
+		return
+	var neu: String = String(cm.call("figur_fuer_seed", _figur_seed()))
+	if neu == figur_id:
+		return
+	# Einmal neu aufbauen: das alte Modell haengt an einem BoneAttachment und
+	# wird mit ihm frei.
+	modell.freigeben()
+	modell = null
+	var frei: Node3D = null
+	for c in skeleton.get_children():
+		if c is BoneAttachment3D and String(c.name) == "ModellAnker":
+			frei = c as Node3D
+			break
+	if frei != null:
+		frei.name = "ModellAnker_alt"
+		frei.queue_free()
+	figur_id = neu
+	modell = cm.call("instance", self, neu, skeleton)
 	if modell == null:
 		return
-	# Erst den Clip setzen, dann entscheiden: laeuft ein Clip, treibt der
-	# AnimationPlayer das Modell-Skelett selbst (es haengt per
-	# BoneAttachment am Spielknochen und folgt der Bewegung). Nur wenn kein
-	# Clip laeuft — Ragdoll, Tod, Zustand ohne Gegenstueck — werden die
-	# Spielposen uebertragen. Beides gleichzeitig ueberschreibt sich und
-	# liess die Figur 30x zu schnell laufen (gemessen: ein Schritt pro Frame).
-	if anim_state != "":
+	if _limbs != null and _limbs.instance != null:
+		_limbs.instance.visible = false
+
+
+func _sync_modell() -> void:
+	if _figur_offen:
+		_figur_nachziehen()
+	if modell == null:
+		return
+	# Bei aktiver Sterbe-Choreografie oder Ragdoll muss der Clip aus sein,
+	# damit `knochen_uebernehmen()` die Posen vom Spielskelett uebernimmt.
+	if _death_anim_active or ragdoll_active or dead:
+		modell.stoppe_clip()
+	elif anim_state != "":
 		modell.spiele_zustand(anim_state)
 	if modell.braucht_knochen_sync():
 		modell.knochen_uebernehmen()
 
 
-## Bewegung auf das Skelett uebertragen. Wird jeden Physik-Frame nach
-## `move_and_slide()` gerufen.
-##
-## Solange keine echten Clips geladen sind (`assets/animations/` fehlt), laeuft
-## die prozedurale Variante — die Figur geht sichtbar, statt steif zu gleiten.
-## Mit Clips uebernimmt der `AnimationPlayer`; die Zustandslogik bleibt
-## dieselbe, deshalb aendert sich hier nur `_apply_skeletal()`.
+func _update_face(delta: float, is_actor_dead: bool) -> void:
+	if modell == null:
+		return
+	var look_off := Vector2.ZERO
+	if not is_actor_dead:
+		_ambient_face_timer -= delta
+		if _ambient_face_timer <= 0.0:
+			_ambient_face_timer = randf_range(4.0, 11.0)
+			if modell.face != null and role == Role.CIVILIAN and randf() < 0.45:
+				modell.face.trigger_talk(randf_range(1.2, 2.8))
+	modell.update_face(delta, anim_state, is_actor_dead, look_off)
+
+
 func _update_animation(delta: float) -> void:
-	# `simulator.active` NICHT abfragen: der PhysicsBoneSimulator ist in Godot
-	# 4.7 schon im Ruhezustand `active == true` (gemessen), nur seine Kinder
-	# sind `inactive`. Die Abfrage liess die Animation also grundsaetzlich
-	# aus — die Figuren standen still, obwohl die Zustandsmaschine lief.
-	# Zustand kennt das Projekt selbst: `ragdoll_active`.
-	# Das sichtbare Modell haengt am Spielskelett und muss in JEDEM Fall
-	# mitlaufen — auch im Ragdoll, denn genau dann bewegen sich die
-	# PhysicalBones physikalisch und das Modell soll folgen.
 	_sync_modell()
+	_update_face(delta, dead)
 	if loco == null or dead or ragdoll_active:
 		return
 	var speed: float = Vector2(velocity.x, velocity.z).length()
@@ -698,6 +698,10 @@ func _physics_process(delta: float) -> void:
 	if _limbs != null:
 		_limbs.sync()
 	if dead:
+		_tick_death_anim(delta)
+		_sync_modell()
+		_update_face(delta, true)
+		_tick_bleeding(delta)
 		return
 	# Aktives Ragdoll: erst liegen, dann aufstehen. Waehrend des Liegens treibt
 	# der PhysicalBoneSimulator die Gliedmassen — die Wurzel bleibt stehen.
@@ -739,25 +743,14 @@ func _physics_process(delta: float) -> void:
 		var angle: float = randf() * TAU
 		var candidate: Vector3 = global_position + Vector3(cos(angle), 0, sin(angle)) * randf_range(4.0, 14.0)
 		if WorldBuilder.can_build_at(candidate.x, candidate.z):
-			# Freie Flaeche (Hof, Park, Platz-Innenraum) — direkt hinlaufen.
 			_wander_target = candidate
 		else:
-			# In der Wand gelandet. `nearest_street_point()` gab hierfrueher DIE
-			# EIGENE POSITION zurueck -> Distanz 0 -> Geschwindigkeit 0.
-			# Gemessen bewegte sich keiner der 18 Buerger.
-			#
-			# Zwei Ziele zur Wahl, gewichtet: Buerger laufen in Berlin zu 70 %
-			# auf dem Gehweg und zu 30 % ueber die Fahrbahn (ueberquerend).
-			# Ohne die Gewichtung klebten alle an der Gehwegkante, das sah
-			# gestellt aus; ohne den Gehweg-Anteil lief die ganze Stadt auf
-			# der Strasse.
+			# 70 % Gehweg, 30 % Fahrbahn
 			if randf() < SIDEWALK_WANDER_SHARE:
 				_wander_target = WorldBuilder.sidewalk_point_near(global_position)
 			else:
 				_wander_target = WorldBuilder.street_point_near(
 					global_position, 6.0, 18.0, Vector3(cos(angle), 0, sin(angle)))
-			# Faellt das Gehwegziel auf die Fahrbahn zurueck (Bruecke, Fluss),
-			# nimmt der Buerger den Strassenweg.
 			if not WorldBuilder.is_sidewalk(_wander_target.x, _wander_target.z) \
 					and not WorldBuilder.can_build_at(_wander_target.x, _wander_target.z) \
 					and not WorldBuilder.is_street(_wander_target.x, _wander_target.z):
@@ -879,14 +872,32 @@ func _tick_bleeding(delta: float) -> void:
 		if remaining <= 0.0:
 			_bleed_timers.erase(bone)
 			continue
-		if randf() < 0.25:
+		if randf() < 0.34:
 			var world_pos: Vector3 = bone_world_position(bone)
-			GorePool.spawn_decal(world_pos, Vector3.UP, randf_range(0.35, 0.7))
+			GorePool.spawn_decal(world_pos, Vector3.UP, randf_range(0.45, 0.90))
+			if randf() < 0.35:
+				var jet_dir := Vector3(randf_range(-0.35, 0.35), 1.0, randf_range(-0.35, 0.35)).normalized()
+				GorePool.spawn_blood_burst(world_pos, jet_dir, 0.85)
+		if dead and not _blood_pool_spawned and remaining < 12.0:
+			_blood_pool_spawned = true
+			GorePool.spawn_blood_pool(bone_world_position(BONE_PELVIS), randf_range(1.4, 2.2))
 
 
-## Baut die Stumpf-Kappe eines Knochens beim ersten Bedarf (Abtrennung).
-## Frueher wurde sie fuer alle 13 Knochen in _build_bone_meshes() angelegt und
-## unsichtbar geschaltet — das waren 13 unnoetige MeshInstance3D pro NPC.
+func _ensure_bone_attachment(bone_name: StringName) -> BoneAttachment3D:
+	var bone_idx: int = skeleton.find_bone(String(bone_name))
+	if bone_idx < 0:
+		return null
+	for c in skeleton.get_children():
+		if c is BoneAttachment3D and (c as BoneAttachment3D).bone_idx == bone_idx:
+			return c as BoneAttachment3D
+	var attach := BoneAttachment3D.new()
+	attach.name = "Attach_%s" % String(bone_name)
+	attach.bone_idx = bone_idx
+	skeleton.add_child(attach)
+	return attach
+
+
+## Baut die anatomische Stumpf-Kappe eines Knochens beim ersten Bedarf.
 func _ensure_stump_mesh(parent_bone: StringName) -> MeshInstance3D:
 	var existing: MeshInstance3D = _stump_meshes.get(parent_bone, null)
 	if existing != null and is_instance_valid(existing):
@@ -895,42 +906,52 @@ func _ensure_stump_mesh(parent_bone: StringName) -> MeshInstance3D:
 	if layout.is_empty():
 		return null
 	var size: Vector3 = layout["size"]
-	var stump := MeshInstance3D.new()
-	stump.name = "Stump_%s" % String(parent_bone)
-	var sphere := SphereMesh.new()
-	sphere.radius = maxf(size.x, maxf(size.y, size.z)) * 0.9
-	sphere.height = sphere.radius * 1.5
-	stump.mesh = sphere
-	stump.material_override = _stump_material()
-	stump.visible = true
-	# Die Kappe haengt am Knochen selbst (nicht am Kind), damit sie der
-	# Ragdoll-Bewegung folgt.
-	var bone_idx: int = skeleton.find_bone(String(parent_bone))
-	var attach: BoneAttachment3D = null
-	for c in skeleton.get_children():
-		if c is BoneAttachment3D and (c as BoneAttachment3D).bone_idx == bone_idx:
-			attach = c as BoneAttachment3D
-			break
+	var stump: MeshInstance3D = GoreAnatomy.create_stump_node(parent_bone, size)
+	var attach: BoneAttachment3D = _ensure_bone_attachment(parent_bone)
 	if attach == null:
-		attach = BoneAttachment3D.new()
-		attach.name = "Attach_%s" % String(parent_bone)
-		attach.bone_idx = bone_idx
-		skeleton.add_child(attach)
+		stump.free()
+		return null
 	attach.add_child(stump)
-	# Distanz-Culling wie beim Koerper, sonst reisst die Draw-Call-Bilanz
-	# genau dann, wenn eine Abtrennung passiert.
-	stump.visibility_range_end = 55.0
-	stump.visibility_range_end_margin = 8.0
 	_stump_meshes[parent_bone] = stump
 	return stump
+
+
+func _ensure_torso_wound(bone: StringName = BONE_CHEST) -> void:
+	if _torso_wound != null and is_instance_valid(_torso_wound):
+		_torso_wound.visible = true
+		return
+	var target_bone: StringName = BONE_CHEST if bone != BONE_SPINE else BONE_SPINE
+	var attach: BoneAttachment3D = _ensure_bone_attachment(target_bone)
+	if attach == null:
+		return
+	_torso_wound = GoreAnatomy.create_torso_wound()
+	attach.add_child(_torso_wound)
+
+
+func _ensure_head_wound() -> void:
+	if detached.has(BONE_HEAD):
+		return
+	if _head_wound != null and is_instance_valid(_head_wound):
+		_head_wound.visible = true
+		return
+	var attach: BoneAttachment3D = _ensure_bone_attachment(BONE_HEAD)
+	if attach == null:
+		return
+	_head_wound = GoreAnatomy.create_head_wound()
+	attach.add_child(_head_wound)
 
 
 # ------------------------------------------------------------------ Schaden
 func apply_hit(info: Dictionary) -> void:
 	if dead:
-		# Nach dem Tod treffen Schuesse die Ragdoll -> zusaetzlicher Impuls.
-		var bone: StringName = _nearest_bone_to_position(info.get("position", global_position))
-		_impulse_bone(bone, info.get("direction", Vector3.UP), 4.0)
+		var hit_bone: StringName = _nearest_bone_to_position(info.get("position", global_position))
+		var hit_pos_d: Vector3 = info.get("position", global_position)
+		var dir_d: Vector3 = info.get("direction", Vector3.UP)
+		_impulse_bone(hit_bone, dir_d, 6.5)
+		GorePool.spawn_blood_burst(hit_pos_d, dir_d, 0.9)
+		GorePool.spawn_hit_splatter(hit_pos_d, dir_d, 0.85)
+		if modell != null and modell.face != null:
+			modell.face.add_blood(0.22)
 		return
 	var damage: float = float(info.get("damage", 0.0))
 	_last_attacker = info.get("attacker", null)
@@ -939,23 +960,35 @@ func apply_hit(info: Dictionary) -> void:
 	var hit_pos: Vector3 = info.get("position", global_position)
 	var dir: Vector3 = info.get("direction", Vector3.UP)
 	var bone: StringName = _nearest_bone_to_position(hit_pos)
-	# Blutspritzer + Fontäne
-	GorePool.spawn_decal(hit_pos + dir * -0.4, -dir, randf_range(0.6, 1.4))
-	GorePool.spawn_blood_burst(hit_pos, dir, clampf(damage / 30.0, 0.4, 2.0))
-	AudioDirector.play_at(&"flesh", hit_pos, 0.8, randf_range(0.9, 1.15))
+	var power: float = clampf(damage / 22.0, 0.65, 2.2)
+
+	# Action-Film-Blutspritzer an Waenden/Boden + gerichtete Fontaene
+	GorePool.spawn_hit_splatter(hit_pos, dir, power)
+	GorePool.spawn_blood_burst(hit_pos, dir, power)
+	AudioDirector.play_at(&"flesh", hit_pos, 0.85, randf_range(0.88, 1.15))
+
+	# Gesichtsreaktion (Schmerz-Zucken, Blut auf Gesicht/Kleidung, roter Treffer-Flash)
+	if modell != null and modell.face != null:
+		modell.face.trigger_pain(0.75, dir)
+
+	# Sichtbare Knochen / Eingeweide bei schweren Rumpf- oder Kopftreffern
+	if (bone == BONE_CHEST or bone == BONE_SPINE) and (health < max_health * 0.68 or damage >= 24.0):
+		_ensure_torso_wound(bone)
+		_bleed_timers[bone] = maxf(float(_bleed_timers.get(bone, 0.0)), 8.0)
+	elif bone == BONE_HEAD and (health < max_health * 0.55 or damage >= 24.0):
+		_ensure_head_wound()
+
 	if health <= 0.0:
 		die(dir, info)
 		if bool(info.get("dismember", false)):
 			dismember(bone, dir)
 		return
-	# Nicht toedlich, aber hart genug: umwerfen statt stehen lassen. Nur ab
-	# einem gewissen Schaden, sonst zuckt die Figur bei jedem Streifschuss.
 	if damage >= 12.0:
 		knock_down(dir, info)
 	var wants_dismember: bool = bool(info.get("dismember", false))
 	if wants_dismember and damage >= dismember_threshold_damage * 0.5:
 		dismember(bone, dir)
-	elif damage >= dismember_threshold_damage and randf() < 0.25:
+	elif damage >= dismember_threshold_damage and randf() < 0.30:
 		dismember(bone, dir)
 
 
@@ -1005,25 +1038,49 @@ func is_knocked_down() -> bool:
 func get_up(force: bool = false) -> bool:
 	if dead and not force:
 		return false
-	if not ragdoll_active and not force:
+	if not ragdoll_active and not _death_anim_active and not force:
 		return false
 	if simulator != null:
 		simulator.physical_bones_stop_simulation()
 	ragdoll_active = false
+	_death_anim_active = false
+	_death_anim_t = 0.0
+	_blood_pool_spawned = false
 	knocked_down = false
 	_stun_t = 0.0
 	dead = false
 	if health <= 0.0:
 		health = maxf(max_health * 0.25, 1.0)
-	# Knochen in die Ruhepose zurueck, sonst steht die Figur mit Ragdoll-
-	# Gliedmassen da (gemessen: Arme blieben nach dem Stoppen haengen).
 	reset_animation_pose()
+	if _torso_wound != null and is_instance_valid(_torso_wound):
+		_torso_wound.visible = false
+	if _head_wound != null and is_instance_valid(_head_wound):
+		_head_wound.visible = false
+	if force:
+		detached.clear()
+		_bleed_timers.clear()
+		for stump: Variant in _stump_meshes.values():
+			if stump != null and is_instance_valid(stump):
+				(stump as MeshInstance3D).visible = false
+		if _limbs != null:
+			_limbs.show_all_bones()
+		for hitbox: Area3D in bone_hitboxes.values():
+			if hitbox != null and is_instance_valid(hitbox):
+				hitbox.monitorable = true
+				for c in hitbox.get_children():
+					if c is CollisionShape3D:
+						(c as CollisionShape3D).disabled = false
+	if modell != null:
+		modell.zeige_alle_glieder()
+		if modell.face != null:
+			if force:
+				modell.face.reset()
+			else:
+				modell.face.set_dead(false)
 	if capsule != null:
 		capsule.disabled = false
 	collision_layer = 1 << 2
 	collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5)
-	# Auf den Boden setzen, nicht in die Luft: Die Wurzel bleibt waehrend des
-	# Ragdolls stehen, die Knochen sind aber weggelaufen.
 	if not is_on_floor():
 		global_position = Vector3(global_position.x,
 			WorldBuilder.ground_height(global_position.x, global_position.z) + 1.0,
@@ -1040,17 +1097,45 @@ func die(direction: Vector3 = Vector3.UP, info: Dictionary = {}) -> void:
 		return
 	dead = true
 	health = 0.0
-	# CharacterBody3D-Kapsel deaktivieren, damit sie die Ragdoll nicht blockiert.
+	_blood_pool_spawned = false
 	if capsule != null:
 		capsule.disabled = true
 	collision_layer = 0
 	collision_mask = 0
 	velocity = Vector3.ZERO
 	_set_collision_disabled_recursive(self)
-	simulator.physical_bones_start_simulation()
-	ragdoll_active = true
-	# Impuls erst nach einem Physik-Frame anwenden (Bones muessen initialisiert sein).
-	_apply_post_spawn_impulse(direction, info)
+
+	var impulse_val: float = float(info.get("impulse", 26.0))
+	var src: StringName = StringName(info.get("source", &"unknown"))
+	var bone: StringName = _nearest_bone_to_position(info.get("position", global_position))
+	var instant_blast: bool = impulse_val >= 95.0 or detached.has(BONE_HEAD) \
+		or src in [&"shotgun", &"grenade", &"explosion"]
+
+	if modell != null:
+		modell.stoppe_clip()
+		if modell.face != null:
+			modell.face.trigger_pain(0.5, direction)
+			modell.face.set_dead(true)
+
+	# Schwere Brust-/Rueckentreffer bei Explosion/Schrotflinte legen Rippen & Eingeweide frei
+	if src in [&"shotgun", &"grenade", &"explosion"] and not detached.has(BONE_CHEST):
+		_ensure_torso_wound(bone if bone == BONE_SPINE else BONE_CHEST)
+		_spawn_extra_gib(&"organ", global_position + Vector3.UP * 1.1, direction)
+
+	_bleed_timers[bone] = maxf(float(_bleed_timers.get(bone, 0.0)), 14.0)
+
+	if instant_blast:
+		_start_death_ragdoll(direction, info, true)
+	else:
+		_death_anim_active = true
+		_death_anim_t = 0.0
+		_death_anim_duration = 0.34
+		_death_hit_dir = direction.normalized() if direction.length_squared() > 0.001 else Vector3.BACK
+		_death_hit_info = info.duplicate()
+		var fwd: Vector3 = -global_transform.basis.z
+		_death_anim_kind = DeathAnimations.pick_for_hit(bone, _death_hit_dir, fwd)
+		_death_anim_spin = -1.0 if randf() < 0.5 else 1.0
+
 	if is_police:
 		GameState.escalate_wanted(2)
 	else:
@@ -1058,7 +1143,36 @@ func die(direction: Vector3 = Vector3.UP, info: Dictionary = {}) -> void:
 	died.emit(self)
 
 
-func _apply_post_spawn_impulse(direction: Vector3, info: Dictionary) -> void:
+func _tick_death_anim(delta: float) -> void:
+	if not _death_anim_active:
+		return
+	_death_anim_t += delta
+	var t: float = clampf(_death_anim_t / maxf(_death_anim_duration, 0.01), 0.0, 1.0)
+	_apply_pose(DeathAnimations.pose(_death_anim_kind as DeathAnimations.Kind, t, _death_anim_spin))
+	# Taumel-Schritt waehrend der kurzen Sterbe-Choreografie
+	var slide := Vector3(_death_hit_dir.x, 0.0, _death_hit_dir.z)
+	if slide.length_squared() > 0.001:
+		global_position += slide.normalized() * delta * 0.9 * (1.0 - t)
+	if randf() < 0.35:
+		GorePool.spawn_blood_burst(bone_world_position(BONE_CHEST), _death_hit_dir + Vector3.UP * 0.4, 0.9)
+	if t >= 1.0:
+		_death_anim_active = false
+		_start_death_ragdoll(_death_hit_dir, _death_hit_info, false)
+
+
+func _start_death_ragdoll(direction: Vector3, info: Dictionary, extra_spin: bool) -> void:
+	if ragdoll_active:
+		return
+	if simulator != null:
+		simulator.physical_bones_start_simulation()
+	ragdoll_active = true
+	_apply_post_spawn_impulse(direction, info, extra_spin)
+	if not _blood_pool_spawned:
+		_blood_pool_spawned = true
+		GorePool.spawn_blood_pool(global_position, randf_range(1.4, 2.2))
+
+
+func _apply_post_spawn_impulse(direction: Vector3, info: Dictionary, extra_spin: bool = false) -> void:
 	var tree := get_tree()
 	if tree == null:
 		return
@@ -1067,79 +1181,76 @@ func _apply_post_spawn_impulse(direction: Vector3, info: Dictionary) -> void:
 		return
 	var strength: float = float(info.get("impulse", 26.0))
 	var bone: StringName = _nearest_bone_to_position(info.get("position", global_position))
-	_impulse_bone(bone, direction, strength)
+	_impulse_bone(bone, direction, strength, extra_spin)
 
 
-func _impulse_bone(bone: StringName, direction: Vector3, strength: float) -> void:
+func _impulse_bone(bone: StringName, direction: Vector3, strength: float, extra_spin: bool = false) -> void:
 	var pb: PhysicalBone3D = bone_bones.get(bone, null)
 	if pb == null or not is_instance_valid(pb) or not pb.is_inside_tree():
 		return
 	var dir: Vector3 = direction.normalized() if direction.length_squared() > 0.001 else Vector3.UP
 	pb.apply_central_impulse(dir * strength * pb.mass)
+	if extra_spin:
+		var offset := Vector3(randf_range(-0.14, 0.14), 0.22, randf_range(-0.14, 0.14))
+		pb.apply_impulse(dir * strength * 0.45 * pb.mass, offset)
 
 
 ## Deaktiviert die Kapsel-Hitboxen (CombatHitboxes) nach dem Tod — aber NICHT
 ## die Formen der Ragdoll-Knochen.
-##
-## Vorher wurden ALLE CollisionShape3D unter dem Actor abgeschaltet, auch die
-## der 13 PhysicalBone3D. Startete dann der PhysicalBoneSimulator, fielen die
-## Knochen durch die Welt (gemessen: tiefster Knochen bei y = -21 m, 13 von 13
-## unter dem Boden). Sichtbar wurde das erst, nachdem die Welt ueberhaupt
-## Kollision hatte.
 func _set_collision_disabled_recursive(node: Node) -> void:
 	for child in node.get_children():
 		if child is CollisionShape3D and child != capsule:
-			# Formen unterhalb eines PhysicalBone3D gehoeren zur Ragdoll und
-			# muessen aktiv bleiben, damit die Leiche auf dem Boden liegt.
 			if not (child.get_parent() is PhysicalBone3D):
 				(child as CollisionShape3D).disabled = true
 		_set_collision_disabled_recursive(child)
 
 
 # -------------------------------------------------------------- Dismemberment
-## Trennt den angegebenen Knochen: Mesh unsichtbar, Stumpf sichtbar,
-## Gib-RigidBody mit Blutfontäne, bleibender Schaden ueber Zeit.
 func dismember(bone: StringName, direction: Vector3 = Vector3.UP) -> bool:
 	if detached.has(bone):
 		return false
 	var layout: Dictionary = BONE_LAYOUT.get(bone, {})
 	if layout.is_empty() or not bool(layout.get("detachable", false)):
-		# Nicht abtrennbare Knochen (Pelvis/Neck): nur starker Blutverlust.
-		_bleed_timers[bone] = 6.0
+		_bleed_timers[bone] = 8.0
 		return false
 	if String(bone) == String(BONE_HEAD) and not dead:
-		# Enthauptung ist immer toedlich.
 		health = 0.0
 	detached[bone] = true
-	# 1) Knochen-Instanz ausblenden (Vorgabe: Mesh verschwindet, Hitbox tot).
-	#    Beim MultiMesh geschieht das ueber eine Skalierung auf ~0, weil es
-	#    kein per-Instanz-"visible" gibt; sync() schreibt den Transform.
 	if _limbs != null:
 		_limbs.hide_bone(bone)
 		_limbs.sync()
+	if modell != null:
+		modell.verberge_glied(bone)
+		if modell.face != null:
+			modell.face.add_blood(0.45)
 	var hitbox: Area3D = bone_hitboxes.get(bone, null)
 	if hitbox != null and is_instance_valid(hitbox):
 		hitbox.set_deferred(&"monitorable", false)
 		for c in hitbox.get_children():
 			if c is CollisionShape3D:
 				(c as CollisionShape3D).set_deferred(&"disabled", true)
-	# 2) Stumpf-Kappe am Elternknochen anlegen/sichtbar schalten.
 	var parent_bone: StringName = StringName(layout.get("parent", &"chest"))
 	var stump: MeshInstance3D = _ensure_stump_mesh(parent_bone)
 	if stump != null and is_instance_valid(stump):
 		stump.visible = true
-	# 3) Gib als RigidBody3D spawnen (budgetiert ueber GorePool).
+	if bone == BONE_SPINE or bone == BONE_CHEST:
+		_ensure_torso_wound(parent_bone)
+	var bone_pos: Vector3 = bone_world_position(bone)
 	_spawn_gib(bone, direction)
-	# 4) Dauerblutung am Stumpf.
-	_bleed_timers[parent_bone] = 14.0
+	if bone == BONE_HEAD or bone == BONE_CHEST or bone == BONE_SPINE:
+		_spawn_extra_gib(&"organ", bone_pos, direction)
+	_bleed_timers[parent_bone] = 18.0
 	AudioDirector.play_at(&"dismember", global_position, 1.0, randf_range(0.9, 1.1))
-	GorePool.spawn_blood_burst(global_position + Vector3.UP * 1.2, direction, 1.6)
+	GorePool.spawn_blood_burst(bone_pos, direction + Vector3.UP * 0.45, 2.2)
+	GorePool.spawn_hit_splatter(bone_pos, direction, 1.55)
+	GorePool.spawn_blood_pool(global_position, randf_range(1.5, 2.3))
 	dismembered.emit(bone)
+	if _death_anim_active and String(bone) == String(BONE_HEAD):
+		_death_anim_active = false
+		_start_death_ragdoll(direction, {"impulse": 42.0, "position": bone_pos}, true)
 	if not dead:
-		# Verlust eines Gliedes ist ein schwerer Treffer. Enthauptung (health = 0
-		# oben) toetet sofort: Ragdoll startet, Actor bleibt nicht "leblos stehen".
 		if health <= 0.0:
-			die(direction, {"impulse": 18.0, "position": global_position + Vector3.UP})
+			die(direction, {"impulse": 100.0 if String(bone) == String(BONE_HEAD) else 32.0, "position": bone_pos})
 		else:
 			health = maxf(health - 22.0, 1.0)
 	return true
@@ -1150,34 +1261,48 @@ func _spawn_gib(bone: StringName, direction: Vector3) -> void:
 	var size: Vector3 = layout["size"]
 	var gib := RigidBody3D.new()
 	gib.name = "Gib_%s" % String(bone)
-	gib.collision_layer = 1 << 1  # wie Props (Layer 2) -> kollidiert mit Welt & Charakteren
+	gib.collision_layer = 1 << 1
 	gib.collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 5)
 	var cs := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = size * 2.0
+	box.size = size * 1.8
 	cs.shape = box
 	gib.add_child(cs)
-	var mi := MeshInstance3D.new()
-	var mesh_box := BoxMesh.new()
-	mesh_box.size = size * 2.0
-	mi.mesh = mesh_box
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.55, 0.12, 0.10)
-	mat.roughness = 0.4
-	mi.material_override = mat
-	gib.add_child(mi)
+	var visual: Node3D = GoreAnatomy.create_gib_visual(bone, size)
+	gib.add_child(visual)
 	var spawn_pos: Vector3 = bone_world_position(bone)
 	gib.mass = 1.4
-	gib.linear_damp = 0.4
-	# Registrierung im Pool: gib dem Pool den Node vor dem Einhaengen.
+	gib.linear_damp = 0.32
 	if not GorePool.register_gib(gib):
 		gib.free()
 		return
 	gib.global_position = spawn_pos
 	var dir: Vector3 = direction.normalized() if direction.length_squared() > 0.001 else Vector3.UP
-	gib.apply_central_impulse(dir * 14.0 + Vector3.UP * 6.0)
-	# Blutfahne hinterher.
-	GorePool.spawn_decal(spawn_pos, Vector3.UP, randf_range(0.5, 1.0))
+	gib.apply_central_impulse(dir * 16.0 + Vector3.UP * 7.5 + Vector3(randf_range(-3.0, 3.0), 0.0, randf_range(-3.0, 3.0)))
+	gib.angular_velocity = Vector3(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0), randf_range(-10.0, 10.0))
+	GorePool.spawn_decal(spawn_pos, Vector3.UP, randf_range(0.6, 1.2))
+
+
+func _spawn_extra_gib(kind: StringName, spawn_pos: Vector3, direction: Vector3) -> void:
+	var gib := RigidBody3D.new()
+	gib.name = "Gib_%s" % String(kind)
+	gib.collision_layer = 1 << 1
+	gib.collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 5)
+	var cs := CollisionShape3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.11
+	cs.shape = sphere
+	gib.add_child(cs)
+	gib.add_child(GoreAnatomy.create_gib_visual(kind, Vector3(0.09, 0.09, 0.09)))
+	gib.mass = 0.85
+	gib.linear_damp = 0.35
+	if not GorePool.register_gib(gib):
+		gib.free()
+		return
+	gib.global_position = spawn_pos
+	var dir: Vector3 = direction.normalized() if direction.length_squared() > 0.001 else Vector3.UP
+	gib.apply_central_impulse(dir * 11.0 + Vector3.UP * 6.5 + Vector3(randf_range(-4.0, 4.0), 0.0, randf_range(-4.0, 4.0)))
+	gib.angular_velocity = Vector3(randf_range(-9.0, 9.0), randf_range(-9.0, 9.0), randf_range(-9.0, 9.0))
 
 
 func is_dismembered(bone: StringName) -> bool:

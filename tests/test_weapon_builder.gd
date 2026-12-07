@@ -77,12 +77,15 @@ func test_aufsatz_passt_an_seinen_socket() -> void:
 	# danach muss er im Baum der Waffe an genau dieser Stelle sitzen.
 	var waffe: Node3D = WeaponBuilder.build_firearm("pistol")
 	add_child_autofree(waffe)
+	var basis_waffe: Node3D = WeaponBuilder.build_firearm("pistol")
+	add_child_autofree(basis_waffe)
+	var basis_meshes: int = _mesh_count(basis_waffe)
 	var daempfer: Node3D = WeaponBuilder.build_attachment("muzzle_suppressor")
 	var socket: Node3D = waffe.get_node("Socket_Muzzle") as Node3D
 	assert_not_null(socket, "Socket_Muzzle existiert")
 	socket.add_child(daempfer)
 	assert_eq(daempfer.get_parent(), socket, "Aufsatz haengt am Muzzle-Socket")
-	assert_gt(_mesh_count(waffe), _mesh_count(WeaponBuilder.build_firearm("pistol")) + 0,
+	assert_gt(_mesh_count(waffe), basis_meshes,
 		"Waffe hat nach dem Anbau mehr Geometrie")
 
 
@@ -119,9 +122,11 @@ func test_griff_hat_kopf_socket_kopf_hat_griff_socket() -> void:
 func test_kombi_haengt_den_kopf_an_den_griff() -> void:
 	var griff: Dictionary = _db.part("part_bat")
 	var kopf: Dictionary = _db.part("part_nails")
+	var griff_node: Node3D = WeaponBuilder.build_melee_part(griff)
+	add_child_autofree(griff_node)
 	var kombi: Node3D = WeaponBuilder.build_combo(griff, kopf)
 	add_child_autofree(kombi)
-	assert_gt(_mesh_count(kombi), _mesh_count(WeaponBuilder.build_melee_part(griff)),
+	assert_gt(_mesh_count(kombi), _mesh_count(griff_node),
 		"Kombi hat mehr Geometrie als der Griff allein")
 	# Der Kopf-Socket sitzt am Griff-Kind, nicht an der Kombi-Wurzel —
 	# `build_combo()` haengt den fertigen Griff unter die Wurzel.

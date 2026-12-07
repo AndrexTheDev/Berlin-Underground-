@@ -75,6 +75,11 @@ func setup(p: Node3D) -> void:
 	_spawn_board()
 
 
+## Echtes 3D-Modell (Kenney „Mini Skate", CC0, `assets/vehicles/skate/`)
+## mit prozeduralem Rueckfall fuer das Thin-Repo.
+const SKATEBOARD_MODELL: String = "res://assets/vehicles/skate/skateboard.glb"
+
+
 ## Board in der Welt abstellen (RigidBody3D, damit es physikalisch liegt).
 func _spawn_board() -> void:
 	board = RigidBody3D.new()
@@ -84,30 +89,45 @@ func _spawn_board() -> void:
 	board.collision_mask = (1 << 0) | (1 << 1) | (1 << 4)
 	board.freeze = true
 	board.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
-	var deck := MeshInstance3D.new()
-	var deck_box := BoxMesh.new()
-	deck_box.size = Vector3(0.24, 0.05, 0.78)
-	deck.mesh = deck_box
-	var deck_mat := StandardMaterial3D.new()
-	deck_mat.albedo_color = Color(0.82, 0.36, 0.10)
-	deck_mat.roughness = 0.6
-	deck.material_override = deck_mat
-	board.add_child(deck)
-	for i in 4:
-		var wheel := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.035
-		cyl.bottom_radius = 0.035
-		cyl.height = 0.05
-		wheel.mesh = cyl
-		wheel.rotation.z = PI * 0.5
-		wheel.position = Vector3(
-			0.10 if (i % 2) == 0 else -0.10, -0.045,
-			0.26 if i < 2 else -0.26)
-		var wmat := StandardMaterial3D.new()
-		wmat.albedo_color = Color(0.10, 0.10, 0.11)
-		wheel.material_override = wmat
-		board.add_child(wheel)
+	var geladen: bool = false
+	if ResourceLoader.exists(SKATEBOARD_MODELL):
+		var ps: PackedScene = load(SKATEBOARD_MODELL) as PackedScene
+		if ps != null:
+			var modell: Node3D = ps.instantiate() as Node3D
+			if modell != null:
+				modell.name = "Modell"
+				# Die GLB hat ihre Rollenunterkante bei y = 0; die Kollisionsbox
+				# ist 0,10 m hoch und steht auf `ground_y + 0,05` -> Versatz -0,05
+				# setzt die Rollen exakt auf den Asphalt.
+				modell.position = Vector3(0.0, -0.05, 0.0)
+				modell.scale = Vector3.ONE * 1.1
+				board.add_child(modell)
+				geladen = true
+	if not geladen:
+		var deck := MeshInstance3D.new()
+		var deck_box := BoxMesh.new()
+		deck_box.size = Vector3(0.24, 0.05, 0.78)
+		deck.mesh = deck_box
+		var deck_mat := StandardMaterial3D.new()
+		deck_mat.albedo_color = Color(0.82, 0.36, 0.10)
+		deck_mat.roughness = 0.6
+		deck.material_override = deck_mat
+		board.add_child(deck)
+		for i in 4:
+			var wheel := MeshInstance3D.new()
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = 0.035
+			cyl.bottom_radius = 0.035
+			cyl.height = 0.05
+			wheel.mesh = cyl
+			wheel.rotation.z = PI * 0.5
+			wheel.position = Vector3(
+				0.10 if (i % 2) == 0 else -0.10, -0.045,
+				0.26 if i < 2 else -0.26)
+			var wmat := StandardMaterial3D.new()
+			wmat.albedo_color = Color(0.10, 0.10, 0.11)
+			wheel.material_override = wmat
+			board.add_child(wheel)
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(0.26, 0.10, 0.80)

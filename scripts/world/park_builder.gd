@@ -334,31 +334,56 @@ func _build_water(root: Node3D, park: Dictionary) -> void:
 	root.add_child(mi)
 
 
-## Parkbeleuchtung: Laternen an den Wegen. Bewusst wenige — ein Park ist nachts
-## dunkel, und das ist Teil der Kriminalitaetsmechanik, kein Fehler.
+## Parkbeleuchtung & Baenke: echte Laternen und Parkbaenke entlang der Wege.
+## Bewusst wenige Lichter — ein Park ist nachts dunkel, und das ist Teil der
+## Kriminalitaetsmechanik, kein Fehler.
 func _build_lighting(root: Node3D, park: Dictionary) -> void:
 	var w: float = float(park.get("size_x", 100))
 	var d: float = float(park.get("size_z", 100))
 	var anzahl: int = clampi(int(float(park.get("hectares", 1)) / 8.0), 2, 24)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	var pole := CylinderMesh.new()
-	pole.top_radius = 0.09
-	pole.bottom_radius = 0.13
-	pole.height = 4.6
-	pole.radial_segments = 5
-	mm.mesh = pole
+	var lamp_mesh: Mesh = StreetFurniture.bake_glb(
+		"res://assets/props/street/Streetlight_Single.glb", 4.6, "park_lamp_glb")
+	var hat_modell: bool = lamp_mesh != null
+	if not hat_modell:
+		var pole := CylinderMesh.new()
+		pole.top_radius = 0.09
+		pole.bottom_radius = 0.13
+		pole.height = 4.6
+		pole.radial_segments = 5
+		lamp_mesh = pole
+	mm.mesh = lamp_mesh
 	mm.instance_count = anzahl
 	for i in anzahl:
 		var t: float = (float(i) + 0.5) / float(anzahl)
 		var xf := Transform3D()
-		xf.origin = Vector3((t - 0.5) * w * 0.86, 2.3, sin(t * PI * 2.0) * d * 0.3)
+		xf.origin = Vector3((t - 0.5) * w * 0.86,
+			0.0 if hat_modell else 2.3, sin(t * PI * 2.0) * d * 0.3)
 		mm.set_instance_transform(i, xf)
 	var mi := MultiMeshInstance3D.new()
 	mi.name = "LampPoles"
 	mi.multimesh = mm
-	mi.material_override = _metal_material()
+	mi.material_override = _vertex_metal_material() if hat_modell else _metal_material()
 	root.add_child(mi)
+	var bank_mesh: Mesh = StreetFurniture.bake_glb(
+		"res://assets/props/city/banco_praca.glb", 0.85, "park_bench_glb")
+	if bank_mesh != null:
+		var b_mm := MultiMesh.new()
+		b_mm.transform_format = MultiMesh.TRANSFORM_3D
+		b_mm.mesh = bank_mesh
+		var baenke: int = mini(anzahl, 8)
+		b_mm.instance_count = baenke
+		for i in baenke:
+			var t: float = (float(i) + 0.3) / float(baenke)
+			var xf := Transform3D(Basis.IDENTITY.rotated(Vector3.UP, float(i % 2) * PI * 0.5),
+				Vector3((t - 0.5) * w * 0.72, 0.0, sin(t * PI * 2.0) * d * 0.25 + 2.5))
+			b_mm.set_instance_transform(i, xf)
+		var bmi := MultiMeshInstance3D.new()
+		bmi.name = "ParkBenches"
+		bmi.multimesh = b_mm
+		bmi.material_override = _vertex_wood_material()
+		root.add_child(bmi)
 	# EIN Licht statt 24: Godot rendert nur 8 gleichzeitig, 24 unsichtbare
 	# waeren eine Luege im Code.
 	var light := OmniLight3D.new()
@@ -512,7 +537,29 @@ func _metal_material() -> StandardMaterial3D:
 	return _mat("metal", Color(0.22, 0.23, 0.24), 0.5)
 
 
-func _water_material() -> StandardMaterial3D:
+func _vertex_metal_material() -> StandardMaterial3D:
+	var m := _mat("vertex_metal", Color.WHITE, 0.55)
+	m.vertex_color_use_as_albedo = true
+	m.metallic = 0.35
+	return m
+
+
+func _vertex_wood_material() -> StandardMaterial3D:
+	var m := _mat("vertex_wood", Color.WHITE, 0.78)
+	m.vertex_color_use_as_albedo = true
+	return m
+
+
+func _water_material() -> Material:
+	if _shared.has("park_water"):
+		return _shared["park_water"]
+	var sh: Shader = load("res://shaders/hl2_water.gdshader") as Shader
+	if sh != null:
+		var sm := ShaderMaterial.new()
+		sm.shader = sh
+		sm.set_shader_parameter(&"night_amount", 0.0)
+		_shared["park_water"] = sm
+		return sm
 	var m := _mat("park_water", Color(0.10, 0.17, 0.20), 0.15)
 	m.metallic = 0.4
 	return m
