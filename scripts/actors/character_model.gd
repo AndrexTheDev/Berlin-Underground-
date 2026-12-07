@@ -229,10 +229,18 @@ func _anhaengen(parent: Node3D) -> void:
 
 ## Überträgt die Spielknochen-Posen auf das Modell-Skelett.
 ##
-## Muss pro Frame laufen, nachdem das Spielskelett aktualisiert wurde. Der
-## Aufwand ist 17 `set_bone_pose_rotation`-Aufrufe — billiger als ein zweites
-## Skelett zu simulieren, und der Grund, warum das Modell exakt der
-## Spiellogik folgt statt einer eigenen Animation.
+## **Nur für den Fall „kein Clip".** Sobald ein Clip läuft, darf diese
+## Funktion NICHT mehr laufen: sie setzt jede Knochenpose einzeln, und weil
+## das jeden Physik-Frame passiert, überschreibt sie die Animation. Im Test
+## war das ein Springen zwischen +25° und −31° im Beinwinkel — ein
+## vollständiger Schritt pro Frame statt pro Sekunde, also 30× zu schnell.
+##
+## Die Aufteilung ist deshalb:
+##   * Clip vorhanden  -> der `AnimationPlayer` treibt das Modell-Skelett,
+##     das per BoneAttachment am Spielknochen hängt und der Bewegung ohnehin
+##     folgt.
+##   * Kein Clip (Ragdoll, Sonderfälle) -> diese Funktion überträgt die
+##     physikalischen Posen, damit das Modell beim Umfallen mitgeht.
 func knochen_uebernehmen() -> void:
 	if _modell_skelett == null or _spiel_skelett == null:
 		return
@@ -248,6 +256,14 @@ func knochen_uebernehmen() -> void:
 		# zum Skeleton3D — die ist vergleichbar.
 		var global_pose: Transform3D = _spiel_skelett.get_bone_global_pose(si)
 		_modell_skelett.set_bone_global_pose(mi, global_pose)
+
+
+## Ob die Knochenübertragung nötig ist. Genau dann, wenn kein Clip läuft —
+## im Ragdoll, beim Tod und als Rückfall ohne Modellclip.
+func braucht_knochen_sync() -> bool:
+	if _modell_skelett == null or _spiel_skelett == null:
+		return false
+	return _player == null or not _player.is_playing()
 
 
 ## Clip fuer einen Spielzustand abspielen. Gibt false zurueck, wenn es fuer

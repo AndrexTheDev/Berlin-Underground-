@@ -487,6 +487,33 @@ func set_walk_variant(variant_id: String) -> void:
 		loco.variant = variant_id
 
 
+## Modell an die aktuelle Spielpose haengen und den Zustandsclip setzen.
+##
+## Zwei Dinge muessen jeden Frame passieren, damit eine Figur nicht steif
+## dasteht:
+##   1. Die Knochen-Globalposen des Spielskeletts auf das Modell-Skelett
+##      uebertragen (`knochen_uebernehmen`). Das Spielskelett wird von
+##      `_apply_pose()`, von Clips und von den PhysicalBones bewegt — das
+##      Modell hat keine eigene Quelle.
+##   2. Den Clip zum Zustand abspielen (`spiele_zustand`). Das Modell bringt
+##      10 Clips mit; ohne diesen Aufruf bleibt es in seiner A-Pose stehen.
+##
+## Ohne Modell (Thin-Repo) ist das ein leerer Aufruf.
+func _sync_modell() -> void:
+	if modell == null:
+		return
+	# Erst den Clip setzen, dann entscheiden: laeuft ein Clip, treibt der
+	# AnimationPlayer das Modell-Skelett selbst (es haengt per
+	# BoneAttachment am Spielknochen und folgt der Bewegung). Nur wenn kein
+	# Clip laeuft — Ragdoll, Tod, Zustand ohne Gegenstueck — werden die
+	# Spielposen uebertragen. Beides gleichzeitig ueberschreibt sich und
+	# liess die Figur 30x zu schnell laufen (gemessen: ein Schritt pro Frame).
+	if anim_state != "":
+		modell.spiele_zustand(anim_state)
+	if modell.braucht_knochen_sync():
+		modell.knochen_uebernehmen()
+
+
 ## Bewegung auf das Skelett uebertragen. Wird jeden Physik-Frame nach
 ## `move_and_slide()` gerufen.
 ##
@@ -500,6 +527,10 @@ func _update_animation(delta: float) -> void:
 	# sind `inactive`. Die Abfrage liess die Animation also grundsaetzlich
 	# aus — die Figuren standen still, obwohl die Zustandsmaschine lief.
 	# Zustand kennt das Projekt selbst: `ragdoll_active`.
+	# Das sichtbare Modell haengt am Spielskelett und muss in JEDEM Fall
+	# mitlaufen — auch im Ragdoll, denn genau dann bewegen sich die
+	# PhysicalBones physikalisch und das Modell soll folgen.
+	_sync_modell()
 	if loco == null or dead or ragdoll_active:
 		return
 	var speed: float = Vector2(velocity.x, velocity.z).length()

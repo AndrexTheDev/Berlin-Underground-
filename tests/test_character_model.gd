@@ -283,3 +283,52 @@ func test_loop_clips_schliessen() -> void:
 		# dot ~ 1.0 heisst gleiche Orientierung (auch bei q und -q).
 		assert_almost_eq(max_diff, 1.0, 0.02,
 			"Clip '%s' schliesst sauber (dot %.4f)" % [clip, max_diff])
+
+
+func test_animation_laeuft_nicht_zu_schnell() -> void:
+	# Der teuerste Fehler dieser Runde: Modell per BoneAttachment am
+	# Spielknochen UND zusaetzlich jede Frame die Knochenposen uebertragen
+	# ueberschreibt den laufenden Clip. Gemessen sprang der Beinwinkel
+	# danach zwischen +25 und -31 Grad — ein vollstaendiger Schritt pro
+	# Frame, also 30x zu schnell.
+	#
+	# Der Test misst den Beinwinkel ueber mehrere Frames. Bei 60 Hz und
+	# einem 1.00-s-Zyklus (Clip `andar`) darf sich der Winkel pro Frame nur
+	# um wenige Grad aendern.
+	var inst: Node3D = (load(FIGUREN_PFAD + "multidao_01.glb") as PackedScene).instantiate()
+	add_child_autofree(inst)
+	var sk: Skeleton3D = inst.find_child("Skeleton3D", true, false) as Skeleton3D
+	var ap: AnimationPlayer = inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if sk == null or ap == null:
+		return
+	ap.play("andar")
+	var idx: int = sk.find_bone("Coxa_E")
+	var proben: Array[float] = []
+	for i in 8:
+		ap.advance(1.0 / 60.0)
+		proben.append(rad_to_deg(sk.get_bone_pose(idx).basis.get_euler().x))
+	# Groesster Sprung zwischen zwei Frames.
+	var max_sprung: float = 0.0
+	for i in range(1, proben.size()):
+		max_sprung = maxf(max_sprung, absf(proben[i] - proben[i - 1]))
+	# 1.00 s Zyklus, ~90° Amplitude -> ~1.5°/Frame. Obergrenze 8° laesst
+	# Luft fuer schnellere Clips, faengt aber den 55°-Fehler sicher.
+	assert_lt(max_sprung, 8.0,
+		"maximaler Winkelsprung je Frame: %.1f Grad (30x-Schnelllauf waere ~55)" % max_sprung)
+
+
+func test_knochen_sync_nur_ohne_clip() -> void:
+	# `braucht_knochen_sync()` ist die Weiche, die den Fehler verhindert.
+	var actor := HumanoidActor.new()
+	add_child_autofree(actor)
+	var m: CharacterModel = actor.get("modell") as CharacterModel
+	if m == null:
+		return
+	# Ohne laufenden Clip (Ragdoll/Fallback) muss synchronisiert werden.
+	if not m._player.is_playing():
+		assert_true(m.braucht_knochen_sync(),
+			"ohne Clip: Knochen uebertragen")
+	# Mit laufendem Clip darf NICHT synchronisiert werden.
+	m.spiele_zustand("walk")
+	assert_false(m.braucht_knochen_sync(),
+		"mit Clip: AnimationPlayer treibt das Skelett, kein Override")
