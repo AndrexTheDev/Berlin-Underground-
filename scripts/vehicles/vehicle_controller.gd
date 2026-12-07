@@ -23,6 +23,43 @@ signal crashed(impact_speed: float, other: Object)
 
 const WHEEL_RADIUS: float = 0.34
 
+## Echtes 3D-Modell je Skin (Kenney Car Kit 3.1, CC0 — Lizenz in
+## `assets/vehicles/models/LICENSE-CC0.txt`).
+##
+## Vorher wurde die Karosserie prozedural aus einem extrudierten Seitenprofil
+## gebaut. Das war ein Kompromiss: bei einem Fahrzeug sieht man die Form und
+## die Lackierung sofort, und ein Profil trifft weder Motorhaube noch
+## Kotfluegel. Die Modelle bringen ihre eigene Lackiertextur mit (Polizei mit
+## Aufschrift, Taxi mit Schild) und benannte Radknoten.
+const MODELLE := {
+	&"civilian": "res://assets/vehicles/models/sedan.glb",
+	&"taxi": "res://assets/vehicles/models/taxi.glb",
+	&"police": "res://assets/vehicles/models/police.glb",
+	&"bvg": "res://assets/vehicles/models/van.glb",
+	&"van": "res://assets/vehicles/models/van.glb",
+	&"suv": "res://assets/vehicles/models/suv.glb",
+	&"truck": "res://assets/vehicles/models/truck.glb",
+	&"ambulance": "res://assets/vehicles/models/ambulance.glb",
+	&"delivery": "res://assets/vehicles/models/delivery.glb",
+	&"garbage": "res://assets/vehicles/models/garbage-truck.glb",
+	&"hatchback": "res://assets/vehicles/models/hatchback-sports.glb",
+}
+
+## Die Kenney-Modelle sind in einem eigenen Massstab gebaut: die Breite eines
+## Sedans ist 1.50 Modellmeter, soll aber 1.85 sein. Laengen- und
+## Breitenverhaeltnis liegen bei 1.23 bzw. 1.34 (gemessen), die Modelle sind
+## also proportional richtig und brauchen EINEN Faktor — nicht getrennte
+## Achsen, sonst verzerrt der Wagen.
+##
+## Mit 1.85/1.50 = 1.2333 ergibt sich: Sedan 3.15 x 1.85 x 1.60 m, Van
+## 3.39 m, Polizei 3.82 m, Muellwagen 4.26 m. Alle innerhalb der
+## Validator-Grenzen (3.0 .. 7.5 m, Hoehe 1.0 .. 2.6 m).
+const MODELL_MASSSTAB: float = 1.2333
+
+## Geladene Modell-Szenen, einmal je Skin. Ohne Cache wuerde jede der vielen
+## Verkehrsinstanzen die GLB erneut parsen.
+static var _modell_cache: Dictionary = {}
+
 @export var skin: StringName = &"civilian"     # civilian | taxi | police | bvg
 @export var chassis_size: Vector3 = Vector3(1.85, 0.72, 4.35)
 @export var body_mass: float = 1150.0
@@ -51,6 +88,7 @@ var _route_index: int = 0
 var _route_speed: float = 9.0
 var _crash_lock: float = 0.0
 var _body_visual: Node3D = null
+var _rad_knoten: Array[Node3D] = []
 
 
 func _ready() -> void:
@@ -71,20 +109,61 @@ func _build_chassis() -> void:
 	_body_visual = Node3D.new()
 	_body_visual.name = "Body"
 	add_child(_body_visual)
-	var body_mesh := MeshInstance3D.new()
-	body_mesh.mesh = _body_mesh()
-	body_mesh.material_override = _skin_material()
-	add_child(body_mesh)
-	var cabin := MeshInstance3D.new()
-	cabin.mesh = _glass_mesh()
-	cabin.material_override = _glass_material()
-	add_child(cabin)
-	_build_skin_decals()
+	# Echtes Modell, wenn vorhanden. `_modell_instanz()` gibt null zurueck,
+	# wenn die GLB fehlt (Thin-Repo) — dann bleibt der prozedurale Weg als
+	# Rueckfall, damit das Spiel auch ohne Assets startet.
+	var modell: Node3D = _modell_instanz()
+	if modell != null:
+		_body_visual.add_child(modell)
+		_rad_knoten = _rad_knoten_sammeln(modell)
+	else:
+		var body_mesh := MeshInstance3D.new()
+		body_mesh.mesh = _body_mesh()
+		body_mesh.material_override = _skin_material()
+		add_child(body_mesh)
+		var cabin := MeshInstance3D.new()
+		cabin.mesh = _glass_mesh()
+		cabin.material_override = _glass_material()
+		add_child(cabin)
+		_build_skin_decals()
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = chassis_size
 	cs.shape = shape
 	add_child(cs)
+
+
+## Geladene Modellinstanz fuer die aktuelle Skin, oder null.
+##
+## Die Skalierung sitzt auf dem Wurzelknoten des Modells, nicht auf dem
+## Fahrzeug: sonst wuerde sie auch die Federbeine und die Kollision
+## mitskalieren, und die Radien im Fahrwerk stimmen dann nicht mehr.
+func _modell_instanz() -> Node3D:
+	var pfad: String = String(MODELLE.get(skin, MODELLE[&"civilian"]))
+	if not _modell_cache.has(pfad):
+		var ps: PackedScene = load(pfad) as PackedScene
+		_modell_cache[pfad] = ps
+	var ps: PackedScene = _modell_cache.get(pfad) as PackedScene
+	if ps == null:
+		return null
+	var inst: Node3D = ps.instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.scale = Vector3.ONE * MODELL_MASSSTAB
+	return inst
+
+
+## Radknoten im Modell finden. Das Kenney-Kit benennt sie
+## `wheel-front-left` usw. — damit lassen sie sich drehen, statt ein
+## statisches Modell zu schieben (Raeder, die sich nicht drehen, sind der
+## auffaelligste Fehler an einem Auto).
+func _rad_knoten_sammeln(modell: Node3D) -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for c in modell.find_children("*", "Node3D", true, false):
+		var n: String = String(c.name).to_lower()
+		if n.begins_with("wheel") and c is Node3D:
+			out.append(c as Node3D)
+	return out
 
 
 ## Schriftzuege auf die Karosserie: „POLIZEI“ als weisses Band auf Blau,
@@ -350,6 +429,36 @@ func _physics_process(delta: float) -> void:
 	_tick_suspension(delta)
 	_tick_drive(delta)
 	current_speed_kmh = linear_velocity.length() * 3.6
+	_tick_raeder(delta)
+
+
+## Raeder mitdrehen und vorn einlenken.
+##
+## Ein Auto mit stillstehenden Raedern sieht sofort falsch aus, auch wenn die
+## Physik stimmt. Die Kenney-Modelle haben dafuer benannte Knoten
+## (`wheel-front-left` ...), die Drehung sitzt also im Modell und braucht kein
+## eigenes Rad-Mesh mehr.
+##
+## Drehachse ist X im Modellraum (die Raeder sind nach X ausgerichtet), die
+## Winkelgeschwindigkeit folgt aus der Fahrgeschwindigkeit ueber den Radradius.
+func _tick_raeder(delta: float) -> void:
+	if _rad_knoten.is_empty():
+		return
+	# Vorwaertsgeschwindigkeit in Fahrtrichtung, nicht die Bahngeschwindigkeit:
+	# beim Driften drehen sich die Raeder sonst falsch schnell.
+	var fwd: Vector3 = global_transform.basis.z.normalized()
+	var v: float = linear_velocity.dot(fwd)
+	var dreh: float = -v / WHEEL_RADIUS * delta
+	var lenk: float = _steer
+	for rad: Node3D in _rad_knoten:
+		if not is_instance_valid(rad):
+			continue
+		var ist_vorn: bool = String(rad.name).to_lower().contains("front")
+		# Rollen um die Radachse, Lenken um die Hochachse davor.
+		rad.rotation.x += dreh
+		if ist_vorn:
+			# `_steer` ist normiert (-1 .. 1), nicht im Bogenmass.
+			rad.rotation.y = lenk * deg_to_rad(max_steer_deg)
 
 
 func _tick_suspension(delta: float) -> void:

@@ -91,10 +91,64 @@ static func _cyl(parent: Node3D, radius: float, height: float, pos: Vector3,
 	return node
 
 
+## Echtes 3D-Modell je Waffe (Kenney „Weapon Pack", CC0 — Lizenz in
+## `assets/weapons/LICENSE-CC0.txt`).
+##
+## Die Spiel-IDs (`pistol`, `shotgun`, `smg`) sind nicht die Dateinamen des
+## Packs; `smg` heisst dort `uzi`. Die Zuordnung steht deshalb hier und nicht
+## im Dateinamen.
+const WAFFEN_MODELLE := {
+	"pistol": "res://assets/weapons/pistol.glb",
+	"shotgun": "res://assets/weapons/shotgun.glb",
+	"smg": "res://assets/weapons/uzi.glb",
+	"rifle": "res://assets/weapons/machinegun.glb",
+	"sniper": "res://assets/weapons/sniper.glb",
+	"knife": "res://assets/weapons/knife_sharp.glb",
+	"launcher": "res://assets/weapons/rocketlauncher.glb",
+}
+
+## Die Kenney-Waffen sind deutlich groesser als die prozeduralen Ersatzmodelle
+## (Pistole 0.29 m lang gegen vorher 0.30 m — passt; Maschinenpistole 0.27 m,
+## Gewehr 0.60 m). Sie werden auf **1:1** gesetzt: eine Waffe in der Hand ist
+## ein Objekt, dessen Groesse jeder kennt, und ein falsch skalierter Lauf
+## faellt sofort auf.
+const WAFFEN_MASSSTAB: float = 1.0
+
+static var _waffen_cache: Dictionary = {}
+
+
+## Laedt das Modell einer Waffe, oder null wenn es keines gibt.
+static func _waffen_modell(weapon_id: String) -> Node3D:
+	if not WAFFEN_MODELLE.has(weapon_id):
+		return null
+	var pfad: String = String(WAFFEN_MODELLE[weapon_id])
+	if not _waffen_cache.has(pfad):
+		_waffen_cache[pfad] = load(pfad) as PackedScene
+	var ps: PackedScene = _waffen_cache.get(pfad) as PackedScene
+	if ps == null:
+		return null
+	var inst: Node3D = ps.instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.scale = Vector3.ONE * WAFFEN_MASSSTAB
+	return inst
+
+
 ## Baut das Sichtmodell einer Schusswaffe mit allen Aufsatz-Sockets.
 static func build_firearm(weapon_id: String) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Weapon_%s" % weapon_id
+	# Echtes Modell, wenn vorhanden. Die Sockets (Muendung, Optik, Magazin)
+	# kommen in jedem Fall aus `_make_sockets()` — ihre Lage ist relativ zum
+	# Waffenursprung und damit unabhaengig davon, ob ein Modell oder der
+	# prozedurale Ersatz darunter haengt.
+	var modell: Node3D = _waffen_modell(weapon_id)
+	if modell != null:
+		modell.name = "Modell"
+		root.add_child(modell)
+		var sockets := _make_sockets(root)
+		root.set_meta(&"sockets", sockets)
+		return root
 	match weapon_id:
 		"pistol":
 			_box(root, Vector3(0.052, 0.062, 0.26), Vector3.ZERO, "metal_dark")

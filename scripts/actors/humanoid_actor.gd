@@ -120,6 +120,13 @@ var _speed_ratio: float = 0.0
 var _rest_pose: Dictionary = {}
 
 var skeleton: Skeleton3D = null
+## Echtes Charakter-Modell (Scitizia, CC0), oder null im Thin-Repo und als
+## Rueckfall. Traegt die sichtbare Figur; das Spielskelett bleibt die Quelle
+## der Wahrheit fuer Ragdoll, Trefferzonen und Dismemberment.
+var modell = null
+## Figur-ID. Leer = deterministisch aus der Instanz-ID ableiten, damit
+## dieselbe Figur nach einem Neuladen gleich aussieht.
+@export var figur_id: String = ""
 var simulator: PhysicalBoneSimulator3D = null
 var visual_root: Node3D = null
 var bone_meshes: Dictionary = {}      ## StringName -> MeshInstance3D
@@ -158,6 +165,7 @@ func _ready() -> void:
 	_build_capsule()
 	_build_skeleton()
 	_build_bone_meshes()
+	_build_modell()
 	_build_hitboxes()
 	_build_physical_bones()
 	_setup_animation()
@@ -260,6 +268,32 @@ func _build_bone_meshes() -> void:
 		inst_index += 1
 	skeleton.add_child(_limbs.instance)
 	_limbs.sync()
+
+
+## Echtes Modell an das Skelett haengen.
+##
+## Das Modell ersetzt die Boxen optisch, aber **nicht** die Logik: die
+## 13 BoxInstanzen im `LimbBatcher` bleiben bestehen (sie sind die
+## Ragdoll-/Dismemberment-Darstellung und werden bei `dismember()` gebraucht),
+## werden aber unsichtbar geschaltet, sobald ein Modell da ist. So bleibt jeder
+## bestehende Test und jede Kollisionsabfrage gueltig.
+func _build_modell() -> void:
+	var cm: GDScript = load("res://scripts/actors/character_model.gd")
+	if cm == null:
+		return
+	var fid: String = figur_id
+	if fid.is_empty():
+		fid = String(cm.call("figur_fuer_seed", get_instance_id()))
+	if fid.is_empty():
+		return
+	modell = cm.call("instance", self, fid, skeleton)
+	if modell == null:
+		return
+	# Boxen unsichtbar: das Modell zeigt die Figur. Die Knoten bleiben im
+	# Baum, damit Ragdoll und Dismemberment unveraendert weiterlaufen.
+	if _limbs != null and _limbs.instance != null:
+		_limbs.instance.visible = false
+	figur_id = fid
 
 
 ## Weltposition eines Knochens. Ersetzt den frueheren Zugriff auf das

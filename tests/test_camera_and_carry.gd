@@ -175,14 +175,26 @@ func test_first_person_keeps_the_forward_axis() -> void:
 
 
 func test_first_person_hides_only_the_body_but_keeps_the_capsule() -> void:
+	# Zwei moegliche Anzeigeknoten: das Kapsel-Mesh (Thin-Repo) oder das
+	# echter Charaktermodell. Geprueft wird, was gerade da ist — wichtig ist
+	# die Eigenschaft, nicht der Knotenname.
 	var body: MeshInstance3D = _player.get("_body_mesh") as MeshInstance3D
-	assert_true(body.visible, "Dritte Person: eigener Koerper sichtbar")
+	var figur: Node3D = _player.get("_modell_root") as Node3D
+	var sichtbar: Node3D = null
+	if figur != null:
+		sichtbar = figur
+	elif body != null:
+		sichtbar = body
+	assert_not_null(sichtbar, "Die Figur hat einen sichtbaren Knoten")
+	if sichtbar == null:
+		return
+	assert_true(sichtbar.visible, "Dritte Person: eigener Koerper sichtbar")
 	_player.call("set_first_person", true)
-	assert_false(body.visible, "Ego-Ansicht: eigener Koerper unsichtbar")
+	assert_false(sichtbar.visible, "Ego-Ansicht: eigener Koerper unsichtbar")
 	assert_eq(_player.collision_layer, 1 << 2, "Kapsel bleibt auf Layer 3")
 	assert_ne(_player.collision_mask, 0, "Kapsel kollidiert weiter (kein Durch-die-Wand)")
 	_player.call("set_first_person", false)
-	assert_true(body.visible, "Zurueck: Koerper wieder sichtbar")
+	assert_true(sichtbar.visible, "Zurueck: Koerper wieder sichtbar")
 
 
 func test_shot_hits_the_same_wall_in_both_views() -> void:

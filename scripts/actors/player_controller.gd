@@ -77,6 +77,9 @@ var _shoot_ray: RayCast3D = null
 var _interact_ray: RayCast3D = null
 var _hud: Node = null
 var _body_mesh: MeshInstance3D = null
+## Knoten mit dem echten Charaktermodell (Scitizia, CC0).
+var _modell_root: Node3D = null
+var _spieler_modell = null
 ## Postal-2-Mechanik "Pinkeln" (Taste Q). Optional: ohne das System laeuft das
 ## Spiel unveraendert weiter, `urination` bleibt dann null.
 var urination: UrinationSystem = null
@@ -124,18 +127,41 @@ func _build_body() -> void:
 	shape.shape = capsule
 	shape.position = Vector3(0, 0.9, 0)
 	add_child(shape)
-	var mesh := MeshInstance3D.new()
-	_body_mesh = mesh
-	var cap := CapsuleMesh.new()
-	cap.radius = 0.36
-	cap.height = 1.8
-	mesh.mesh = cap
-	mesh.position = Vector3(0, 0.9, 0)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.22, 0.24, 0.30)
-	mat.roughness = 0.7
-	mesh.material_override = mat
-	add_child(mesh)
+	# Echtes Charaktermodell (Scitizia, CC0) statt einer Kapsel. Die Kollision
+	# bleibt die Kapsel — sie ist das, was die Steuerung fuehlt; das Modell ist
+	# reine Anzeige und haengt an einem eigenen Knoten, damit
+	# `refresh_view_model()` (Waffe in der Hand) unveraendert funktioniert.
+	_modell_root = Node3D.new()
+	_modell_root.name = "Figur"
+	add_child(_modell_root)
+	var cm: GDScript = load("res://scripts/actors/character_model.gd")
+	var figur: String = ""
+	if cm != null:
+		figur = String(cm.call("figur_fuer_seed", 7))
+	var geladen: bool = false
+	if cm != null and not figur.is_empty():
+		var ps: PackedScene = load("res://assets/characters/scitizia/%s.glb" % figur) as PackedScene
+		if ps != null:
+			var inst: Node3D = ps.instantiate() as Node3D
+			if inst != null:
+				inst.set_script(null)
+				_modell_root.add_child(inst)
+				_spieler_modell = cm.call("instance", _modell_root, figur, null)
+				geladen = inst.get_child_count() >= 0
+	# Kein Modell im Repo (Thin-Repo): Kapsel als sichtbarer Rueckfall.
+	if not geladen:
+		var mesh := MeshInstance3D.new()
+		_body_mesh = mesh
+		var cap := CapsuleMesh.new()
+		cap.radius = 0.36
+		cap.height = 1.8
+		mesh.mesh = cap
+		mesh.position = Vector3(0, 0.9, 0)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.22, 0.24, 0.30)
+		mat.roughness = 0.7
+		mesh.material_override = mat
+		add_child(mesh)
 
 
 func _build_camera() -> void:
@@ -697,6 +723,11 @@ func set_first_person(enabled: bool) -> void:
 	# deshalb nur das Koerper-Mesh.
 	if _body_mesh != null:
 		_body_mesh.visible = not enabled
+	# Mit echtem Modell gibt es kein Kapsel-Mesh mehr; dann verschwindet der
+	# ganze Figur-Knoten. Die Kollisionskapsel bleibt in beiden Faellen
+	# unangetastet — sonst waere die Ego-Ansicht ein Durch-die-Wand-Cheat.
+	if _modell_root != null:
+		_modell_root.visible = not enabled
 	if carry != null:
 		carry.carry_distance = FIRST_PERSON_CARRY_DISTANCE if enabled else THIRD_PERSON_CARRY_DISTANCE
 

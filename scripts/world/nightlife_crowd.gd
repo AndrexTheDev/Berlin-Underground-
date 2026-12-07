@@ -328,6 +328,8 @@ class ActorStub extends CharacterBody3D:
 	var _knock_dir: Vector3 = Vector3.ZERO
 	var _mesh: Node3D = null
 	var _phase: float = 0.0
+	## Figur-ID des geladenen Modells (leer = Platzhalter).
+	var figur: String = ""
 
 	func _ready() -> void:
 		collision_layer = 1 << 2      # Charakterkapseln (wie HumanoidActor)
@@ -342,15 +344,53 @@ class ActorStub extends CharacterBody3D:
 		_mesh = Node3D.new()
 		_mesh.name = "Body"
 		add_child(_mesh)
+		# Echtes Charaktermodell (Scitizia, CC0) statt Kapsel+Kugel+Zylinder.
+		# Ein Club voller Platzhalterfiguren war der auffaelligste Ort im Spiel:
+		# bei Tanzflaechenlicht sieht man genau, ob da ein Mensch steht.
+		_baue_modell()
+
+	## Modell laden und eine Tanz-Animation starten. Faellt auf die alten
+	## Primitive zurueck, wenn das Repo die Figuren nicht enthaelt.
+	func _baue_modell() -> void:
+		var cm: GDScript = load("res://scripts/actors/character_model.gd")
+		if cm == null:
+			_baue_platzhalter()
+			return
+		var fid: String = String(cm.call("figur_fuer_seed", get_instance_id()))
+		if fid.is_empty():
+			_baue_platzhalter()
+			return
+		var ps: PackedScene = load("res://assets/characters/scitizia/%s.glb" % fid) as PackedScene
+		if ps == null:
+			_baue_platzhalter()
+			return
+		var inst: Node3D = ps.instantiate() as Node3D
+		if inst == null:
+			_baue_platzhalter()
+			return
+		figur = fid
+		_mesh.add_child(inst)
+		# Tanz-Animation: das Modell bringt fuenf bewegte Clips mit, die zu
+		# einem Club passen. `torcer` (jubeln) und `comemorar` lesen sich auf
+		# der Tanzflaeche am besten; `parado` (stehen) dagegen nicht.
+		var ap: AnimationPlayer = inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if ap != null:
+			var tanz: String = "torcer" if (get_instance_id() % 3) != 0 else "comemorar"
+			if ap.has_animation(tanz):
+				ap.play(tanz)
+				# Zeitversatz, damit nicht alle im Takt zucken. `seek` mit
+				# Bruchteil der Laenge: der Clip laeuft dann ab verschiedener
+				# Stelle, bleibt aber in Phase mit sich selbst.
+				var laenge: float = ap.get_animation(tanz).length
+				ap.seek(fmod(float(get_instance_id() % 100) / 100.0, 1.0) * laenge, true)
+
+	## Alter Platzhalter aus drei Primitiven. Bleibt als Rueckfall, weil das
+	## Spiel auch ohne Assets starten muss.
+	func _baue_platzhalter() -> void:
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = body_tint
 		mat.roughness = 0.9
-		# Torso
 		var torso := MeshInstance3D.new()
-		# Godot-Default fuer CapsuleMesh sind 64 radiale Segmente und 32
-		# Ringe — gemessen 650 Dreiecke fuer einen Torso. Bei einer
-		# 0.26-m-Kapsel im dunklen Club ist ab 12 Segmenten kein Unterschied
-		# mehr zu sehen. 1560 -> 264 Dreiecke je Taenzer.
 		var tb := CapsuleMesh.new()
 		tb.radial_segments = 12
 		tb.rings = 6
@@ -360,7 +400,6 @@ class ActorStub extends CharacterBody3D:
 		torso.position = Vector3(0.0, 0.62, 0.0)
 		torso.material_override = mat
 		_mesh.add_child(torso)
-		# Kopf
 		var head := MeshInstance3D.new()
 		var sp := SphereMesh.new()
 		sp.radial_segments = 12
@@ -371,15 +410,14 @@ class ActorStub extends CharacterBody3D:
 		head.position = Vector3(0.0, 1.30, 0.0)
 		head.material_override = mat
 		_mesh.add_child(head)
-		# Beine: ein Kegelstumpf, der beim Tanzen mitwippt.
 		var legs := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.radial_segments = 10
-		cm.rings = 1
-		cm.top_radius = 0.16
-		cm.bottom_radius = 0.13
-		cm.height = 0.62
-		legs.mesh = cm
+		var cyl := CylinderMesh.new()
+		cyl.radial_segments = 10
+		cyl.rings = 1
+		cyl.top_radius = 0.16
+		cyl.bottom_radius = 0.13
+		cyl.height = 0.62
+		legs.mesh = cyl
 		legs.position = Vector3(0.0, 0.31, 0.0)
 		legs.material_override = mat
 		_mesh.add_child(legs)

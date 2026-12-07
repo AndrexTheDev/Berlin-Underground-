@@ -146,3 +146,12 @@ __pycache__/
 *.pyc
 .DS_Store
 Thumbs.db
+
+# --- Ausnahmen: echte 3D-Modelle -----------------------------------------
+# MUESSEN nach den Binaerformat-Mustern stehen, sonst greifen sie nicht:
+# gitignore wertet von oben nach unten aus, die letzte Regel gewinnt.
+# Figuren (Scitizia), Fahrzeuge (Kenney Car Kit), Waffen (Kenney Weapon Pack)
+# — alle CC0, Lizenzdatei liegt im jeweiligen Ordner.
+!/assets/characters/**
+!/assets/vehicles/models/**
+!/assets/weapons/**

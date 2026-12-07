@@ -34,11 +34,15 @@ func test_body_is_a_single_multimesh_instead_of_thirteen_meshes() -> void:
 		return
 	assert_eq(mmi.multimesh.instance_count, LimbBatcher.BONES.size(),
 		"13 Knochen = 13 Instanzen in einem MultiMesh")
-	# Genau EIN MeshInstance3D fuer den Koerper, nicht 13.
+	# KEINE einzelnen Koerper-Boxen mehr. Seit dem Umbau auf echte Modelle
+	# bringt die Figur aber genau EINE MeshInstance3D mit — die des
+	# Charaktermodells (durchgehendes Skinned-Mesh, Scitizia). Erlaubt sind
+	# also 0 (kein Modell im Repo) oder 1 (Modell vorhanden), nie 13.
 	var body_meshes: int = 0
 	for node in _actor.find_children("*", "MeshInstance3D", true, false):
 		body_meshes += 1
-	assert_eq(body_meshes, 0, "keine einzelnen Koerper-MeshInstance3D mehr")
+	assert_between(body_meshes, 0, 1,
+		"keine einzelnen Koerper-Boxen (nur das Modell-Mesh, %d gefunden)" % body_meshes)
 
 
 func test_instance_transforms_follow_bones() -> void:

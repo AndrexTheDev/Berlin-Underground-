@@ -16,6 +16,11 @@
 eingecheckt** (Animationen, Texturen — zusammen 5,2 MB), alles andere ist
 `.gitignore`d und wird von Generatoren erzeugt (siehe `SETUP.md`).
 
+**Seit dem 2026-12-02 zusätzlich eingecheckt:** echte 3D-Modelle für Figuren,
+Fahrzeuge und Waffen (41,5 MB, siehe 2d). Sie ersetzen die prozeduralen
+Platzhalter in genau den Bereichen, in denen eine Form sofort erkennbar ist;
+Gebäude bleiben prozedural.
+
 Die Entscheidung im Einzelnen:
 
 | Kategorie | Im Git? | Begründung |
@@ -74,6 +79,61 @@ jede Attributionspflicht). Damit ist das Repo zu 100 % weiterverbreitbar, auch
 öffentlich und unter MIT.
 
 ---
+
+## 2d. 3D-Modelle (2026-12-02)
+
+Drei Quellen, alle **CC0-1.0**, alle mit Lizenzdatei im selben Ordner.
+
+### Figuren — Scitizia: people (55 Charaktere)
+
+| Feld | Wert |
+|---|---|
+| Dateien | `assets/characters/scitizia/*.glb` (55) + `*.png` (55 Texturen) |
+| Groesse | 17 MB GLB + 6,6 MB PNG |
+| Lizenz | **CC0-1.0** — `LICENSE-CC0.txt` (voller Lizenztext) |
+| Quelle | `github.com/kayquer/scitizia-pessoas-64` |
+| Katalog | `catalog.json` (Figuren, Dreiecke, Groessen, Clips) |
+| Inhalt | 19-Knochen-Skelett, 10 Clips, 1.058–1.806 Dreiecke je Figur, metrisch, Y hoch, +Z vorn, Ursprung zwischen den Fuessen |
+| Clips | `parado`, `andar`, `correr`, `empurrar`, `comemorar`, `acenar`, `pular`, `sentar`, `torcer`, `apontar` |
+
+**Die PNG-Dateien sind Pflicht, keine Redundanz.** Die Textur steckt zwar
+auch im GLB (als eingebettete `bufferView`), aber Godot verlinkt beim Import
+die separate Datei `<figur>_<figur>.png`. Fehlt sie, laesst sich die GLB nicht
+mehr laden (`Failed loading resource`) — im Test reproduziert. Der Name muss
+exakt `<modellname>_<texturname>.png` lauten.
+
+### Fahrzeuge — Kenney Car Kit 3.1
+
+| Feld | Wert |
+|---|---|
+| Dateien | `assets/vehicles/models/*.glb` (11) |
+| Groesse | 2,4 MB |
+| Lizenz | **CC0-1.0** — `LICENSE-CC0.txt` (Kenney, „Car Kit (3.1)") |
+| Quelle | `github.com/Arslan12216775/kenney_car-kit` (Spiegel des offiziellen Kits) |
+| Inhalt | sedan, van, taxi, suv, hatchback-sports, police, ambulance, delivery, truck, garbage-truck, wheel-default |
+| Masstab | Kit-intern 1.50 m breit; **Faktor 1.2333** auf 1.85 m normiert (siehe `vehicle_controller.gd`) |
+| Besonderheit | benannte Radknoten (`wheel-front-left` …) und Lackierung in der Modelltextur — Polizei und Taxi sind bereits beschriftet |
+
+### Waffen — Kenney Weapon Pack
+
+| Feld | Wert |
+|---|---|
+| Dateien | `assets/weapons/*.glb` (37) |
+| Groesse | 2,0 MB |
+| Lizenz | **CC0-1.0** — `LICENSE-CC0.txt` (Kenney) |
+| Quelle | `github.com/shorepine/kenney` → `3d/weapon` |
+| Genutzt | pistol, shotgun, uzi (= Spiel-ID `smg`), machinegun (= `rifle`), sniper, knife_sharp, rocketlauncher |
+| Rest | 30 weitere Varianten (Schalldaempfer, Gold, Munition) liegen bereit, aber ungenutzt |
+
+### Was bewusst NICHT genommen wurde
+
+| Quelle | Grund |
+|---|---|
+| Quaternius-Modelle | Lizenz verbietet Weiterverteilung als Asset-Paket |
+| `beep2bleep/FreeAssetsByKenneyNLandQuaternius` | 360 MB, **keine** Lizenzdatei |
+| `Touhid-HZ/shooter-asset-library` | 268 MB, Lizenz `NOASSERTION` |
+| Mixamo | keine Weiterverteilung erlaubt (Projektregel seit Runde G) |
+
 
 ## 2. Vorgesehene CC0-Quellen für die nächste Asset-Stufe
 

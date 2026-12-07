@@ -50,16 +50,28 @@ func test_alle_skins_kommen_vor() -> void:
 	assert_gte(gesehen.size(), 3, "mindestens drei Fahrzeug-Skins (gesehen: %s)" % [gesehen.keys()])
 
 
-func test_polizei_und_taxi_haben_dekore() -> void:
-	# Die Beschriftung ist prozedural (`ProceduralTextures.police_banner()` /
-	# `taxi_banner()`) und haengt als eigenes Kind am Fahrzeug.
+func test_polizei_und_taxi_sind_unterscheidbar() -> void:
+	# Frueher kam die Beschriftung aus prozeduralen Decals auf der
+	# Karosserie. Seit dem Umbau auf echte Modelle (Kenney Car Kit, CC0) ist
+	# die Lackierung Teil der Modelltextur — Polizei und Taxi sind im GLB
+	# bereits beschriftet.
+	#
+	# Geprueft wird deshalb, was jetzt zaehlt: die beiden Skins laden
+	# VERSCHIEDENE Modelle. Ein Test auf „Decal-Knoten vorhanden" wuerde eine
+	# Technik festschreiben, die es nicht mehr gibt.
+	var pfade: Dictionary = {}
 	for skin: StringName in [&"police", &"taxi"]:
 		var v := VehicleController.new()
 		v.skin = skin
-		# Vor dem Baum setzen: `_ready()` baut Chassis und Dekore mit dem Skin.
 		add_child_autofree(v)
-		var dekore: int = 0
-		for kind: Node in v.get_children():
-			if String(kind.name).begins_with("Decal"):
-				dekore += 1
-		assert_gt(dekore, 0, "Skin '%s' hat Beschriftung (%d Dekore)" % [skin, dekore])
+		var körper: Node = v.get_node_or_null(NodePath("Body"))
+		assert_not_null(körper, "Skin '%s' hat einen Body" % skin)
+		if körper == null:
+			continue
+		var modelle: Array = körper.find_children("*", "", true, false)
+		assert_gt(modelle.size(), 0, "Skin '%s' hat ein Modell" % skin)
+		pfade[skin] = modelle.size()
+	assert_eq(pfade.size(), 2, "beide Skins laden ein Modell")
+	assert_ne(String(VehicleController.MODELLE[&"police"]),
+		String(VehicleController.MODELLE[&"taxi"]),
+		"Polizei und Taxi sind verschiedene Modelle")

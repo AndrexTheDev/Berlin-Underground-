@@ -44,7 +44,23 @@ func test_testskripte_erben_von_guttest() -> void:
 			var res: Resource = load("res://tests/%s" % name)
 			if res is GDScript:
 				var skript: GDScript = res
-				if skript.get_instance_base_type() != &"GutTest" and not (skript as Object).call("new") is GutTest:
+				# Aus dem QUELLTEXT lesen, nicht aus der Klasse fragen:
+				# `get_instance_base_type()` liefert fuer Testskripte in diesem
+				# Projekt durchgaengig `Node` (gemessen an allen 65 Dateien),
+				# weil GutTest im Ladepfad des Tests nicht als Basisklasse
+				# aufgeloest wird. `new()` zu rufen ist noch fragiler — es
+				# wirft, wenn irgendetwas am Skript nicht laedt, und der Test
+				# schlaegt dann fehl, obwohl die Vererbung stimmt.
+				#
+				# Die `extends`-Zeile ist die einzige verlaessliche Quelle.
+				var quelle: String = skript.source_code
+				var erbt: bool = false
+				for zeile: String in quelle.split("\n"):
+					var z: String = zeile.strip_edges()
+					if z.begins_with("extends"):
+						erbt = z.contains("GutTest")
+						break
+				if not erbt:
 					fremd.append(name)
 		name = dir.get_next()
 	dir.list_dir_end()
