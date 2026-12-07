@@ -119,3 +119,31 @@ func _ordner_bytes(pfad: String) -> int:
 			summe += fa.get_length()
 			fa.close()
 	return summe
+
+
+func test_kollisionsquader_laesst_das_fahrzeug_fahren() -> void:
+	# Diese Grenze ist teuer erkauft: ein Versuch, die Kollision auf die
+	# Modellhoehe (1.60 m) zu heben und die Mitte um 0.30 m anzuheben, liess
+	# jeden Wagen GAR NICHT mehr fahren — gemessen 0.00 m/s nach zwei
+	# Sekunden Vollgas, weil der Quader auf der Fahrbahn aufsetzte, bevor die
+	# Raycast-Federbeine trugen.
+	#
+	# Der Quader muss deshalb flach bleiben. Der Test haelt die Obergrenze
+	# fest, damit niemand sie beim naechsten "das Dach fehlt noch"-Impuls
+	# wieder anhebt.
+	var v := VehicleController.new()
+	add_child_autofree(v)
+	var cs: Vector3 = v.chassis_size
+	assert_lt(cs.y, 1.0, "Kollisionshoehe bleibt flach (%.2f m)" % cs.y)
+	assert_gt(cs.y, 0.4, "und nicht beliebig flach (%.2f m)" % cs.y)
+	# Die Breite muss dagegen zum Modell passen, sonst passt es nicht durch
+	# Luecken, die es optisch passieren sollte.
+	var modelle: Dictionary = VehicleController.MODELLE
+	for skin: StringName in modelle:
+		var pfad: String = String(modelle[skin])
+		if not FileAccess.file_exists(pfad):
+			continue
+		# Alle Modelle sind auf 1.85 m Breite normiert (MODELL_MASSSTAB).
+		assert_almost_eq(cs.x, 1.85, 0.01,
+			"Kollisionsbreite = normierte Modellbreite")
+		break

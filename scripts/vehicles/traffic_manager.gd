@@ -17,7 +17,23 @@ const DESPAWN_RADIUS: float = 320.0
 const POLICE_SHARE: float = 0.18
 ## Mindestabstand zu einem Charakter beim Spawn (Fahrzeuglaenge + Puffer).
 const SPAWN_CLEARANCE: float = 4.5
-const SKINS: Array[StringName] = [&"civilian", &"civilian", &"taxi", &"bvg", &"police"]
+## Fahrzeugverteilung im Verkehr. Berliner Strassen sind ueberwiegend
+## zivile Kleinwagen, dazu ein paar Taxis, Lieferwagen und selten Polizei.
+##
+## Vorher stand hier zweimal `civilian` — und weil `civilian` auf genau eine
+## Modell-Datei zeigt, fuhren alle Zivilisten im selben Sedan. Mit echten
+## Modellen faellt das sofort auf (vorher waren ohnehin alle gleich). Jetzt
+## sind es fuenf verschiedene Modelle.
+const SKINS: Array[StringName] = [
+	&"civilian",      # sedan
+	&"hatchback",     # kleinwagen
+	&"suv",
+	&"van",
+	&"taxi",
+	&"delivery",      # Lieferwagen
+	&"bvg",
+	&"police",
+]
 
 var player: Node3D = null
 var active_vehicles: Array[VehicleController] = []

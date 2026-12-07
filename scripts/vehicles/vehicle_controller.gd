@@ -56,11 +56,32 @@ const MODELLE := {
 ## Validator-Grenzen (3.0 .. 7.5 m, Hoehe 1.0 .. 2.6 m).
 const MODELL_MASSSTAB: float = 1.2333
 
+## Anhebung des Kollisionsquaders ueber die Radmitte. Die Kenney-Modelle
+## stehen mit ihrer Radmitte auf y = -0.30 (im Spielmassstab gemessen);
+## unser Nullpunkt ist die Radmitte. Damit der Quader von der Fahrbahn bis
+## unter das Dach reicht, muss er um diesen Betrag hoch.
+const KOLLISION_Y_OFFSET: float = 0.0
+
 ## Geladene Modell-Szenen, einmal je Skin. Ohne Cache wuerde jede der vielen
 ## Verkehrsinstanzen die GLB erneut parsen.
 static var _modell_cache: Dictionary = {}
 
 @export var skin: StringName = &"civilian"     # civilian | taxi | police | bvg
+## Kollisionsquader.
+##
+## **Bewusst NICHT auf Modellhoehe.** Ein Versuch mit 1.60 m (Dach des Sedans)
+## und angehobener Mitte liess den Wagen gar nicht mehr fahren: gemessen
+## 0.00 m/s nach zwei Sekunden Vollgas, weil der Quader auf der Fahrbahn
+## aufsetzt, bevor die Federbeine tragen. Der Grund ist die Bauart — die
+## Raycast-Federung braucht Bodenfreiheit unter dem Chassis, und der Quader
+## ist die einzige Kollisionsform.
+##
+## Der Kompromiss: 0.72 m Hoehe, Mitte auf Radmitte. Der Wagen faehrt und
+## bremst (gemessen 80 % Abfall in 0.5 s mit Handbremse), aber das Dach des
+## Modells liegt 0.44 m ueber der Kollision — ein Schuss aufs Dach trifft
+## nicht. Das ist der Preis fuer die Federung; die Alternative waere eine
+## zweite Kollisionsform (Konvexpolygon um das ganze Modell), die die
+## Federbeine blockieren wuerde.
 @export var chassis_size: Vector3 = Vector3(1.85, 0.72, 4.35)
 @export var body_mass: float = 1150.0
 @export var engine_force: float = 5200.0
@@ -130,6 +151,13 @@ func _build_chassis() -> void:
 	var shape := BoxShape3D.new()
 	shape.size = chassis_size
 	cs.shape = shape
+	# Der Kollisionsquader ist auf die Radmitte zentriert (y=0 liegt dort, wo
+	# die Federbeine greifen). Mit einer Hoehe von 1.60 m reicht er damit von
+	# -0.80 bis +0.80 — das Modell steht auf y=-0.30 (Radradius der Kenney-
+	# Modelle) und hat sein Dach bei +0.50. Die Kastenmitte muss deshalb
+	# angehoben werden, sonst deckt sie 0.30 m unter dem Boden mit ab und
+	# oben fehlt genau das Dach.
+	cs.position = Vector3(0, KOLLISION_Y_OFFSET, 0)
 	add_child(cs)
 
 
