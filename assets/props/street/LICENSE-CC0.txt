@@ -1,0 +1,25 @@
+Quelle: Quaternius, "Modular Streets Pack"
+URL:    https://quaternius.com/packs/modularstreets.html
+Abruf:  2026-12-02 ueber den geprueften Spiegel
+        https://github.com/trebeljahr/quaternius-showcase
+        (public/glb/street_pack/)
+
+Lizenz: CC0-1.0 (Public Domain Dedication)
+Nachweis im Spiegel: LICENSES.md, Zeile
+    | `street_pack` | Modular Streets Pack | CC0-1.0 | https://quaternius.com/packs/modularstreets.html |
+
+Die Modelle bringen ihre Farbe als Materialfarbe je Flaeche mit
+(kein Textur-Atlas, Materialien: Green/DarkGrey/Red/Yellow, Glass, Light,
+White, Pole). Beim Laden wird diese Farbe in die Vertex-Farbe gebacken,
+damit die Modelle in einem MultiMesh mit einem einzigen Material laufen.
+
+Dateien:
+  TrafficLight.glb          270 -> 352 Dreiecke gebacken, 5 Materialien
+  Streetlight_Single.glb    677 -> 1028 Dreiecke, 3 Materialien
+  Streetlight_Double.glb    Reserve (nicht eingebaut)
+  Sign_Stop.glb             223 Dreiecke, 3 Materialien
+  Sign_NoParking.glb        159 Dreiecke, 4 Materialien
+  Sign_Triangle.glb          38 Dreiecke, 3 Materialien
+
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/

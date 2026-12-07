@@ -700,7 +700,18 @@ func _build_decor() -> void:
 	lamp_positions.clear()
 	for xf: Transform3D in lamps:
 		lamp_positions.append(position + xf.origin)
-	_add_multimesh("Lamps", lamps, _lamp_mesh(), _simple_mat(Color(0.12, 0.12, 0.13), 0.6, 0.35), 0.0, LOD_FAR)
+	# Vertex-Farben: das gebackene Laternenmodell bringt Mast, Arm und
+	# Leuchtkopf mit eigener Farbe mit.
+	#
+	# Zweistufig wie die Baeume: das Modell hat 1028 Dreiecke, bei 658
+	# Laternen auf 25 Kacheln waeren das 676.000 — mehr als die ganze Stadt.
+	# Bis LOD_NEAR (140 m) steht das Modell (Mast, Arm, Leuchtkopf), darueber
+	# ein Zylinder mit 24 Dreiecken. Bei 140 m ist eine Laterne ein senkrechter
+	# Strich; der Arm ist dort nicht mehr aufloesbar.
+	_add_multimesh("Lamps", lamps, _lamp_mesh(),
+		_vertex_mat(Color(0.12, 0.12, 0.13), 0.6, 0.35), 0.0, LOD_NEAR)
+	_add_multimesh("LampsFar", lamps, _lamp_mesh_far(),
+		_simple_mat(Color(0.12, 0.12, 0.13), 0.6, 0.35), LOD_NEAR, LOD_FAR)
 	# Baeume zweistufig: das echte Modell bis LOD_NEAR (140 m), darueber ein
 	# billiger Kegel. Gemessen dominieren Baeume das Dreiecksbudget (962
 	# Instanzen x 380 Dreiecke = 365.000 auf 25 Kacheln). Bei 140 m ist von
@@ -729,7 +740,18 @@ func _add_multimesh(node_name: String, transforms: Array[Transform3D], mesh: Mes
 	chunk_root.add_child(mmi)
 
 
+## Strassenlaterne: echtes Modell (Quaternius `Streetlight_Single`, CC0).
+##
+## Vorher ein blanker Zylinder mit 6 Segmenten — eine Stange, keine Laterne:
+## kein Mastfuss, kein Arm, kein Leuchtkopf. Bei 658 Laternen auf 25 Kacheln
+## ist das eines der haeufigsten Objekte der Stadt.
+##
+## Der Rueckfall bleibt der Zylinder (Thin-Repo).
 func _lamp_mesh() -> Mesh:
+	var modell: Mesh = _backe_strassenmodell(
+		"res://assets/props/street/Streetlight_Single.glb", LAMP_HOEHE, "lamp_glb")
+	if modell != null:
+		return modell
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = 0.08
 	cyl.bottom_radius = 0.12
@@ -737,6 +759,34 @@ func _lamp_mesh() -> Mesh:
 	cyl.radial_segments = 6
 	cyl.rings = 1
 	return cyl
+
+
+## Hoehe der Laterne in Metern (Modell ist 1.09 m).
+const LAMP_HOEHE: float = 4.8
+
+
+## Laterne fuer die Ferne: nur der Mast. Bei 140 m Entfernung ist eine 4.8-m-
+## Laterne rund 40 Pixel hoch — der Arm mit Leuchtkopf verschwindet ohnehin in
+## der Kantenglaettung.
+func _lamp_mesh_far() -> Mesh:
+	if _shared_meshes.has("lamp_far"):
+		return _shared_meshes["lamp_far"]
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.06
+	cyl.bottom_radius = 0.10
+	cyl.height = LAMP_HOEHE * 0.92
+	cyl.radial_segments = 6
+	cyl.rings = 1
+	# CylinderMesh steht zentriert; der Fuss muss auf y=0 liegen.
+	var arr: Array = cyl.get_mesh_arrays()
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	for i in v.size():
+		v[i] = v[i] + Vector3(0, LAMP_HOEHE * 0.46, 0)
+	arr[Mesh.ARRAY_VERTEX] = v
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_shared_meshes["lamp_far"] = mesh
+	return mesh
 
 
 ## Baum-Ersatz fuer die Ferne: zwei Kegel statt 380 Dreiecke.
@@ -779,6 +829,70 @@ func _tree_mesh_far() -> Mesh:
 func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 	for v: Vector3 in [a, b, c]:
 		st.add_vertex(v)
+
+
+## Backt ein GLB zu einem MultiMesh-faehigen Mesh mit Vertex-Farben.
+##
+## Gleiche Technik wie in `street_furniture.gd`: ein MultiMesh braucht EIN
+## Mesh mit EINEM Material, die Quaternius-Modelle bringen ihre Farbe aber als
+## Materialfarbe je Flaeche mit. Beim Backen wandert sie in die Vertex-Farbe,
+## das Material setzt `vertex_color_use_as_albedo`.
+##
+## `ziel_hoehe` skaliert in Metern und setzt den Fuss auf y=0.
+func _backe_strassenmodell(pfad: String, ziel_hoehe: float, cache_key: String) -> Mesh:
+	if _shared_meshes.has(cache_key):
+		return _shared_meshes[cache_key]
+	if not ResourceLoader.exists(pfad):
+		return null
+	var ps: PackedScene = load(pfad) as PackedScene
+	if ps == null:
+		return null
+	var inst: Node = ps.instantiate()
+	if inst == null:
+		return null
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var lo_y: float = 1e9
+	var hi_y: float = -1e9
+	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		var xf: Transform3D = mi.transform
+		for surf in mi.mesh.get_surface_count():
+			var arr: Array = mi.mesh.surface_get_arrays(surf)
+			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+			var mat: Material = mi.mesh.surface_get_material(surf)
+			var c := Color(1, 1, 1)
+			if mat is StandardMaterial3D:
+				c = (mat as StandardMaterial3D).albedo_color
+			var order: PackedInt32Array = idx if idx.size() > 0 \
+				else PackedInt32Array(range(verts.size()))
+			for k: int in order:
+				var p: Vector3 = xf * verts[k]
+				var n: Vector3 = (xf.basis * norms[k]).normalized() \
+					if norms.size() > k else Vector3.UP
+				st.set_color(c)
+				st.set_normal(n)
+				st.add_vertex(p)
+				lo_y = minf(lo_y, p.y)
+				hi_y = maxf(hi_y, p.y)
+	inst.free()
+	var mesh: ArrayMesh = st.commit()
+	var h: float = hi_y - lo_y
+	if h > 0.0001 and ziel_hoehe > 0.0:
+		var f: float = ziel_hoehe / h
+		var scaled: Array = mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = scaled[Mesh.ARRAY_VERTEX]
+		for i in v.size():
+			v[i] = Vector3(v[i].x * f, (v[i].y - lo_y) * f, v[i].z * f)
+		scaled[Mesh.ARRAY_VERTEX] = v
+		var m2 := ArrayMesh.new()
+		m2.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, scaled)
+		mesh = m2
+	_shared_meshes[cache_key] = mesh
+	return mesh
 
 
 ## Baum: echtes Mesh aus `assets/props/` (Kenney, CC0) statt eines Zylinders.
@@ -883,6 +997,16 @@ func _simple_mat(color: Color, roughness: float, metallic: float) -> StandardMat
 	mat.albedo_color = color
 	mat.roughness = roughness
 	mat.metallic = metallic
+	return mat
+
+
+## Wie `_simple_mat`, aber die Vertex-Farbe des Meshes faerbt mit. Fuer
+## gebackene GLB-Modelle, deren Flaechenfarben beim Backen in die Vertex-Farbe
+## geschrieben wurden (Laterne, Ampel). `albedo_color` wirkt dabei als
+## Multiplikator — ist das Mesh eingefaerbt, bleibt Weiss richtig.
+func _vertex_mat(color: Color, roughness: float, metallic: float) -> StandardMaterial3D:
+	var mat: StandardMaterial3D = _simple_mat(color, roughness, metallic)
+	mat.vertex_color_use_as_albedo = true
 	return mat
 
 

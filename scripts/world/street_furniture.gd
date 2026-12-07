@@ -361,7 +361,28 @@ func _graffiti_color(rng: RandomNumberGenerator) -> Color:
 ## Ampelmännchen als Textur tragen: der rote Mann mit ausgestreckten Armen
 ## (Sperre) und der gruene im Schritt (frei). Beide sind ein 18x15-Pixelraster
 ## in `procedural_textures.gd`, keine Bilddatei.
+## Ampel: echtes Quaternius-Modell (CC0, `assets/props/street/TrafficLight.glb`,
+## 352 Dreiecke mit gruener/gelber/roter Linse als Vertex-Farbe).
+##
+## Vorher eine prozedurale Stange mit Kopfgehaeuse (132 Dreiecke) — der
+## Unterschied ist nicht die Zahl, sondern dass die Linse jetzt ein eigenes
+## Bauteil mit eigener Farbe ist statt einer flachen Scheibe.
+##
+## `_ampel_mesh_prozedural()` bleibt als Rueckfall fuer das Thin-Repo.
 func _ampel_mesh() -> Mesh:
+	var modell: Mesh = _bake_glb("res://assets/props/street/TrafficLight.glb",
+		AMPEL_HOEHE, "ampel_glb")
+	if modell != null:
+		return modell
+	return _ampel_mesh_prozedural()
+
+
+## Hoehe der Modellampel in Metern. Die Berliner Ampel steht mit Kopf auf
+## ~3.6 m; das Modell ist 0.87 m hoch und wird darauf skaliert.
+const AMPEL_HOEHE: float = 3.95
+
+
+func _ampel_mesh_prozedural() -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Mast: 12 statt 8 Segmente. Bei 0.07 m Radius ist das der Unterschied
@@ -471,6 +492,81 @@ func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 	st.add_vertex(c)
 
 
+## Backt ein GLB-Modell zu EINEM Mesh mit Vertex-Farben.
+##
+## Warum backen und nicht instanziieren: die Strassenmoebel sind MultiMesh —
+## auf 25 Kacheln sind das 60 Ampeln und 658 Laternen. 718 eigene Nodes waeren
+## 718 Draw Calls. Ein MultiMesh braucht aber EIN Mesh mit EINEM Material.
+##
+## Die Quaternius-Modelle (CC0, `assets/props/street/`) bringen ihre Farbe als
+## Materialfarbe je Flaeche mit, nicht als Textur. Beim Backen wird diese Farbe
+## in die Vertex-Farbe geschrieben; das Material setzt dann
+## `vertex_color_use_as_albedo`. Dadurch bleibt die Farbgebung (gruene Ampel,
+## rote Linse, gelbe Laterne) erhalten, obwohl hinterher alles ein Material ist.
+##
+## `ziel_hoehe` skaliert das Modell in Metern — die Packs sind Spielzeugmassstab
+## (Ampel 0,87 m statt 4 m).
+func _bake_glb(pfad: String, ziel_hoehe: float, cache_key: String) -> Mesh:
+	if _mesh_cache.has(cache_key):
+		return _mesh_cache[cache_key]
+	if not ResourceLoader.exists(pfad):
+		return null
+	var ps: PackedScene = load(pfad) as PackedScene
+	if ps == null:
+		return null
+	var inst: Node = ps.instantiate()
+	if inst == null:
+		return null
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var lo: Vector3 = Vector3(1e9, 1e9, 1e9)
+	var hi: Vector3 = Vector3(-1e9, -1e9, -1e9)
+	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		var xf: Transform3D = mi.transform
+		for s in mi.mesh.get_surface_count():
+			var arr: Array = mi.mesh.surface_get_arrays(s)
+			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+			var mat: Material = mi.mesh.surface_get_material(s)
+			var c := Color(1, 1, 1)
+			if mat is StandardMaterial3D:
+				c = (mat as StandardMaterial3D).albedo_color
+			var order: PackedInt32Array = idx if idx.size() > 0 else PackedInt32Array(range(verts.size()))
+			for k: int in order:
+				var p: Vector3 = xf * verts[k]
+				var n: Vector3 = (xf.basis * norms[k]).normalized() \
+					if norms.size() > k else Vector3.UP
+				st.set_color(c)
+				st.set_normal(n)
+				st.add_vertex(p)
+				lo = Vector3(minf(lo.x, p.x), minf(lo.y, p.y), minf(lo.z, p.z))
+				hi = Vector3(maxf(hi.x, p.x), maxf(hi.y, p.y), maxf(hi.z, p.z))
+	inst.free()
+	var mesh: ArrayMesh = st.commit()
+	# Auf Zielhoehe skalieren (Vertexdaten, damit der MultiMesh-Transform
+	# weiterhin Position und Drehung traegt).
+	var h: float = hi.y - lo.y
+	if h > 0.0001 and ziel_hoehe > 0.0:
+		var f: float = ziel_hoehe / h
+		var scaled: Array = mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = scaled[Mesh.ARRAY_VERTEX]
+		for i in v.size():
+			# Fuss bleibt bei y=0, damit die Platzierung stimmt.
+			v[i] = Vector3(v[i].x * f, (v[i].y - lo.y) * f, v[i].z * f)
+		scaled[Mesh.ARRAY_VERTEX] = v
+		var m2 := ArrayMesh.new()
+		m2.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, scaled)
+		mesh = m2
+	_mesh_cache[cache_key] = mesh
+	return mesh
+
+
+static var _mesh_cache: Dictionary = {}
+
+
 func _add_multi(node_name: String, mesh: Mesh, transforms: Array[Transform3D],
 		mat: Material) -> void:
 	if transforms.is_empty():
@@ -514,8 +610,14 @@ static func _material(key: String, farbe: Color, rauheit: float,
 	return mat
 
 
+## Ampel-Material: die Farbe steckt jetzt in der Vertex-Farbe des gebackenen
+## Modells (gruene/gelbe/rote Linse), deshalb `vertex_color_use_as_albedo`.
+## Bei der prozeduralen Ersatzampel greift dieselbe Einstellung — deren
+## Geometrie hat keine Vertex-Farben, dann bleibt `albedo_color` sichtbar.
 static func _ampel_material() -> StandardMaterial3D:
-	return _material("ampel", Color(0.13, 0.14, 0.15), 0.72, 0.25)
+	var mat: StandardMaterial3D = _material("ampel", Color(0.13, 0.14, 0.15), 0.72, 0.25)
+	mat.vertex_color_use_as_albedo = true
+	return mat
 
 
 static func _bsr_material() -> StandardMaterial3D:

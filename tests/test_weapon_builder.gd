@@ -167,7 +167,10 @@ func test_materialien_werden_geteilt() -> void:
 	# Echte Modelle bringen je Waffe ein eigenes Material mit (Lack, Holz,
 	# Metall stecken im Texturatlas). Geteilt wird innerhalb einer Waffe,
 	# nicht zwischen zwei verschiedenen — deshalb hoechstens 1:1.
-	assert_le(einzigartig.size(), meshes.size(),
+	# GUT kennt kein `assert_le` — das hier ist die Entsprechung. (Der Test
+	# stand so im Repo und hat die GESAMTE Suite mit einem Parse-Fehler
+	# abgebrochen, nicht nur sich selbst.)
+	assert_true(einzigartig.size() <= meshes.size(),
 		"hoechstens ein Material je Mesh (%d Materialien, %d Meshes)" % [
 			einzigartig.size(), meshes.size()])
 
