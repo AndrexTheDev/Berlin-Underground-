@@ -1,0 +1,23 @@
+Quelle: KenneyNL/Starter-Kit-Racing (GitHub)
+URL:    https://github.com/KenneyNL/Starter-Kit-Racing
+Abruf:  2026-12-02
+Datei:  README.md des Pakets, Abschnitt "Starter Kit Racing"
+
+    This package includes a basic template for a racing game in Godot 4.6.
+    Includes features like; ...
+    - 3D Models & sounds (CC0 licensed)
+
+Die Modelle (3D Models) sind damit ausdruecklich CC0. Der Code des
+Starter-Kits steht unter MIT (LICENSE.md), ist hier aber nicht enthalten.
+
+Dateien in diesem Ordner:
+  vehicle-motorcycle.glb    Kenney Car Kit, Motorrad
+  vehicle-truck-red.glb     Kenney Car Kit, Truck (rot)
+  vehicle-truck-green.glb   Kenney Car Kit, Truck (gruen)
+
+CC0 1.0 Universal (Public Domain Dedication)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Textur:
+  colormap.png  (512x512, Farbatlas aller Modelle, aus demselben Paket
+                 unter models/Textures/colormap.png)

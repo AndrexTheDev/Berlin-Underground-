@@ -11,7 +11,12 @@ extends RefCounted
 ##
 ## Aufbau wie der Rest des Projekts:
 ##  * **Daten** stehen in `data/missions.json` (`scene`-Block je Mission).
-##  * **Geometrie** kommt aus `WeaponBuilder`/Primitiven — keine Binärdatei.
+##  * **Geometrie**: Fahrzeuge sind echte GLB-Modelle (`assets/vehicles/`),
+##    Requisiten wie Kisten und Absperrungen bleiben Primitive — bei einem
+##    Menschen, der eine Kiste ansieht, ist der Unterschied zwischen einem
+##    Quader und einem Kistenmodell null, und ein GLB waere ein Draw Call
+##    mehr. Ein Auto ist dagegen der auffaelligste Gegenstand der Szene: das
+##    war ein Kasten mit fuenf Quadern und ist jetzt ein Modell.
 ##  * **Figuren** sind `HumanoidActor` mit gesetzter `walk_variant`, damit sie
 ##    sich unterscheiden (Betrunkenen-Gang am Kotti, hektische Touristen am
 ##    Fernsehturm).
@@ -154,16 +159,142 @@ func _make_prop(kind: String, pos: Vector3, drehung: float) -> Node3D:
 			_add_box(root, Vector3(0.1, 0.95, 0.1), Vector3(-0.75, 0.48, 0), "metal_mid")
 			_add_box(root, Vector3(0.1, 0.95, 0.1), Vector3(0.75, 0.48, 0), "metal_mid")
 		"car", "fahrzeug":
-			_add_box(root, Vector3(1.85, 0.72, 4.2), Vector3(0, 0.62, 0), "car_body")
-			_add_box(root, Vector3(1.55, 0.55, 2.0), Vector3(0, 1.24, -0.25), "glass")
-			for sx: float in [-0.82, 0.82]:
-				for sz: float in [-1.35, 1.35]:
-					_add_box(root, Vector3(0.22, 0.55, 0.55), Vector3(sx, 0.30, sz), "polymer")
+			# Echtes Modell statt fuenf Quadern. Faellt bei fehlenden Assets
+			# auf die alte Kastenform zurueck, damit die Mission auch im
+			# Thin-Repo einen Wagen hat.
+			if not _attach_vehicle(root, "sedan", rng):
+				_add_box(root, Vector3(1.85, 0.72, 4.2), Vector3(0, 0.62, 0), "car_body")
+				_add_box(root, Vector3(1.55, 0.55, 2.0), Vector3(0, 1.24, -0.25), "glass")
+				for sx: float in [-0.82, 0.82]:
+					for sz: float in [-1.35, 1.35]:
+						_add_box(root, Vector3(0.22, 0.55, 0.55), Vector3(sx, 0.30, sz), "polymer")
+		"truck", "laster":
+			if not _attach_vehicle(root, "truck", rng):
+				_add_box(root, Vector3(2.0, 1.0, 5.0), Vector3(0, 0.8, 0), "metal_dark")
 		"dumpster", "container":
 			_add_box(root, Vector3(1.4, 1.1, 1.0), Vector3(0, 0.55, 0), "metal_dark")
 		_:
 			_add_box(root, Vector3(0.6, 0.6, 0.6), Vector3(0, 0.3, 0), "wood")
 	return root
+
+
+## Haengt ein echtes Fahrzeugmodell an `parent`. Gibt false zurueck, wenn die
+## GLB fehlt — der Aufrufer baut dann den alten Kasten.
+##
+## Drei Dinge muessen nachgeholt werden, die die GLB nicht mitbringt:
+##   1. **Farbatlas**: die Kenney-Modelle sind vollstaendig weiss; die Farbe
+##      steckt in `colormap.png` und die UVs zeigen darauf. Ohne das Setzen
+##      der Textur ist jedes Auto ein weisser Klotz. (Godot setzt die Textur
+##      beim Import nicht, weil die GLB sie nicht referenziert.)
+##   2. **Massstab**: die Kenney-Fahrzeuge sind Spielzeugmassstab (Sedan
+##      2.55 m). Hier wird NICHT auf eine Wunschlaenge normiert, sondern
+##      derselbe Faktor benutzt wie im Fahrzeug-Controller
+##      (`MODELL_MASSSTAB` = 1.2333) — sonst waere das geparkte Auto in der
+##      Mission 4.4 m lang und 2.24 m hoch, waehrend dasselbe Modell auf der
+##      Strasse 3.39 m lang und 1.60 m hoch ist. Zwei Massstaebe fuer dasselbe
+##      Asset sind genau die Art Fehler, die man erst auf einem Screenshot
+##      nebeneinander sieht.
+##   3. **Bodenkontakt**: der Modellnullpunkt liegt in der Radmitte, nicht auf
+##      dem Boden. Ohne Verschiebung schwebt der Wagen.
+## Muss zu `VehicleController.MODELL_MASSSTAB` passen.
+const MODELL_MASSSTAB: float = 1.2333
+
+
+static var _fahrzeug_cache: Dictionary = {}
+
+
+static func _attach_vehicle(parent: Node3D, modell: String, rng: RandomNumberGenerator) -> bool:
+	var pfad: String = "res://assets/vehicles/models/%s.glb" % modell
+	if not ResourceLoader.exists(pfad):
+		return false
+	var inst: Node3D = _fahrzeug_instanz(pfad)
+	if inst == null:
+		return false
+	# Farbe: Variante je Aufruf, damit nicht alle Wagen gleich aussehen.
+	var farben: Array[Color] = [
+		Color(0.62, 0.16, 0.14), Color(0.74, 0.72, 0.68),
+		Color(0.16, 0.22, 0.34), Color(0.20, 0.30, 0.22),
+		Color(0.30, 0.30, 0.32),
+	]
+	var farbe: Color = farben[rng.randi_range(0, farben.size() - 1)]
+	_faerbe_fahrzeug(inst, farbe)
+	parent.add_child(inst)
+	return true
+
+
+## Baut (oder kopiert) eine Fahrzeuginstanz, normiert auf `ZIEL_LAENGE` und mit
+## dem Radmittelpunkt auf y=0. Das Ergebnis wird zwischengespeichert, weil
+## `duplicate()` billiger ist als ein GLB-Import je Requisite.
+static func _fahrzeug_instanz(pfad: String) -> Node3D:
+	if _fahrzeug_cache.has(pfad):
+		return (_fahrzeug_cache[pfad] as Node3D).duplicate() as Node3D
+	var ps: PackedScene = load(pfad) as PackedScene
+	if ps == null:
+		return null
+	var root: Node3D = ps.instantiate() as Node3D
+	if root == null:
+		return null
+	# Textur auf alle Oberflaechen.
+	var tex: Texture2D = load("res://assets/vehicles/racing/colormap.png") as Texture2D
+	if tex == null:
+		tex = load("res://assets/vehicles/models/%s_colormap.png" % pfad.get_file().get_basename()) as Texture2D
+	var meshes: Array = root.find_children("*", "MeshInstance3D", true, false)
+	for mi: MeshInstance3D in meshes:
+		if mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var mat: Material = mi.mesh.surface_get_material(s)
+			if mat is StandardMaterial3D and tex != null:
+				(mat as StandardMaterial3D).albedo_texture = tex
+	# Massstab und Bodenkontakt aus der Welt-AABB ueber alle Meshes.
+	#
+	# Die Kenney-Modelle sind Spielzeugmassstab: der Sedan ist 2.55 m lang
+	# und 1.30 m hoch, nicht 4.4 m. Und der Ursprung einer MeshInstance3D
+	# liegt NICHT zwingend bei ihrem `aabb.position` — beim Sedan sitzt er
+	# auf Radmitte, die Raeder reichen 0.30 m darunter. Deshalb wird hier
+	# jede Ecke der AABB durch den Node-Transform geschickt, statt
+	# `position` zu addieren (das war der erste, falsche Versuch: der Wagen
+	# stand danach 0.52 m in der Erde).
+	var bb := AABB()
+	var first: bool = true
+	for mi: MeshInstance3D in meshes:
+		if mi.mesh == null:
+			continue
+		var mbb: AABB = mi.mesh.get_aabb()
+		var xf: Transform3D = mi.transform
+		for ecke in 8:
+			var p: Vector3 = mbb.position + mbb.size * Vector3(
+				1.0 if (ecke & 1) else 0.0,
+				1.0 if (ecke & 2) else 0.0,
+				1.0 if (ecke & 4) else 0.0)
+			var wp: Vector3 = xf * p
+			if first:
+				bb = AABB(wp, Vector3.ZERO)
+				first = false
+			else:
+				bb = bb.expand(wp)
+	root.scale = Vector3.ONE * MODELL_MASSSTAB
+	root.position.y = -bb.position.y * MODELL_MASSSTAB
+	_fahrzeug_cache[pfad] = root.duplicate() as Node3D
+	return root
+
+
+## Faerbt nur die Karosserie, nicht Reifen und Scheiben: die Kenney-Modelle
+## benutzen fuer alles dieselbe Textur, ein `material_override` wuerde also
+## auch die Raeder umfaerben.
+static func _faerbe_fahrzeug(root: Node3D, farbe: Color) -> void:
+	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		var n: String = String(mi.name).to_lower()
+		if n.contains("wheel") or n.contains("tyre") or n.contains("tire"):
+			continue
+		if mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var mat: Material = mi.mesh.surface_get_material(s)
+			if mat is StandardMaterial3D:
+				var dup: StandardMaterial3D = (mat as StandardMaterial3D).duplicate()
+				dup.albedo_color = farbe
+				mi.mesh.surface_set_material(s, dup)
 
 
 func _add_box(parent: Node3D, size: Vector3, pos: Vector3, mat_key: String) -> void:
