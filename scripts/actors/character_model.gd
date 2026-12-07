@@ -66,14 +66,26 @@ const KNOCHEN_MAP := {
 
 ## Spiel-Zustand -> Clip im Modell.
 ##
-## Das Modell kennt 10 Clips, das Spiel 18 Zustaende. Vier Zustaende haben
-## kein direktes Gegenstueck und werden bewusst auf den naechsten sinnvollen
-## gelegt, statt zu fehlen:
-##   * `crouch*` -> `andar`: das Modell hat keine Hocke. Die Spielfigur duckt
-##     sich ohnehin ueber die Kapsel; ein stehender Clip waere auffaelliger
-##     als ein gehender.
-##   * `sprint` -> `correr` (schneller Lauf)
-##   * `air`/`land` -> `pular` (Sprung und Landung in einem Clip)
+## **Das Modell kennt 10 Clips, der Spielkatalog 16 Zustaende** (deckungsgleich
+## mit `data/animations.json` — ein Test vergleicht beide Listen). Acht
+## Zustaende haben kein direktes Gegenstueck und werden bewusst auf den
+## naechsten sinnvollen gelegt, statt zu fehlen:
+##
+##   * `crouch`, `crouch_walk` -> `andar`: das Modell hat keine Hocke. Die
+##     Spielfigur duckt sich ohnehin ueber die Kapsel; ein stehender Clip
+##     waere auffaelliger als ein gehender.
+##   * `sprint` -> `correr`
+##   * `air`, `land`, `jump` -> `pular` (Sprung und Landung in einem Clip)
+##   * `hit`, `death`, `get_up` -> `parado`: das Modell hat keinen
+##     Treffer-/Sterbeclip. `parado` (stehen) ist die ehrlichste Wahl —
+##     beim Ragdoll uebernimmt ohnehin die Physik, der Clip steuert nur die
+##     Sekunde davor.
+##   * `melee`, `shoot` -> `apontar` (Arm nach vorn): der naechste sichtbare
+##     Ersatz fuer „etwas mit dem Arm tun"; der eigentliche Angriff wird ueber
+##     Waffe und Trefferlogik dargestellt, nicht ueber die Koerperpose.
+##   * `drive` -> `sentar` (sitzen, wie hinter dem Lenkrad)
+##   * `swim` -> `correr` (Bewegung in Bauchlage gibt es nicht)
+##   * `work` -> `empurrar` (schieben/tragen)
 const ZUSTAND_CLIP := {
 	"idle": "parado",
 	"walk": "andar",
@@ -89,12 +101,28 @@ const ZUSTAND_CLIP := {
 	"jump": "pular",
 	"sit": "sentar",
 	"point": "apontar",
+	"hit": "parado",
+	"death": "parado",
+	"get_up": "parado",
+	"melee": "apontar",
+	"shoot": "apontar",
+	"drive": "sentar",
+	"swim": "correr",
+	"work": "empurrar",
+	# `torcer` (jubeln, huepfend) ist der zehnte Modellclip. Er ist nicht
+	# deckungsgleich mit `comemorar` (Arme hoch, ein Sprung), sondern ein
+	# eigenstaendiges Hüpfen — auf einer Tanzflaeche oder nach einem Sieg
+	# liest er sich anders. Ohne diesen Eintrag waere der Clip ungenutzt.
+	"celebrate": "torcer",
 }
 
 ## Alle Spielzustaende, fuer die es KEINEN Modellclip gibt. Wird von
 ## `tests/test_character_model.gd` geprueft: entweder taucht der Zustand hier
 ## auf (bewusste Luecke mit Begruendung) oder er hat einen Clip.
-const BEWUSST_OHNE_CLIP: Array[String] = ["fallback"]
+## Zustaende, fuer die es absichtlich KEINEN Clip gibt. Aktuell leer: alle 16
+## Katalog-Zustaende sind abgebildet. Der Test prueft, dass diese Liste und die
+## Abbildung zusammen den Katalog abdecken — eine stille Luecke faellt damit auf.
+const BEWUSST_OHNE_CLIP: Array[String] = []
 
 const BASIS_PFAD := "res://assets/characters/scitizia/"
 

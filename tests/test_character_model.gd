@@ -180,3 +180,106 @@ func test_figur_ist_deterministisch() -> void:
 	var b: String = CharacterModel.figur_fuer_seed(12345)
 	assert_eq(a, b, "gleicher Seed, gleiche Figur")
 	assert_ne(a, "", "es gibt Figuren im Repo")
+
+
+func test_katalog_zustaende_sind_alle_abgebildet() -> void:
+	# Die haerteste Form der Vollstaendigkeitspruefung: `data/animations.json`
+	# ist der Spielkatalog (16 Zustaende). Jeder davon muss entweder einen
+	# Modellclip haben oder bewusst in BEWUSST_OHNE_CLIP stehen. Eine stille
+	# Luecke war genau der Fehler, den diese Runde beheben sollte.
+	var f: FileAccess = FileAccess.open("res://data/animations.json", FileAccess.READ)
+	assert_not_null(f, "Katalog lesbar")
+	if f == null:
+		return
+	var d: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	assert_true(d is Dictionary)
+	if not (d is Dictionary):
+		return
+	var states: Array = (d as Dictionary).get("states", {}).get("states", [])
+	assert_gte(states.size(), 16, "Katalog hat mindestens 16 Zustaende")
+	var fehlend: Array[String] = []
+	for st: Dictionary in states:
+		var id: String = String(st.get("id", ""))
+		if id.is_empty():
+			continue
+		if CharacterModel.ZUSTAND_CLIP.has(id):
+			continue
+		if CharacterModel.BEWUSST_OHNE_CLIP.has(id):
+			continue
+		fehlend.append(id)
+	assert_eq(fehlend.size(), 0,
+		"Katalog-Zustaende ohne Clip und ohne Begruendung: %s" % [fehlend])
+
+
+func test_kein_modellclip_bleibt_ungenutzt() -> void:
+	# Die Gegenrichtung: ein beschaffter Clip, den niemand abspielt, ist
+	# verschwendeter Platz und ein Hinweis auf eine vergessene Zuordnung.
+	var ps: PackedScene = load(FIGUREN_PFAD + "multidao_01.glb")
+	if ps == null:
+		return
+	var inst: Node3D = ps.instantiate() as Node3D
+	add_child_autofree(inst)
+	var ap: AnimationPlayer = inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if ap == null:
+		return
+	var genutzt: Array = []
+	for z: String in CharacterModel.ZUSTAND_CLIP:
+		genutzt.append(String(CharacterModel.ZUSTAND_CLIP[z]))
+	var ungenutzt: Array[String] = []
+	for c in ap.get_animation_list():
+		if not genutzt.has(String(c)):
+			ungenutzt.append(String(c))
+	assert_eq(ungenutzt.size(), 0, "ungenutzte Modellclips: %s" % [ungenutzt])
+
+
+func test_jeder_clip_animiert_alle_knochen() -> void:
+	# Ein Clip mit zu wenigen Kanaelen laesst Koerperteile in der Ruhepose
+	# haengen — sichtbar als eingefrorener Arm mitten in der Bewegung.
+	var ps: PackedScene = load(FIGUREN_PFAD + "multidao_01.glb")
+	if ps == null:
+		return
+	var inst: Node3D = ps.instantiate() as Node3D
+	add_child_autofree(inst)
+	var ap: AnimationPlayer = inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	var sk: Skeleton3D = inst.find_child("Skeleton3D", true, false) as Skeleton3D
+	if ap == null or sk == null:
+		return
+	for c in ap.get_animation_list():
+		var a: Animation = ap.get_animation(c)
+		# 19 Knochen (Rotation) + 1 Wurzelposition = 20 Kanaele.
+		assert_gte(a.get_track_count(), sk.get_bone_count(),
+			"Clip '%s' hat %d Kanaele fuer %d Knochen" % [
+				c, a.get_track_count(), sk.get_bone_count()])
+		assert_gt(a.length, 0.2, "Clip '%s' ist lang genug (%.2f s)" % [c, a.length])
+
+
+func test_loop_clips_schliessen() -> void:
+	# Bei einem Loop-Clip muss der letzte Keyframe wieder am Anfang liegen,
+	# sonst springt die Figur bei jedem Durchlauf.
+	var ps: PackedScene = load(FIGUREN_PFAD + "multidao_01.glb")
+	if ps == null:
+		return
+	var inst: Node3D = ps.instantiate() as Node3D
+	add_child_autofree(inst)
+	var ap: AnimationPlayer = inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if ap == null:
+		return
+	# Dauerlaufende Clips. `pular`, `comemorar` und `sentar` sind Uebergaenge
+	# und muessen nicht schliessen.
+	for clip: String in ["parado", "andar", "correr", "empurrar", "torcer"]:
+		if not ap.has_animation(clip):
+			continue
+		var a: Animation = ap.get_animation(clip)
+		var max_diff: float = 0.0
+		for t in a.get_track_count():
+			var keys: int = a.track_get_key_count(t)
+			if keys < 2:
+				continue
+			var first: Variant = a.track_get_key_value(t, 0)
+			var last: Variant = a.track_get_key_value(t, keys - 1)
+			if first is Quaternion and last is Quaternion:
+				max_diff = maxf(max_diff, absf((first as Quaternion).dot(last as Quaternion)))
+		# dot ~ 1.0 heisst gleiche Orientierung (auch bei q und -q).
+		assert_almost_eq(max_diff, 1.0, 0.02,
+			"Clip '%s' schliesst sauber (dot %.4f)" % [clip, max_diff])
