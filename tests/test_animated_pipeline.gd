@@ -206,4 +206,20 @@ func test_batch4_camera_crouch_recoil_and_heli_aerodynamics() -> void:
 		assert_gt(heli._visual_hull.rotation.z, 0.0, "Helikopter legt sich in die Kurve")
 
 
+func test_batch3_traffic_light_signal_cycle() -> void:
+	StreetFurniture.reset_materials()
+	var sf := StreetFurniture.new()
+	add_child_autofree(sf)
+	sf.build(Vector2i(5, 5), WorldBuilder.chunk_to_world(5, 5), WorldBuilder)
+	var gmat: StandardMaterial3D = sf._lens_material(ProceduralTextures.ampelmann(true), Color(0.10, 0.95, 0.30))
+	var rmat: StandardMaterial3D = sf._lens_material(ProceduralTextures.ampelmann(false), Color(0.95, 0.16, 0.12))
+	StreetFurniture.tick_traffic_lights(2.0)
+	assert_gt(gmat.emission_energy_multiplier, rmat.emission_energy_multiplier,
+		"Gruenphase leuchtet heller als Rotphase")
+	StreetFurniture.tick_traffic_lights(12.0)
+	assert_gt(rmat.emission_energy_multiplier, gmat.emission_energy_multiplier,
+		"Rotphase wechselt zyklisch auf hell")
+
+
+
 

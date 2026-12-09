@@ -259,6 +259,26 @@ static func _lens_material(textur: Texture2D, farbe: Color) -> StandardMaterial3
 	return mat
 
 
+static func tick_traffic_lights(time_sec: float) -> void:
+	var gk: String = "linse_%s" % Color(0.10, 0.95, 0.30).to_html()
+	var rk: String = "linse_%s" % Color(0.95, 0.16, 0.12).to_html()
+	var gmat: StandardMaterial3D = _shared.get(gk) as StandardMaterial3D
+	var rmat: StandardMaterial3D = _shared.get(rk) as StandardMaterial3D
+	if gmat == null and rmat == null:
+		return
+	var cycle: float = fmod(maxf(time_sec, 0.0), 16.0)
+	var green_on: bool = cycle < 9.5
+	var blink_warn: bool = cycle >= 7.5 and cycle < 9.5
+	var g_mult: float = 2.3 if green_on else 0.32
+	if blink_warn and fmod(cycle * 3.0, 1.0) > 0.5:
+		g_mult = 0.75
+	var r_mult: float = 2.3 if not green_on else 0.32
+	if gmat != null:
+		gmat.emission_energy_multiplier = g_mult
+	if rmat != null:
+		rmat.emission_energy_multiplier = r_mult
+
+
 # --- Graffiti -------------------------------------------------------------
 ## Graffiti sitzen in den unteren 2,5 m einer Fassade. Statt eines
 ## Spline-Meshes (teuer, eigenes Material pro Tag) wird ein MultiMesh aus

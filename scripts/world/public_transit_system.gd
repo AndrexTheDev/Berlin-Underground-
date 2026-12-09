@@ -237,6 +237,7 @@ func _spawn_stop_post(veh: TransitVehicle, stop_idx: int, st: Dictionary,
 	lbl.font_size = 24
 	lbl.pixel_size = 0.007
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.visibility_range_end = 18.0
 	lbl.modulate = Color(1.0, 0.92, 0.45)
 	post.add_child(lbl)
 

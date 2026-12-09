@@ -767,6 +767,7 @@ func _build_systems() -> void:
 
 
 func _process(delta: float) -> void:
+	StreetFurniture.tick_traffic_lights(Time.get_ticks_msec() * 0.001)
 	# Missionslogik braucht echte Zeit, nicht Physik-Ticks.
 	if missions != null:
 		missions.tick(delta)

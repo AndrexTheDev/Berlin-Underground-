@@ -402,7 +402,8 @@ func _tick_viewmodel(delta: float) -> void:
 		return
 	_vm_timer = maxf(_vm_timer - delta, 0.0)
 	var k: float = 1.0 - (_vm_timer / _vm_dur)
-	var raise: float = sin(clampf(k * 1.15, 0.0, 1.0) * PI)
+	var raise: float = 1.0 - pow(1.0 - clampf(k / 0.24, 0.0, 1.0), 3.0) if k < 0.24 \
+		else (1.0 if k < 0.72 else pow(1.0 - clampf((k - 0.72) / 0.28, 0.0, 1.0), 2.0))
 	var is_fp: bool = player != null and is_instance_valid(player) and player.get("first_person") == true
 	var in_veh: bool = player != null and is_instance_valid(player) and player.get("current_vehicle") != null
 	var fp_body: Variant = player.get("fp_body") if player != null and is_instance_valid(player) else null
