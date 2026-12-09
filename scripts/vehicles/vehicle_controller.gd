@@ -151,6 +151,8 @@ var _siren_yield_timer: float = 0.0
 var _siren_check_accum: float = 0.0
 var _taillights: Array[MeshInstance3D] = []
 var _taillight_mat: StandardMaterial3D = null
+var _siren_mat_l: StandardMaterial3D = null
+var _siren_mat_r: StandardMaterial3D = null
 var _driver_door_pivot: Node3D = null
 var _door_tween: Tween = null
 var _kinematic_speed: float = 0.0
@@ -225,6 +227,30 @@ func _build_taillights() -> void:
 		tl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(tl)
 		_taillights.append(tl)
+	if (skin == &"police" or skin == &"firetruck") and _body_visual != null:
+		var bar_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/buildings/wall_box_uv01.glb",
+			"", Vector3(0.46, 0.11, 0.22), false, false, true)
+		_siren_mat_l = _create_siren_mat(Color(0.14, 0.48, 1.0))
+		_siren_mat_r = _create_siren_mat(Color(1.0, 0.18, 0.14))
+		for side: int in [-1, 1]:
+			var lamp := MeshInstance3D.new()
+			lamp.name = "PoliceRoofBeacon_%s" % ("L" if side < 0 else "R")
+			lamp.mesh = bar_mesh
+			lamp.position = Vector3(float(side) * 0.28, 0.56, -0.08)
+			lamp.material_override = _siren_mat_l if side < 0 else _siren_mat_r
+			lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_body_visual.add_child(lamp)
+
+
+static func _create_siren_mat(col: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = 0.20
+	m.emission_enabled = true
+	m.emission = col
+	m.emission_energy_multiplier = 0.20
+	return m
 
 
 func _exit_tree() -> void:
@@ -516,6 +542,10 @@ func _physics_process(delta: float) -> void:
 		var blue_phase: bool = fmod(_siren_timer, 0.5) < 0.25
 		_siren_light.light_color = Color(0.18, 0.45, 1.0) if blue_phase else Color(1.0, 0.20, 0.18)
 		_siren_light.light_energy = 4.2
+		if _siren_mat_l != null:
+			_siren_mat_l.emission_energy_multiplier = 3.8 if blue_phase else 0.25
+		if _siren_mat_r != null:
+			_siren_mat_r.emission_energy_multiplier = 0.25 if blue_phase else 3.8
 		if fmod(_siren_timer, 1.1) < delta:
 			AudioDirector.play_at(&"siren", global_position, 0.45, 1.0 if blue_phase else 0.94)
 	if _alarm_timer > 0.0:
@@ -842,6 +872,10 @@ func exit_driver() -> Vector3:
 		siren_on = false
 		if _siren_light != null and is_instance_valid(_siren_light):
 			_siren_light.light_energy = 0.0
+		if _siren_mat_l != null:
+			_siren_mat_l.emission_energy_multiplier = 0.20
+		if _siren_mat_r != null:
+			_siren_mat_r.emission_energy_multiplier = 0.20
 	AudioDirector.play_at(&"car_door_open", global_position, 0.62, randf_range(0.94, 1.06))
 	driver_exited.emit(p)
 	var exit_pos: Vector3 = global_position + global_transform.basis.x * (chassis_size.x * 0.5 + 0.6)
@@ -881,6 +915,10 @@ func honk() -> void:
 		if _siren_light != null and is_instance_valid(_siren_light):
 			_siren_light.visible = siren_on
 			_siren_light.light_energy = 4.0 if siren_on else 0.0
+		if _siren_mat_l != null:
+			_siren_mat_l.emission_energy_multiplier = 3.8 if siren_on else 0.20
+		if _siren_mat_r != null:
+			_siren_mat_r.emission_energy_multiplier = 0.25 if siren_on else 0.20
 		if siren_on:
 			AudioDirector.play_at(&"siren", global_position, 0.65, 1.0)
 	else:

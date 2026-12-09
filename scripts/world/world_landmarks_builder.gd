@@ -48,6 +48,32 @@ static func _mat(key: String, col: Color, rough: float = 0.85,
 	return m
 
 
+static func _beacon_mat(key: String, col: Color, hz: float = 1.25,
+		min_emit: float = 0.25, max_emit: float = 3.8) -> Material:
+	if _mats.has(key):
+		return _mats[key] as Material
+	var mat: Material = null
+	if ResourceLoader.exists("res://shaders/beacon_blink.gdshader"):
+		var sh: Shader = load("res://shaders/beacon_blink.gdshader") as Shader
+		if sh != null:
+			var sm := ShaderMaterial.new()
+			sm.shader = sh
+			sm.set_shader_parameter(&"light_color", Vector3(col.r, col.g, col.b))
+			sm.set_shader_parameter(&"blink_hz", hz)
+			sm.set_shader_parameter(&"min_emit", min_emit)
+			sm.set_shader_parameter(&"max_emit", max_emit)
+			mat = sm
+	if mat == null:
+		var fallback := StandardMaterial3D.new()
+		fallback.albedo_color = col
+		fallback.emission_enabled = true
+		fallback.emission = col
+		fallback.emission_energy_multiplier = max_emit * 0.6
+		mat = fallback
+	_mats[key] = mat
+	return mat
+
+
 static func _box_mesh(key: String, size: Vector3) -> ArrayMesh:
 	if _meshes.has(key):
 		return _meshes[key] as ArrayMesh
@@ -425,6 +451,14 @@ static func build_construction_site(parent: Node3D, local_pos: Vector3, yaw: flo
 		Vector3(0.0, 2.5, 0.0), Vector3.ZERO, Vector3(2.4, 2.8, 5.0))
 	_add_solid_box(site, "BarrierA", Vector3(1.8, 0.95, 0.16), warn, Vector3(2.1, 0.48, -1.2), Vector3.ZERO, not has_bar)
 	_add_solid_box(site, "BarrierB", Vector3(1.8, 0.95, 0.16), warn, Vector3(2.1, 0.48, 1.2), Vector3.ZERO, not has_bar)
+	var beacon := MeshInstance3D.new()
+	beacon.name = "ConstructionBeacon"
+	beacon.mesh = _cyl_mesh("site_beacon", 0.16, 0.16, 0.28)
+	beacon.material_override = _beacon_mat("beacon_amber", Color(1.0, 0.62, 0.08), 1.85, 0.20, 3.2)
+	beacon.position = Vector3(1.05, 2.66, 2.35)
+	beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	beacon.visibility_range_end = 160.0
+	site.add_child(beacon)
 	return site
 
 
@@ -531,6 +565,22 @@ static func build_fernsehturm(parent: Node3D, local_pos: Vector3) -> Node3D:
 			_mat("turm_conc", Color(0.76, 0.77, 0.78), 0.78, 0.05, "plaster"),
 			Vector3(0.0, 105.0, 0.0),
 			"res://assets/models/generated/props/fernsehturm_fallback.glb", true)
+	var spire_beacon := MeshInstance3D.new()
+	spire_beacon.name = "FernsehturmAviationBeacon"
+	spire_beacon.mesh = _cyl_mesh("turm_spire_beacon", 1.15, 1.15, 2.4)
+	spire_beacon.material_override = _beacon_mat("beacon_red", Color(1.0, 0.12, 0.08), 1.25, 0.25, 4.4)
+	spire_beacon.position = Vector3(0.0, 218.2, 0.0)
+	spire_beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	spire_beacon.visibility_range_end = 1800.0
+	turm.add_child(spire_beacon)
+	var cafe_ring := MeshInstance3D.new()
+	cafe_ring.name = "FernsehturmPanoramaRing"
+	cafe_ring.mesh = _cyl_mesh("turm_cafe_ring", 15.85, 15.85, 4.4)
+	cafe_ring.material_override = _beacon_mat("beacon_gold", Color(1.0, 0.84, 0.48), 0.12, 0.95, 1.45)
+	cafe_ring.position = Vector3(0.0, 156.5, 0.0)
+	cafe_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cafe_ring.visibility_range_end = 1800.0
+	turm.add_child(cafe_ring)
 	return turm
 
 

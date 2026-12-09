@@ -263,6 +263,51 @@ func test_batch5_escalator_shader_swing_doors_barrier_and_ampelmann() -> void:
 		"Polizei-Strassensperre traegt animierten Schrankenarm")
 
 
+func test_batch6_skyline_beacons_transit_taillights_and_police_lightbar() -> void:
+	assert_true(ResourceLoader.exists("res://shaders/beacon_blink.gdshader"),
+		"Leuchtfeuer-Shader existiert")
+
+	var lm_host := Node3D.new()
+	add_child_autofree(lm_host)
+	var turm: Node3D = WorldLandmarksBuilder.build_fernsehturm(lm_host, Vector3.ZERO)
+	assert_not_null(turm.get_node_or_null("FernsehturmAviationBeacon"),
+		"Fernsehturm traegt blinkendes Flugwarnfeuer")
+	assert_not_null(turm.get_node_or_null("FernsehturmPanoramaRing"),
+		"Fernsehturm traegt Tele-Cafe-Leuchtring")
+	var site: Node3D = WorldLandmarksBuilder.build_construction_site(lm_host, Vector3(20.0, 0.0, 0.0), 0.0)
+	assert_not_null(site.get_node_or_null("ConstructionBeacon"),
+		"Baustelle traegt blinkendes gelbes Warnfeuer")
+
+	var tv := TransitVehicle.new()
+	add_child_autofree(tv)
+	tv.setup({
+		"kind": TransitVehicle.Kind.BUS,
+		"line_id": "100",
+		"stops": [
+			{"pos": Vector3.ZERO, "name": "Alexanderplatz"},
+			{"pos": Vector3(0.0, 0.0, 60.0), "name": "Unter den Linden"},
+		],
+	})
+	assert_not_null(tv.get_node_or_null("TailL_-1"), "OePNV-Fahrzeug traegt linkes Ruecklicht")
+	assert_not_null(tv.get_node_or_null("TailL_1"), "OePNV-Fahrzeug traegt rechtes Ruecklicht")
+	assert_not_null(tv._taillight_mat, "OePNV-Ruecklichtmaterial initialisiert")
+	tv.doors_open = true
+	tv._step_transit_motion(0.05)
+	assert_gt(tv._taillight_mat.emission_energy_multiplier, 2.0,
+		"OePNV-Bremslicht leuchtet am Halt stark auf")
+
+	var cop := VehicleController.new()
+	cop.skin = &"police"
+	add_child_autofree(cop)
+	assert_not_null(cop._siren_mat_l, "Streifenwagen besitzt Blaulicht-Material links")
+	assert_not_null(cop._siren_mat_r, "Streifenwagen besitzt Rot-/Blaulicht-Material rechts")
+	cop.honk()
+	assert_true(cop.siren_on, "Sirene schaltet per honk() ein")
+	assert_gt(cop._siren_mat_l.emission_energy_multiplier, 2.0,
+		"Dach-Blaulicht leuchtet bei aktiver Sirene hell")
+
+
+
 
 
 

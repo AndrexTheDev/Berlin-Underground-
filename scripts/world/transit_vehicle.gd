@@ -59,6 +59,7 @@ var _interior_root: Node3D = null
 var _exterior_model: Node3D = null
 var _rng := RandomNumberGenerator.new()
 var _announce_cooldown: float = 0.0
+var _taillight_mat: StandardMaterial3D = null
 
 static var _shared_mats: Dictionary = {}
 static var _glb_cache: Dictionary = {}
@@ -204,10 +205,19 @@ func _build_vehicle_mesh() -> void:
 		_add_box("SeatR_%d" % ri, Vector3(0.75, 0.56, 0.55), Vector3(w * 0.25, 0.82, sz), seat_mat)
 	_build_transit_interior(w, h, l, seat_mat, stripe_mat, glass_mat)
 
-	# Scheinwerfer + LED-Linienanzeige
+	# Scheinwerfer, Ruecklichter + LED-Linienanzeige
 	var head_m: StandardMaterial3D = _mat("tv_headlight", Color(1.0, 0.94, 0.78), 0.2, 0.1, 1.0, true)
+	_taillight_mat = StandardMaterial3D.new()
+	_taillight_mat.albedo_color = Color(0.72, 0.06, 0.06)
+	_taillight_mat.roughness = 0.25
+	_taillight_mat.emission_enabled = true
+	_taillight_mat.emission = Color(1.0, 0.12, 0.10)
+	_taillight_mat.emission_energy_multiplier = 2.6
 	for sx: float in [-w * 0.34, w * 0.34]:
-		_add_box("HeadL", Vector3(0.32, 0.18, 0.08), Vector3(sx, 0.82, -l * 0.5 - 0.01), head_m)
+		_add_box("HeadL_%d" % int(signf(sx)), Vector3(0.32, 0.18, 0.08),
+			Vector3(sx, 0.82, -l * 0.5 - 0.01), head_m)
+		_add_box("TailL_%d" % int(signf(sx)), Vector3(0.32, 0.18, 0.08),
+			Vector3(sx, 0.82, l * 0.5 + 0.01), _taillight_mat)
 	var dest := Label3D.new()
 	dest.name = "DestSignFront"
 	dest.text = "%s  %s" % [line_id, direction_label]
@@ -558,6 +568,8 @@ func _step_transit_motion(delta: float) -> void:
 	if doors_open:
 		current_speed = move_toward(current_speed, 0.0, decel_rate * 2.0 * delta)
 		dwell_timer -= delta
+		if _taillight_mat != null:
+			_taillight_mat.emission_energy_multiplier = 3.2
 		if dwell_timer <= 0.0:
 			_close_doors_and_depart()
 		return
@@ -575,6 +587,9 @@ func _step_transit_motion(delta: float) -> void:
 	var rate: float = accel_rate if target_v > current_speed else decel_rate
 	var prev_speed: float = current_speed
 	current_speed = move_toward(current_speed, target_v, rate * delta)
+	if _taillight_mat != null:
+		var braking_tv: bool = target_v < prev_speed - 0.35 or current_speed < 0.8
+		_taillight_mat.emission_energy_multiplier = 3.2 if braking_tv else 0.95
 	if _exterior_model != null and is_instance_valid(_exterior_model):
 		var accel_v: float = (current_speed - prev_speed) / maxf(delta, 0.001)
 		var target_pitch: float = clampf(accel_v * 0.0028, -0.022, 0.016)
