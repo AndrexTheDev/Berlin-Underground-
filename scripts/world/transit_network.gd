@@ -182,6 +182,8 @@ var _root: Node3D = null
 ## 758 ms Szenenaufbau statt 128 Draw Calls / 138 ms. Als MultiMesh bleiben
 ## 3 Draw Calls fuer das ganze Netz, unabhaengig von der Schachtzahl.
 var _step_xforms: Array[Transform3D] = []
+var _escalator_xforms: Array[Transform3D] = []
+var _lift_xforms: Array[Transform3D] = []
 var _wall_xforms: Array[Transform3D] = []
 var _cap_xforms: Array[Transform3D] = []
 ## Verbindungsgaenge: eigene Boxgroesse je Gang, deshalb je ein MultiMesh
@@ -263,6 +265,8 @@ func _reset() -> void:
 	_sign_labels.clear()
 	_signs_root = null
 	_step_xforms.clear()
+	_escalator_xforms.clear()
+	_lift_xforms.clear()
 	_gang_xforms.clear()
 	_gang_sizes.clear()
 	_wall_xforms.clear()
@@ -588,9 +592,13 @@ func _build_shaft_geometry(x: float, z: float, depth: float, kind: String,
 	if build_visuals:
 		var step_len: float = run / float(maxi(steps, 1))
 		for i in steps:
-			_step_xforms.append(Transform3D(Basis.IDENTITY,
+			var step_xf := Transform3D(Basis.IDENTITY,
 				Vector3(x + entrance_x + step_len * (float(i) + 0.5),
-					-depth * (float(i) + 0.5) / float(maxi(steps, 1)), z)))
+					-depth * (float(i) + 0.5) / float(maxi(steps, 1)), z))
+			if kind == "escalator":
+				_escalator_xforms.append(step_xf)
+			else:
+				_step_xforms.append(step_xf)
 		# Grabenwaende links und rechts.
 		for side: float in [-1.0, 1.0]:
 			_wall_xforms.append(Transform3D(Basis.IDENTITY,
@@ -599,6 +607,10 @@ func _build_shaft_geometry(x: float, z: float, depth: float, kind: String,
 		# Markierung auf der Strasse: sonst findet man den Zugang nicht.
 		_cap_xforms.append(Transform3D(Basis.IDENTITY,
 			Vector3(x + entrance_x - 1.2, 0.05, z)))
+		if kind == "lift":
+			_lift_xforms.append(Transform3D(Basis.IDENTITY,
+				Vector3(x + entrance_x - 1.2, 0.55, z)))
+			_built_visuals += 1
 		_built_visuals += steps + 3
 	if not build_collision:
 		return Vector2.INF
@@ -1132,12 +1144,21 @@ func _build_multimeshes() -> void:
 	# Eine gemeinsame Stufenbreite fuer alle Schaechte: die Tiefen sind
 	# 5 bzw. 9 m, die Stufenzahl 17 bzw. 30. Mit fester Breite ueberlappt die
 	# Sicht leicht — das schadet nicht, spart aber eine zweite MultiMesh.
-	_add_multimesh("StairSteps", _step_xforms,
-		SharedMaterials.load_glb_array_mesh(
-			"res://assets/models/generated/roads/ubahn_stair_step.glb",
-			"", Vector3(STAIR_RUN / float(SHAFT_STEP_SLOTS) + 0.03, 0.24, SHAFT_WIDTH),
-			false, false, true),
+	var step_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/roads/ubahn_stair_step.glb",
+		"", Vector3(STAIR_RUN / float(SHAFT_STEP_SLOTS) + 0.03, 0.24, SHAFT_WIDTH),
+		false, false, true)
+	_add_multimesh("StairSteps", _step_xforms, step_mesh,
 		Color(0.34, 0.34, 0.36))
+	if not _escalator_xforms.is_empty():
+		var esc_mat: Material = _escalator_mat()
+		_add_multimesh_mat("EscalatorSteps", _escalator_xforms, step_mesh, esc_mat)
+	if not _lift_xforms.is_empty():
+		_add_multimesh_mat("LiftBeacons", _lift_xforms,
+			SharedMaterials.load_glb_array_mesh(
+				"res://assets/models/generated/roads/ubahn_access_cap.glb",
+				"", Vector3(0.95, 0.85, 0.95), false, false, true),
+			_lift_mat())
 	# Gaenge: EIN MultiMesh. Die Laenge steckt in der Skalierung der Transform.
 	var gang_xforms: Array[Transform3D] = []
 	for i in _gang_xforms.size():
@@ -1181,6 +1202,8 @@ func _build_multimeshes() -> void:
 			Color(0.62, 0.62, 0.60))
 	built_nodes += _built_visuals + _tunnels_visual + _platforms_visual
 	_step_xforms.clear()
+	_escalator_xforms.clear()
+	_lift_xforms.clear()
 	_gang_xforms.clear()
 	_gang_sizes.clear()
 	_wall_xforms.clear()
@@ -1193,6 +1216,11 @@ func _build_multimeshes() -> void:
 
 func _add_multimesh(label: String, xforms: Array, mesh: Mesh,
 		color: Color) -> void:
+	_add_multimesh_mat(label, xforms, mesh, _mat(color))
+
+
+func _add_multimesh_mat(label: String, xforms: Array, mesh: Mesh,
+		mat: Material) -> void:
 	if xforms.is_empty():
 		return
 	var mm := MultiMesh.new()
@@ -1204,25 +1232,47 @@ func _add_multimesh(label: String, xforms: Array, mesh: Mesh,
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = label
 	mmi.multimesh = mm
-	mmi.material_override = _mat(color)
+	mmi.material_override = mat
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_root.add_child(mmi)
 
 
+static func _escalator_mat() -> Material:
+	if _mats.has("__escalator"):
+		return _mats["__escalator"] as Material
+	var mat: Material = _mat(Color(0.32, 0.34, 0.37))
+	if ResourceLoader.exists("res://shaders/escalator_scroll.gdshader"):
+		var sh: Shader = load("res://shaders/escalator_scroll.gdshader") as Shader
+		if sh != null:
+			var sm := ShaderMaterial.new()
+			sm.shader = sh
+			mat = sm
+	_mats["__escalator"] = mat
+	return mat
+
+
+static func _lift_mat() -> Material:
+	if _mats.has("__lift"):
+		return _mats["__lift"] as Material
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.18, 0.72, 0.92, 0.65)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.emission_enabled = true
+	mat.emission = Color(0.24, 0.78, 0.96)
+	mat.emission_energy_multiplier = 1.4
+	_mats["__lift"] = mat
+	return mat
+
+
 static func _line_color(line: String) -> Color:
-	match line:
-		"U1":
-			return Color(0.51, 0.72, 0.35)
-		"U2":
-			return Color(0.85, 0.20, 0.20)
-		"U5":
-			return Color(0.56, 0.36, 0.20)
-		"U8":
-			return Color(0.15, 0.40, 0.75)
-		"S5":
-			return Color(0.35, 0.45, 0.60)
-		_:
-			return Color(0.45, 0.45, 0.47)
+	const LINE_COLORS: Dictionary = {
+		"U1": Color(0.51, 0.72, 0.35),
+		"U2": Color(0.85, 0.20, 0.20),
+		"U5": Color(0.56, 0.36, 0.20),
+		"U8": Color(0.15, 0.40, 0.75),
+		"S5": Color(0.35, 0.45, 0.60),
+	}
+	return LINE_COLORS.get(line, Color(0.45, 0.45, 0.47)) as Color
 
 
 static var _mats: Dictionary = {}

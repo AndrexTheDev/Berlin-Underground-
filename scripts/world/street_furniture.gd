@@ -212,14 +212,21 @@ func _add_ampel_lenses(ampeln: Array[Transform3D], rng: RandomNumberGenerator) -
 			ampel_lens_green.append(false)
 		# `linse.origin` enthaelt die 3,62 m bereits (oben addiert).
 		ampel_lens_positions.append(linse.origin)
-	_add_lens_multi("AmpelLinsenGruen", gruen, ProceduralTextures.ampelmann(true),
-		Color(0.10, 0.95, 0.30))
-	_add_lens_multi("AmpelLinsenRot", rot, ProceduralTextures.ampelmann(false),
-		Color(0.95, 0.16, 0.12))
+	var atlas: Texture2D = null
+	const ATLAS_PATH: String = "res://assets/textures/shared/signs/ampelmann_atlas.png"
+	if ResourceLoader.exists(ATLAS_PATH):
+		atlas = load(ATLAS_PATH) as Texture2D
+	var g_tex: Texture2D = atlas if atlas != null else ProceduralTextures.ampelmann(true)
+	var r_tex: Texture2D = atlas if atlas != null else ProceduralTextures.ampelmann(false)
+	_add_lens_multi("AmpelLinsenGruen", gruen, g_tex,
+		Color(0.10, 0.95, 0.30), atlas != null, true)
+	_add_lens_multi("AmpelLinsenRot", rot, r_tex,
+		Color(0.95, 0.16, 0.12), atlas != null, false)
 
 
 func _add_lens_multi(node_name: String, transforms: Array[Transform3D],
-		textur: Texture2D, farbe: Color) -> void:
+		textur: Texture2D, farbe: Color, is_atlas: bool = false,
+		is_green: bool = true) -> void:
 	if transforms.is_empty():
 		return
 	var quad: ArrayMesh = SharedMaterials.load_glb_array_mesh(
@@ -234,24 +241,28 @@ func _add_lens_multi(node_name: String, transforms: Array[Transform3D],
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = node_name
 	mmi.multimesh = mm
-	mmi.material_override = _lens_material(textur, farbe)
+	mmi.material_override = _lens_material(textur, farbe, is_atlas, is_green)
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 
 
-static func _lens_material(textur: Texture2D, farbe: Color) -> StandardMaterial3D:
+static func _lens_material(textur: Texture2D, farbe: Color,
+		is_atlas: bool = false, is_green: bool = true) -> StandardMaterial3D:
 	var key: String = "linse_%s" % farbe.to_html()
 	if _shared.has(key):
 		return _shared[key]
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = textur
-	mat.albedo_color = farbe
+	mat.albedo_color = Color.WHITE if is_atlas else farbe
 	# Leuchtend: eine Ampel ist eine Lichtquelle, kein bedrucktes Blech. Ohne
 	# Emission verschwindet sie im Berliner Dunst.
 	mat.emission_enabled = true
 	mat.emission_texture = textur
-	mat.emission = farbe
+	mat.emission = Color.WHITE if is_atlas else farbe
 	mat.emission_energy_multiplier = 2.2
+	if is_atlas:
+		mat.uv1_scale = Vector3(0.5, 1.0, 1.0)
+		mat.uv1_offset = Vector3(0.5 if is_green else 0.0, 0.0, 0.0)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED

@@ -221,5 +221,48 @@ func test_batch3_traffic_light_signal_cycle() -> void:
 		"Rotphase wechselt zyklisch auf hell")
 
 
+func test_batch5_escalator_shader_swing_doors_barrier_and_ampelmann() -> void:
+	assert_true(ResourceLoader.exists("res://shaders/escalator_scroll.gdshader"),
+		"Rolltreppen-Shader existiert")
+	assert_true(ResourceLoader.exists("res://assets/models/animated/props/interior_swing_door.glb"),
+		"Eingangstuer-GLB existiert")
+	assert_true(ResourceLoader.exists("res://assets/models/animated/vehicles/bvg_barrier_arm.glb"),
+		"Schrankenarm-GLB existiert")
+
+	var esc_mat: Material = TransitNetwork._escalator_mat()
+	assert_true(esc_mat is ShaderMaterial, "Rolltreppen nutzen ShaderMaterial")
+
+	var ib := InteriorBuilder.new()
+	add_child_autofree(ib)
+	assert_gt(ib.entries.size(), 0, "InteriorBuilder hat Katalog-Eintraege")
+	ib.build_all()
+	assert_gt(ib._door_pivots.size(), 0, "Innenraeume erhalten Schwingtueren")
+	var first_id: String = String(ib._door_pivots.keys()[0])
+	var rec: Dictionary = ib._door_pivots[first_id] as Dictionary
+	var left_leaf: Node3D = rec["left"] as Node3D
+	ib.update_streaming(left_leaf.global_position)
+	assert_true(bool((ib._door_pivots[first_id] as Dictionary)["open"]),
+		"Eingangstuer oeffnet bei Spieler-Annaeherung")
+
+	var sf := StreetFurniture.new()
+	add_child_autofree(sf)
+	StreetFurniture.reset_materials()
+	sf.build(Vector2i(5, 5), WorldBuilder.chunk_to_world(5, 5), WorldBuilder)
+	var atlas_g: StandardMaterial3D = sf._lens_material(
+		load("res://assets/textures/shared/signs/ampelmann_atlas.png") as Texture2D,
+		Color(0.10, 0.95, 0.30), true, true)
+	assert_almost_eq(atlas_g.uv1_scale.x, 0.5, 0.01, "Ampelmann-Atlas nutzt 0.5-UV-Ausschnitt")
+	assert_almost_eq(atlas_g.uv1_offset.x, 0.5, 0.01, "Gruen-Ampelmann liegt bei U=0.5")
+
+	var rb_host := Node3D.new()
+	add_child_autofree(rb_host)
+	var rb_rng := RandomNumberGenerator.new()
+	rb_rng.seed = 42
+	var rb: StaticBody3D = PoliceSpikeStrip.spawn_roadblock(rb_host, ib, rb_rng, "")
+	assert_not_null(rb.get_node_or_null("RoadblockBarrierArm"),
+		"Polizei-Strassensperre traegt animierten Schrankenarm")
+
+
+
 
 

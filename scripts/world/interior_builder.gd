@@ -12,6 +12,9 @@ const STREAM_OUT_RADIUS: float = 470.0
 const ENTRANCE_LIFT: float = WorldBuilder.SIDEWALK_Y
 const SIGN_POOL_SIZE: int = 8
 const SIGN_RANGE: float = 26.0
+const DOOR_OPEN_RANGE: float = 4.4
+const DOOR_CLOSE_RANGE: float = 5.4
+const DOOR_GLB_PATH: String = "res://assets/models/animated/props/interior_swing_door.glb"
 
 var entries: Array[Dictionary] = []
 var resolved_positions: Dictionary = {}  ## id -> Vector3
@@ -26,6 +29,8 @@ var _wall_mat: StandardMaterial3D = null
 var _floor_mat: StandardMaterial3D = null
 var _vc_mat: StandardMaterial3D = null
 var _sign_pool: Array[Label3D] = []
+var _door_pivots: Dictionary = {}
+var _door_scene: PackedScene = null
 
 
 func _ready() -> void:
@@ -37,6 +42,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_sign_pool.clear()
+	_door_pivots.clear()
 
 
 func _init_materials() -> void:
@@ -151,9 +157,41 @@ func update_streaming(player_pos: Vector3) -> void:
 		elif dist >= STREAM_OUT_RADIUS and active_nodes.has(iid):
 			var node: Node3D = active_nodes[iid] as Node3D
 			active_nodes.erase(iid)
+			_door_pivots.erase(iid)
 			if node != null and is_instance_valid(node):
 				node.queue_free()
 	_update_entrance_signs(player_pos)
+	_update_entrance_doors(player_pos)
+
+
+func _update_entrance_doors(player_pos: Vector3) -> void:
+	for iid: Variant in _door_pivots.keys():
+		var rec: Dictionary = _door_pivots[iid] as Dictionary
+		var left_leaf: Node3D = rec.get("left") as Node3D
+		var right_leaf: Node3D = rec.get("right") as Node3D
+		if left_leaf == null or not is_instance_valid(left_leaf):
+			continue
+		var door_world_pos: Vector3 = left_leaf.global_position
+		var dist: float = Vector2(player_pos.x - door_world_pos.x, player_pos.z - door_world_pos.z).length()
+		var was_open: bool = bool(rec.get("open", false))
+		var want_open: bool = was_open
+		if not was_open and dist <= DOOR_OPEN_RANGE:
+			want_open = true
+		elif was_open and dist >= DOOR_CLOSE_RANGE:
+			want_open = false
+		if want_open != was_open:
+			rec["open"] = want_open
+			var prev_tw: Tween = rec.get("tween") as Tween
+			if prev_tw != null and prev_tw.is_valid():
+				prev_tw.kill()
+			var tw := left_leaf.create_tween()
+			tw.set_parallel(true)
+			tw.set_trans(Tween.TRANS_CUBIC)
+			tw.set_ease(Tween.EASE_OUT if want_open else Tween.EASE_IN_OUT)
+			tw.tween_property(left_leaf, "rotation:y", -1.42 if want_open else 0.0, 0.36)
+			if right_leaf != null and is_instance_valid(right_leaf):
+				tw.tween_property(right_leaf, "rotation:y", PI + 1.42 if want_open else PI, 0.36)
+			rec["tween"] = tw
 
 
 func _update_entrance_signs(player_pos: Vector3) -> void:
@@ -252,8 +290,30 @@ func _spawn_interior(entry: Dictionary, world_pos: Vector3) -> Node3D:
 		body.add_child(omni)
 
 	_add_facade_sign(body, entry, height)
+	_add_entrance_doors(body, iid)
 	_furnish_interior(root, body, entry, kind, sx, sz)
 	return root
+
+
+func _add_entrance_doors(body: Node3D, iid: String) -> void:
+	if _door_scene == null and ResourceLoader.exists(DOOR_GLB_PATH):
+		_door_scene = load(DOOR_GLB_PATH) as PackedScene
+	if _door_scene == null:
+		return
+	var left := _door_scene.instantiate() as Node3D
+	var right := _door_scene.instantiate() as Node3D
+	if left == null or right == null:
+		return
+	left.name = "EntranceDoorLeft"
+	left.position = Vector3(-0.88, 0.0, 0.02)
+	left.scale = Vector3(0.95, 1.0, 1.0)
+	body.add_child(left)
+	right.name = "EntranceDoorRight"
+	right.position = Vector3(0.88, 0.0, 0.02)
+	right.scale = Vector3(0.95, 1.0, 1.0)
+	right.rotation.y = PI
+	body.add_child(right)
+	_door_pivots[iid] = {"left": left, "right": right, "open": false, "tween": null}
 
 
 func _add_box(parent: Node3D, bmin: Vector3, bmax: Vector3, mat: Material,

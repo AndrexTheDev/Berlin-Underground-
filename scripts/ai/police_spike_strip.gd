@@ -164,6 +164,20 @@ static func spawn_roadblock(host: Node, player: Node3D, rng: RandomNumberGenerat
 				if fi != null:
 					fi.position = Vector3(sx, 0.0, 0.55)
 					rb.add_child(fi)
+	const ARM_GLB: String = "res://assets/models/animated/vehicles/bvg_barrier_arm.glb"
+	if ResourceLoader.exists(ARM_GLB):
+		var arm_ps: PackedScene = load(ARM_GLB) as PackedScene
+		if arm_ps != null:
+			var arm: Node3D = arm_ps.instantiate() as Node3D
+			if arm != null:
+				arm.name = "RoadblockBarrierArm"
+				arm.position = Vector3(-1.6, 0.92, 0.28)
+				arm.rotation.z = 0.62
+				rb.add_child(arm)
+				var tw := arm.create_tween()
+				tw.set_trans(Tween.TRANS_BOUNCE)
+				tw.set_ease(Tween.EASE_OUT)
+				tw.tween_property(arm, "rotation:z", 0.0, 0.45)
 	host.add_child(rb)
 	rb.global_position = spot
 	rb.look_at(spot + fwd, Vector3.UP)
