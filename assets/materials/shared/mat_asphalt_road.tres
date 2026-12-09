@@ -1,0 +1,17 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/asphalt021_color.jpg" id="1_4ynea"]
+[ext_resource type="Texture2D" path="res://assets/textures/asphalt021_normalgl.jpg" id="2_iie4d"]
+[ext_resource type="Texture2D" path="res://assets/textures/asphalt021_roughness.jpg" id="3_qh8pb"]
+
+[resource]
+resource_name = "mat_asphalt_road"
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.74, 0.74, 0.76, 1)
+albedo_texture = ExtResource("1_4ynea")
+metallic_specular = 0.38
+roughness = 0.78
+roughness_texture = ExtResource("3_qh8pb")
+normal_enabled = true
+normal_scale = 0.85
+normal_texture = ExtResource("2_iie4d")

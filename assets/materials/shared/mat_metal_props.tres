@@ -1,0 +1,18 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/metal063_color.jpg" id="1_xdchv"]
+[ext_resource type="Texture2D" path="res://assets/textures/metal063_normalgl.jpg" id="2_g5wtn"]
+[ext_resource type="Texture2D" path="res://assets/textures/metal063_roughness.jpg" id="3_ctqtl"]
+
+[resource]
+resource_name = "mat_metal_props"
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.84, 0.86, 0.88, 1)
+albedo_texture = ExtResource("1_xdchv")
+metallic = 0.72
+metallic_specular = 0.55
+roughness = 0.46
+roughness_texture = ExtResource("3_ctqtl")
+normal_enabled = true
+normal_scale = 0.7
+normal_texture = ExtResource("2_g5wtn")

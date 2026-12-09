@@ -80,15 +80,10 @@ var _speed_ratio: float = 0.0
 var _rest_pose: Dictionary = {}
 
 var skeleton: Skeleton3D = null
-## Echtes Charakter-Modell (Scitizia, CC0), oder null im Thin-Repo und als
-## Rueckfall. Traegt die sichtbare Figur; das Spielskelett bleibt die Quelle
-## der Wahrheit fuer Ragdoll, Trefferzonen und Dismemberment.
+## Echtes Charakter-Modell (Scitizia, CC0), oder null als Rueckfall.
 var modell = null
-## Figur wurde noch nicht aus der Position gewaehlt (`_build_modell` lief vor
-## dem Setzen von `global_position`).
 var _figur_offen: bool = false
-## Figur-ID. Leer = deterministisch aus der Instanz-ID ableiten, damit
-## dieselbe Figur nach einem Neuladen gleich aussieht.
+## Figur-ID (leer = deterministisch aus Position/Seed).
 @export var figur_id: String = ""
 var simulator: PhysicalBoneSimulator3D = null
 var visual_root: Node3D = null
@@ -126,6 +121,11 @@ var is_panicked: bool = false
 var is_hostile: bool = false
 var is_surrendering: bool = false
 var has_gun: bool = false
+var lod_tier: int = 0
+var _lod_tick: int = 0
+var _lod_refresh_t: float = 0.0
+var _lod_player_ref: Node3D = null
+var _anim_accum: float = 0.0
 
 
 static func catalog() -> AnimationLibrarySet:
@@ -489,6 +489,9 @@ func _figur_nachziehen() -> void:
 		behavior.reattach_props()
 
 
+const VARIANT_SPEED := {"elderly": 0.80, "drunk": 0.88, "hurried": 1.14}
+
+
 func _sync_modell() -> void:
 	if _figur_offen:
 		_figur_nachziehen()
@@ -496,10 +499,43 @@ func _sync_modell() -> void:
 		return
 	if _death_anim_active or ragdoll_active or dead:
 		modell.stoppe_clip()
-	elif anim_state != "" and active_action.is_empty():
-		modell.spiele_zustand(anim_state)
+	elif lod_tier >= 2:
+		modell.set_lod_paused(true)
+	else:
+		modell.set_lod_paused(false)
+		if anim_state != "" and active_action.is_empty():
+			modell.spiele_zustand(anim_state, 0.18, float(VARIANT_SPEED.get(walk_variant, 1.0)))
 	if modell.braucht_knochen_sync():
 		modell.knochen_uebernehmen()
+
+
+func _refresh_lod(delta: float) -> void:
+	_lod_tick += 1
+	_lod_refresh_t -= delta
+	if _lod_refresh_t <= 0.0:
+		_lod_refresh_t = 1.0
+		if (_lod_player_ref == null or not is_instance_valid(_lod_player_ref)) and is_inside_tree():
+			_lod_player_ref = get_tree().get_first_node_in_group(&"player") as Node3D
+		if not is_visible_in_tree():
+			lod_tier = 2
+		elif _lod_player_ref != null and is_instance_valid(_lod_player_ref):
+			var d2: float = global_position.distance_squared_to(_lod_player_ref.global_position)
+			lod_tier = 2 if d2 > 4225.0 else (1 if d2 > 1024.0 else 0)
+		else:
+			lod_tier = 0
+
+
+func _steer_towards(dir: Vector3, spd: float, delta: float) -> void:
+	if dir.length_squared() < 0.0004:
+		if modell != null:
+			modell.set_curve_bank(0.0)
+		return
+	var target_yaw: float = atan2(-dir.x, -dir.z)
+	var diff: float = wrapf(target_yaw - rotation.y, -PI, PI)
+	rotation.y = lerp_angle(rotation.y, target_yaw, clampf(delta * 10.5, 0.0, 1.0))
+	if modell != null:
+		var turn_rate: float = clampf(diff / maxf(delta, 0.016), -4.5, 4.5)
+		modell.set_curve_bank(-turn_rate * clampf(spd * 0.014, 0.0, 0.032))
 
 
 func _update_face(delta: float, is_actor_dead: bool) -> void:
@@ -516,6 +552,18 @@ func _update_face(delta: float, is_actor_dead: bool) -> void:
 
 
 func _update_animation(delta: float) -> void:
+	if lod_tier >= 2:
+		_anim_accum = 0.0
+		_sync_modell()
+		return
+	if lod_tier == 1:
+		_anim_accum += delta
+		if (_lod_tick & 1) != 0:
+			return
+		delta = _anim_accum
+		_anim_accum = 0.0
+	else:
+		_anim_accum = 0.0
 	var speed: float = Vector2(velocity.x, velocity.z).length()
 	if behavior != null and not dead and not ragdoll_active:
 		active_action = behavior.tick(delta, speed > 0.25, is_panicked,
@@ -665,6 +713,7 @@ func set_hogtied(tied: bool) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_refresh_lod(delta)
 	if _limbs != null:
 		_limbs.sync()
 	if dead:
@@ -698,10 +747,11 @@ func _physics_process(delta: float) -> void:
 		return
 	if _nav_active:
 		# Verfolgung hat Vorrang vor dem Wandern.
-		velocity.x = _nav_dir.x * walk_speed * _nav_speed_scale
-		velocity.z = _nav_dir.z * walk_speed * _nav_speed_scale
+		var nav_spd: float = walk_speed * _nav_speed_scale
+		velocity.x = _nav_dir.x * nav_spd
+		velocity.z = _nav_dir.z * nav_spd
 		if _nav_dir.length_squared() > 0.01:
-			look_at(global_position + Vector3(_nav_dir.x, 0, _nav_dir.z), Vector3.UP)
+			_steer_towards(_nav_dir, nav_spd, delta)
 		if not is_on_floor():
 			velocity.y -= 24.0 * delta
 		move_and_slide()
@@ -745,10 +795,12 @@ func _physics_process(delta: float) -> void:
 		var dir: Vector3 = to_target.normalized()
 		velocity.x = dir.x * walk_speed
 		velocity.z = dir.z * walk_speed
-		look_at(global_position + dir, Vector3.UP)
+		_steer_towards(dir, walk_speed, delta)
 	else:
 		velocity.x = 0.0
 		velocity.z = 0.0
+		if modell != null:
+			modell.set_curve_bank(0.0)
 	if not is_on_floor():
 		velocity.y -= 24.0 * delta
 	_swimming = WorldBuilder.is_river_only(global_position.x, global_position.z) and global_position.y <= -0.15

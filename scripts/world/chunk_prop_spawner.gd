@@ -29,11 +29,8 @@ static func prop_material(kind: Dictionary) -> StandardMaterial3D:
 		return _prop_materials[id] as StandardMaterial3D
 	var mesh: Mesh = prop_mesh(kind)
 	var mat := StandardMaterial3D.new()
-	if mesh is BoxMesh:
-		mat.albedo_color = kind["color"]
-	else:
-		mat.albedo_color = Color.WHITE
-		mat.vertex_color_use_as_albedo = true
+	mat.albedo_color = Color.WHITE
+	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.72
 	mat.metallic = 0.25 if kind["material"] == &"metal" else 0.0
 	if kind["material"] == &"metal":
@@ -57,10 +54,11 @@ static func prop_mesh(kind: Dictionary) -> Mesh:
 		if baked != null:
 			_prop_meshes[id] = baked
 			return baked
-	var box := BoxMesh.new()
-	box.size = kind["size"]
-	_prop_meshes[id] = box
-	return box
+	var fb: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/loot_crate_fallback.glb",
+		"", Vector3.ONE, true, false, true)
+	_prop_meshes[id] = fb
+	return fb
 
 
 static func prop_radius(kind: Dictionary) -> float:

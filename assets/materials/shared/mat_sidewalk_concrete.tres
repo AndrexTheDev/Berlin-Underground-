@@ -1,0 +1,17 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/concrete012_color.jpg" id="1_b2anh"]
+[ext_resource type="Texture2D" path="res://assets/textures/concrete012_normalgl.jpg" id="2_cq6wr"]
+[ext_resource type="Texture2D" path="res://assets/textures/concrete012_roughness.jpg" id="3_8bshi"]
+
+[resource]
+resource_name = "mat_sidewalk_concrete"
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.86, 0.86, 0.84, 1)
+albedo_texture = ExtResource("1_b2anh")
+metallic_specular = 0.32
+roughness = 0.88
+roughness_texture = ExtResource("3_8bshi")
+normal_enabled = true
+normal_scale = 0.8
+normal_texture = ExtResource("2_cq6wr")

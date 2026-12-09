@@ -1,0 +1,15 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/shared/props/foliage_leaves_color.png" id="1_6t5sa"]
+[ext_resource type="Texture2D" path="res://assets/textures/shared/props/foliage_leaves_normalgl.png" id="2_4ggy3"]
+
+[resource]
+resource_name = "mat_foliage_leaves"
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.86, 0.92, 0.84, 1)
+albedo_texture = ExtResource("1_6t5sa")
+metallic_specular = 0.24
+roughness = 0.84
+normal_enabled = true
+normal_scale = 0.65
+normal_texture = ExtResource("2_4ggy3")

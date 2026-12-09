@@ -29,15 +29,15 @@ static func decorate_facade(body: Node3D, entry: Dictionary, height: float, sx: 
 
 	# Einladendes Vordach ueber dem Eingang (z = +0.55 nach aussen).
 	var awning := MeshInstance3D.new()
-	var abox := BoxMesh.new()
-	abox.size = Vector3(minf(sx * 0.65, 3.2), 0.14, 1.1)
+	awning.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/poi_awning_canopy.glb",
+		"", Vector3(minf(sx * 0.65, 3.2), 0.24, 1.1), false, false, true)
 	var amat := StandardMaterial3D.new()
 	amat.albedo_color = accent.darkened(0.25)
 	amat.emission_enabled = true
 	amat.emission = accent
 	amat.emission_energy_multiplier = 0.65
-	abox.material = amat
-	awning.mesh = abox
+	awning.material_override = amat
 	awning.position = Vector3(0.0, minf(height - 0.55, 2.48), 0.55)
 	body.add_child(awning)
 

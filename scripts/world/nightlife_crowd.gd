@@ -113,17 +113,17 @@ func _build_counter(pos: Vector3, length: float) -> StaticBody3D:
 	shape.position = Vector3(0.0, BAR_HEIGHT * 0.5, 0.0)
 	body.add_child(shape)
 	var mesh := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(length, BAR_HEIGHT, 0.68)
-	mesh.mesh = bm
+	mesh.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", Vector3(length, BAR_HEIGHT, 0.68), false, false, true)
 	mesh.position = Vector3(0.0, BAR_HEIGHT * 0.5, 0.0)
 	mesh.material_override = _counter_material()
 	body.add_child(mesh)
 	# Arbeitsplatte: heller Streifen, damit der Tresen im Dunkeln lesbar ist.
 	var top := MeshInstance3D.new()
-	var tm := BoxMesh.new()
-	tm.size = Vector3(length, 0.06, 0.74)
-	top.mesh = tm
+	top.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", Vector3(length, 0.06, 0.74), false, false, true)
 	top.position = Vector3(0.0, BAR_HEIGHT + 0.03, 0.0)
 	top.material_override = _plate_material()
 	body.add_child(top)
@@ -155,13 +155,11 @@ func _build_counter(pos: Vector3, length: float) -> StaticBody3D:
 			body.add_child(b_mi)
 		else:
 			var bottle := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.035
-			cyl.bottom_radius = 0.045
-			cyl.height = 0.30
-			bottle.mesh = cyl
+			bottle.mesh = SharedMaterials.load_glb_array_mesh(
+				"res://assets/models/generated/props/melee_bottle.glb",
+				"", Vector3.ONE, false, false, true)
 			bottle.position = Vector3(-length * 0.3 + float(i) * 0.5,
-				BAR_HEIGHT + 0.18, -0.1)
+				BAR_HEIGHT + 0.03, -0.1)
 			bottle.material_override = _bottle_material()
 			body.add_child(bottle)
 	body.set_meta(&"interactive", true)
@@ -487,6 +485,12 @@ class ActorStub extends CharacterBody3D:
 	var _face: FacialAnimator = null
 	var _bubble: NpcSpeechBubble = null
 	var _club_chat_cd: float = 5.0
+	var _ap: AnimationPlayer = null
+	var _lod_player_ref: Node3D = null
+	var _lod_cd: float = 0.0
+	var _lod_far: bool = false
+	var _dance_swap_cd: float = 4.5
+	var _dance_clips: PackedStringArray = PackedStringArray(["torcer", "comemorar", "acenar", "gta/gta_idle"])
 
 	func _ready() -> void:
 		collision_layer = 1 << 2      # Charakterkapseln (wie HumanoidActor)
@@ -536,17 +540,16 @@ class ActorStub extends CharacterBody3D:
 		_bubble.name = "ClubBubble"
 		add_child(_bubble)
 		_club_chat_cd = float((seed_wert % 12) + 4)
-		# Tanz-Animation: das Modell bringt fuenf bewegte Clips mit, die zu
-		# einem Club passen. `torcer` (jubeln) und `comemorar` lesen sich auf
-		# der Tanzflaeche am besten; `parado` (stehen) dagegen nicht.
+		_dance_swap_cd = float((seed_wert % 6) + 3)
 		var ap: AnimationPlayer = inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
 		if ap != null:
+			_ap = ap
+			var gta_lib: AnimationLibrary = cm.call("shared_gta_library") as AnimationLibrary
+			if gta_lib != null and not ap.has_animation_library(&"gta"):
+				ap.add_animation_library(&"gta", gta_lib)
 			var tanz: String = "torcer" if (get_instance_id() % 3) != 0 else "comemorar"
 			if ap.has_animation(tanz):
-				ap.play(tanz)
-				# Zeitversatz, damit nicht alle im Takt zucken. `seek` mit
-				# Bruchteil der Laenge: der Clip laeuft dann ab verschiedener
-				# Stelle, bleibt aber in Phase mit sich selbst.
+				ap.play(tanz, 0.20, randf_range(0.90, 1.12))
 				var laenge: float = ap.get_animation(tanz).length
 				ap.seek(fmod(float(get_instance_id() % 100) / 100.0, 1.0) * laenge, true)
 
@@ -556,42 +559,35 @@ class ActorStub extends CharacterBody3D:
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = body_tint
 		mat.roughness = 0.9
-		var torso := MeshInstance3D.new()
-		var tb := CapsuleMesh.new()
-		tb.radial_segments = 12
-		tb.rings = 6
-		tb.radius = 0.26
-		tb.height = 1.02
-		torso.mesh = tb
-		torso.position = Vector3(0.0, 0.62, 0.0)
-		torso.material_override = mat
-		_mesh.add_child(torso)
-		var head := MeshInstance3D.new()
-		var sp := SphereMesh.new()
-		sp.radial_segments = 12
-		sp.rings = 6
-		sp.radius = 0.115
-		sp.height = 0.23
-		head.mesh = sp
-		head.position = Vector3(0.0, 1.30, 0.0)
-		head.material_override = mat
-		_mesh.add_child(head)
-		var legs := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.radial_segments = 10
-		cyl.rings = 1
-		cyl.top_radius = 0.16
-		cyl.bottom_radius = 0.13
-		cyl.height = 0.62
-		legs.mesh = cyl
-		legs.position = Vector3(0.0, 0.31, 0.0)
-		legs.material_override = mat
-		_mesh.add_child(legs)
+		var inst: Node3D = SharedMaterials.instantiate_glb(
+			"res://assets/models/generated/props/club_guest_fallback.glb")
+		if inst != null:
+			for c in inst.find_children("*", "MeshInstance3D", true, false):
+				(c as MeshInstance3D).material_override = mat
+			_mesh.add_child(inst)
+
+	func _refresh_stub_lod(delta: float) -> void:
+		_lod_cd -= delta
+		if _lod_cd > 0.0:
+			return
+		_lod_cd = 1.2
+		if (_lod_player_ref == null or not is_instance_valid(_lod_player_ref)) and is_inside_tree():
+			_lod_player_ref = get_tree().get_first_node_in_group(&"player") as Node3D
+		var far: bool = not is_visible_in_tree()
+		if not far and _lod_player_ref != null and is_instance_valid(_lod_player_ref):
+			far = global_position.distance_squared_to(_lod_player_ref.global_position) > 1600.0
+		if far != _lod_far:
+			_lod_far = far
+			if _ap != null and is_instance_valid(_ap):
+				if _lod_far:
+					_ap.pause()
+				elif not _ap.current_animation.is_empty():
+					_ap.play(_ap.current_animation, 0.15)
 
 	## Tanzbewegung: leichtes Wippen und Drehen, zeitversetzt um die eigene
-	## Phase, damit nicht alle gleich zappeln. Ohne Skelett ist das eine
-	## Transform-Animation auf dem Wurzelknoten — billig und ausreichend.
+	## Phase, mit sanften Crossfades und Distanz-LOD ausserhalb des Clubs.
 	func _physics_process(delta: float) -> void:
+		_refresh_stub_lod(delta)
 		if _knock_time > 0.0:
 			_knock_time -= delta
 			position += _knock_dir * delta * 2.4
@@ -600,9 +596,18 @@ class ActorStub extends CharacterBody3D:
 			if _face != null:
 				_face.update(delta, "hit", false)
 			return
+		if _lod_far:
+			return
 		_phase += delta * 2.6
 		if _mesh != null:
 			_mesh.position.y = sin(_phase) * 0.045
+		if _ap != null and is_instance_valid(_ap):
+			_dance_swap_cd -= delta
+			if _dance_swap_cd <= 0.0:
+				_dance_swap_cd = randf_range(3.5, 7.5)
+				var pick: String = _dance_clips[randi() % _dance_clips.size()]
+				if _ap.has_animation(pick):
+					_ap.play(pick, 0.28, randf_range(0.88, 1.12))
 		if _face != null:
 			if randf() < delta * 0.22:
 				_face.trigger_talk(randf_range(1.0, 2.4))

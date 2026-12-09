@@ -29,6 +29,7 @@ var _crash_t: float = 0.0
 var _crash_vel: Vector3 = Vector3.ZERO
 var _main_rotor: Node3D = null
 var _tail_rotor: Node3D = null
+var _visual_hull: Node3D = null
 var _searchlight: SpotLight3D = null
 var _beacon_light: OmniLight3D = null
 var _smoke: CPUParticles3D = null
@@ -56,6 +57,7 @@ func _build_visual() -> void:
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				_main_rotor = inst.find_child("MainRotor", true, false) as Node3D
 				_tail_rotor = inst.find_child("TailRotor", true, false) as Node3D
+				_visual_hull = inst
 				use_glb = true
 
 	if not use_glb:
@@ -114,69 +116,16 @@ func _build_visual() -> void:
 
 
 func _build_fallback_hull() -> void:
-	var blue_mat := StandardMaterial3D.new()
-	blue_mat.albedo_color = Color(0.09, 0.20, 0.46)
-	blue_mat.roughness = 0.38
-	blue_mat.metallic = 0.35
-
-	var white_mat := StandardMaterial3D.new()
-	white_mat.albedo_color = Color(0.92, 0.94, 0.96)
-	white_mat.roughness = 0.32
-
-	var dark_mat := StandardMaterial3D.new()
-	dark_mat.albedo_color = Color(0.14, 0.15, 0.18)
-	dark_mat.metallic = 0.65
-	dark_mat.roughness = 0.40
-
-	var glass_mat := StandardMaterial3D.new()
-	glass_mat.albedo_color = Color(0.28, 0.50, 0.68, 0.55)
-	glass_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	glass_mat.roughness = 0.1
-
-	# Rumpf + Cockpit
-	_add_box("Fuselage", Vector3(1.85, 1.45, 4.2), Vector3(0.0, 0.55, 0.0), blue_mat)
-	_add_box("Stripe", Vector3(1.90, 0.28, 3.4), Vector3(0.0, 0.42, 0.1), white_mat)
-	_add_box("Canopy", Vector3(1.62, 0.95, 1.45), Vector3(0.0, 0.62, -1.85), glass_mat)
-	# Heckausleger & Seitenflosse
-	_add_box("TailBoom", Vector3(0.42, 0.42, 3.8), Vector3(0.0, 0.85, 3.8), blue_mat)
-	_add_box("TailFin", Vector3(0.14, 1.05, 0.75), Vector3(0.0, 1.32, 5.5), white_mat)
-	# Landekufen
-	for sx: float in [-0.88, 0.88]:
-		_add_box("Skid_%d" % int(signf(sx)), Vector3(0.12, 0.12, 3.4), Vector3(sx, -0.45, -0.2), dark_mat)
-		for sz: float in [-0.95, 0.75]:
-			_add_box("Strut_%d_%d" % [int(signf(sx)), int(signf(sz))],
-				Vector3(0.10, 0.55, 0.10), Vector3(sx * 0.92, -0.22, sz), dark_mat)
-
-	# Hauptrotor
-	_main_rotor = Node3D.new()
-	_main_rotor.name = "MainRotor"
-	_main_rotor.position = Vector3(0.0, 1.55, 0.0)
-	add_child(_main_rotor)
-	_add_box_to(_main_rotor, "BladeA", Vector3(7.6, 0.05, 0.24), Vector3.ZERO, dark_mat)
-	_add_box_to(_main_rotor, "BladeB", Vector3(0.24, 0.05, 7.6), Vector3.ZERO, dark_mat)
-
-	# Heckrotor
-	_tail_rotor = Node3D.new()
-	_tail_rotor.name = "TailRotor"
-	_tail_rotor.position = Vector3(0.26, 1.35, 5.55)
-	add_child(_tail_rotor)
-	_add_box_to(_tail_rotor, "TailBlade", Vector3(0.05, 1.35, 0.14), Vector3.ZERO, white_mat)
-
-
-func _add_box(nm: String, sz: Vector3, pos: Vector3, mat: Material) -> void:
-	_add_box_to(self, nm, sz, pos, mat)
-
-
-func _add_box_to(parent: Node3D, nm: String, sz: Vector3, pos: Vector3, mat: Material) -> void:
-	var mi := MeshInstance3D.new()
-	mi.name = nm
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
-	mi.position = pos
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mi)
+	var inst: Node3D = SharedMaterials.instantiate_glb(
+		"res://assets/models/generated/vehicles/police_heli_fallback.glb")
+	if inst != null:
+		inst.name = "HelicopterFallbackModel"
+		add_child(inst)
+		for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_main_rotor = inst.find_child("MainRotor", true, false) as Node3D
+		_tail_rotor = inst.find_child("TailRotor", true, false) as Node3D
+		_visual_hull = inst
 
 
 func tick(delta: float, player: Node3D, clear_sight: bool, can_shoot: bool) -> bool:
@@ -213,6 +162,10 @@ func tick(delta: float, player: Node3D, clear_sight: bool, can_shoot: bool) -> b
 	if global_position.distance_squared_to(look_pt) > 0.25:
 		var tb: Basis = Basis.looking_at((look_pt - global_position).normalized(), Vector3.UP)
 		global_transform.basis = global_transform.basis.slerp(tb, clampf(delta * 3.2, 0.0, 1.0))
+	if _visual_hull != null and is_instance_valid(_visual_hull):
+		var cruise_ratio: float = clampf(to_want.length() / 12.0, 0.15, 1.0)
+		_visual_hull.rotation.x = lerpf(_visual_hull.rotation.x, -0.14 * cruise_ratio, clampf(delta * 4.0, 0.0, 1.0))
+		_visual_hull.rotation.z = lerpf(_visual_hull.rotation.z, 0.16 * cruise_ratio, clampf(delta * 4.0, 0.0, 1.0))
 
 	if _searchlight != null and _searchlight.is_inside_tree():
 		_searchlight.visible = true

@@ -187,7 +187,7 @@ var _cap_xforms: Array[Transform3D] = []
 ## Verbindungsgaenge: eigene Boxgroesse je Gang, deshalb je ein MultiMesh
 ## (nie mehr als eine Handvoll Groessen — hier reicht eine Liste).
 var _gang_xforms: Array[Transform3D] = []
-var _gang_meshes: Array[Mesh] = []
+var _gang_sizes: Array[Vector3] = []
 ## Container der Beschilderung (wird mit dem Netz verworfen).
 var _signs_root: Node3D = null
 ## Die Labels des Pools, der Reihe nach neu belegt.
@@ -264,7 +264,7 @@ func _reset() -> void:
 	_signs_root = null
 	_step_xforms.clear()
 	_gang_xforms.clear()
-	_gang_meshes.clear()
+	_gang_sizes.clear()
 	_wall_xforms.clear()
 	_cap_xforms.clear()
 	_deck_xforms.clear()
@@ -948,11 +948,9 @@ func _gang_leg(body: StaticBody3D, from: Vector2, to: Vector2, x: float,
 	roof_shape.transform = Transform3D(basis,
 		mid + basis * Vector3(wshift, -depth + GANG_HEIGHT + 0.15, 0.0))
 	body.add_child(roof_shape)
-	# Sichtbarer Gang (Boden als Box, gleiche Transform).
-	var mesh_box := BoxMesh.new()
-	mesh_box.size = Vector3(floor_len, 0.4, width)
+	# Sichtbarer Gang (Boden als Einheitsgroesse, gleiche Transform).
 	_gang_xforms.append(Transform3D(basis, Vector3(center.x, -depth - 0.2, center.y)))
-	_gang_meshes.append(mesh_box)
+	_gang_sizes.append(Vector3(floor_len, 0.4, width))
 
 
 ## Wie ein Bahnsteig auf dem Schild heisst: Linie und Richtung.
@@ -1135,35 +1133,46 @@ func _build_multimeshes() -> void:
 	# 5 bzw. 9 m, die Stufenzahl 17 bzw. 30. Mit fester Breite ueberlappt die
 	# Sicht leicht — das schadet nicht, spart aber eine zweite MultiMesh.
 	_add_multimesh("StairSteps", _step_xforms,
-		_box_mesh(Vector3(STAIR_RUN / float(SHAFT_STEP_SLOTS) + 0.03, 0.24,
-			SHAFT_WIDTH)), Color(0.34, 0.34, 0.36))
-	# Gaenge: EIN MultiMesh. Frueher bekam jede Ganglaenge ein eigenes — bei
-	# 25 Gaengen waren das 8 Draw Calls statt einem (gemessen: 160 statt 138
-	# Draw Calls im Bench). Die Laenge steckt jetzt in der Skalierung der
-	# Transform, das Mesh ist die Einheitsbox.
+		SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/roads/ubahn_stair_step.glb",
+			"", Vector3(STAIR_RUN / float(SHAFT_STEP_SLOTS) + 0.03, 0.24, SHAFT_WIDTH),
+			false, false, true),
+		Color(0.34, 0.34, 0.36))
+	# Gaenge: EIN MultiMesh. Die Laenge steckt in der Skalierung der Transform.
 	var gang_xforms: Array[Transform3D] = []
 	for i in _gang_xforms.size():
 		var xf: Transform3D = _gang_xforms[i]
-		var mesh: BoxMesh = _gang_meshes[i]
-		gang_xforms.append(Transform3D(xf.basis.scaled(Vector3(mesh.size.x, 1.0, 1.0)),
+		var gsz: Vector3 = _gang_sizes[i]
+		gang_xforms.append(Transform3D(xf.basis.scaled(Vector3(gsz.x, 1.0, 1.0)),
 			xf.origin))
 	if not gang_xforms.is_empty():
 		_add_multimesh("Gang", gang_xforms,
-			_box_mesh(Vector3(1.0, _gang_meshes[0].size.y, _gang_meshes[0].size.z)),
+			SharedMaterials.load_glb_array_mesh(
+				"res://assets/models/generated/roads/ubahn_corridor_floor.glb",
+				"", Vector3(1.0, _gang_sizes[0].y, _gang_sizes[0].z),
+				false, false, true),
 			Color(0.22, 0.22, 0.24))
 	_add_multimesh("ShaftWalls", _wall_xforms,
-		_box_mesh(Vector3(MAX_SHAFT_RUN, TUNNEL_DEPTH + 0.6, 0.3)), Color(0.26, 0.26, 0.28))
+		SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/roads/ubahn_shaft_wall.glb",
+			"", Vector3(MAX_SHAFT_RUN, TUNNEL_DEPTH + 0.6, 0.3),
+			false, false, true),
+		Color(0.26, 0.26, 0.28))
 	_add_multimesh("AccessMarks", _cap_xforms,
-		_box_mesh(Vector3(2.0, 0.10, 2.2)), Color(0.95, 0.78, 0.10))
+		SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/roads/ubahn_access_cap.glb",
+			"", Vector3(2.0, 0.10, 2.2),
+			false, false, true),
+		Color(0.95, 0.78, 0.10))
 	# Tunnel und Decks: je Linie ein MultiMesh mit der Linienfarbe.
-	var tube_mesh := CylinderMesh.new()
-	tube_mesh.top_radius = TUNNEL_RADIUS
-	tube_mesh.bottom_radius = TUNNEL_RADIUS
-	tube_mesh.height = 1.0
-	tube_mesh.radial_segments = 12
-	tube_mesh.rings = 1
-	var deck_mesh := BoxMesh.new()
-	deck_mesh.size = Vector3(1.0, 0.35, TUNNEL_RADIUS * 1.4)
+	var tube_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/roads/ubahn_tunnel_tube.glb",
+		"", Vector3(TUNNEL_RADIUS, 1.0, TUNNEL_RADIUS),
+		false, false, true)
+	var deck_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/roads/ubahn_platform_deck.glb",
+		"", Vector3(1.0, 0.35, TUNNEL_RADIUS * 1.4),
+		false, false, true)
 	for line: String in _tube_xforms:
 		_add_multimesh("Tunnel_%s" % line, _tube_xforms[line], tube_mesh,
 			_line_color(line))
@@ -1173,19 +1182,13 @@ func _build_multimeshes() -> void:
 	built_nodes += _built_visuals + _tunnels_visual + _platforms_visual
 	_step_xforms.clear()
 	_gang_xforms.clear()
-	_gang_meshes.clear()
+	_gang_sizes.clear()
 	_wall_xforms.clear()
 	_cap_xforms.clear()
 	_deck_xforms.clear()
 	_tube_xforms.clear()
 	_tunnels_visual = 0
 	_platforms_visual = 0
-
-
-static func _box_mesh(size: Vector3) -> BoxMesh:
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	return mesh
 
 
 func _add_multimesh(label: String, xforms: Array, mesh: Mesh,

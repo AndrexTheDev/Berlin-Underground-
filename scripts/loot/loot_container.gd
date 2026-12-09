@@ -90,14 +90,14 @@ func _build_visual_and_collision(mesh_path: String, scale_val: float) -> void:
 		_mesh_root.add_child(mi)
 	else:
 		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.66, 0.48, 0.50) * scale_val
+		mi.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/props/loot_crate_fallback.glb",
+			"", Vector3(0.73, 0.74, 0.83) * scale_val, false, false, true)
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.46, 0.34, 0.22)
 		mat.roughness = 0.85
-		bm.material = mat
-		mi.mesh = bm
-		mi.position = Vector3(0.0, bm.size.y * 0.5, 0.0)
+		mi.material_override = mat
+		mi.position = Vector3(0.0, 0.24 * scale_val, 0.0)
 		_mesh_root.add_child(mi)
 
 

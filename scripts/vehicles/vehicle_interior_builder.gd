@@ -263,9 +263,17 @@ func _box_part(parent: Node3D, p_name: String, sz: Vector3, pos: Vector3,
 		mat: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = p_name
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
+	var glb_path := "res://assets/models/generated/vehicles/cockpit_pillar_trim.glb"
+	if p_name.begins_with("Dashboard") or p_name == "CenterConsole":
+		glb_path = "res://assets/models/generated/vehicles/cockpit_dashboard_shell.glb"
+	elif p_name.ends_with("PedalPad"):
+		glb_path = "res://assets/models/generated/vehicles/cockpit_pedal_pad.glb"
+	elif p_name.begins_with("PoliceMDT") or p_name.begins_with("Taxameter") \
+			or p_name.begins_with("Emergency") or p_name.begins_with("Radio") \
+			or p_name == "SirenControlBar":
+		glb_path = "res://assets/models/generated/vehicles/cockpit_specialty_console.glb"
+	mi.mesh = SharedMaterials.load_glb_array_mesh(glb_path, "", Vector3.ONE, false, false, true)
+	mi.scale = sz
 	mi.position = pos
 	mi.rotation = rot
 	mi.material_override = mat
@@ -278,12 +286,10 @@ func _cyl_part(parent: Node3D, p_name: String, r: float, h: float, pos: Vector3,
 		mat: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = p_name
-	var cm := CylinderMesh.new()
-	cm.top_radius = r
-	cm.bottom_radius = r
-	cm.height = h
-	cm.radial_segments = 12
-	mi.mesh = cm
+	mi.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/roads/ubahn_tunnel_tube.glb",
+		"", Vector3.ONE, false, false, true)
+	mi.scale = Vector3(r, h, r)
 	mi.position = pos
 	mi.rotation = rot
 	mi.material_override = mat
@@ -320,7 +326,15 @@ func _build_motorcycle_cockpit(spec: Dictionary) -> void:
 	# Runder Tacho direkt ueber der Gabelbruecke
 	_build_gauge_pod(_steering_pivot, Vector3(0, 0.06, -0.07), true)
 	# Tankdeckel & Cockpitverkleidung
-	_box_part(self, "TankCap", Vector3(0.10, 0.02, 0.10), Vector3(0, 0.36, -0.10), chrome)
+	var tank_cap := MeshInstance3D.new()
+	tank_cap.name = "TankCap"
+	tank_cap.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/vehicles/cockpit_moto_tank.glb",
+		"", Vector3.ONE, false, true, true)
+	tank_cap.position = Vector3(0, 0.35, -0.10)
+	tank_cap.material_override = chrome
+	tank_cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(tank_cap)
 	_box_part(self, "DisplayLED", Vector3(0.04, 0.012, 0.012), Vector3(0, 0.58, -0.40), accent)
 
 
@@ -493,9 +507,10 @@ func _build_gauge_pod(parent: Node3D, pos: Vector3, single_pod: bool) -> void:
 	for idx: int in range(offsets.size()):
 		var ox: float = offsets[idx]
 		var dial := MeshInstance3D.new()
-		var q := QuadMesh.new()
-		q.size = Vector2(0.11, 0.11)
-		dial.mesh = q
+		dial.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/buildings/window_quad_unit.glb",
+			"", Vector3.ONE, false, false, true)
+		dial.scale = Vector3(0.11, 0.11, 1.0)
 		dial.position = Vector3(ox, 0.0, 0.008)
 		var dm := StandardMaterial3D.new()
 		dm.albedo_texture = red_tex if idx == 1 else dial_tex
@@ -507,11 +522,26 @@ func _build_gauge_pod(parent: Node3D, pos: Vector3, single_pod: bool) -> void:
 		dm.roughness = 0.2
 		dial.material_override = dm
 		pod.add_child(dial)
-		_box_part(pod, "GaugeBezel_%d" % idx, Vector3(0.12, 0.12, 0.014), Vector3(ox, 0, 0), bezel)
+		var bezel_mi := MeshInstance3D.new()
+		bezel_mi.name = "GaugeBezel_%d" % idx
+		bezel_mi.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/vehicles/cockpit_gauge_bezel.glb",
+			"", Vector3.ONE, false, false, true)
+		bezel_mi.position = Vector3(ox, 0, 0)
+		bezel_mi.material_override = bezel
+		bezel_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pod.add_child(bezel_mi)
 		var np := Node3D.new()
 		np.position = Vector3(ox, 0, 0.013)
 		pod.add_child(np)
-		_box_part(np, "Needle_%d" % idx, Vector3(0.006, 0.042, 0.004), Vector3(0, 0.018, 0), needle_m)
+		var needle_mi := MeshInstance3D.new()
+		needle_mi.name = "Needle_%d" % idx
+		needle_mi.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/vehicles/cockpit_gauge_needle.glb",
+			"", Vector3.ONE, false, false, true)
+		needle_mi.material_override = needle_m
+		needle_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		np.add_child(needle_mi)
 		if idx == 0:
 			_speed_needle = np
 		else:

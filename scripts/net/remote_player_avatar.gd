@@ -54,11 +54,9 @@ func _build_visual() -> void:
 			_modell = cm.call("instance", fig_root, fig_id, null)
 	if _modell == null or not bool(_modell.call("ist_bereit")):
 		_fallback_mesh = MeshInstance3D.new()
-		var cap := CapsuleMesh.new()
-		cap.radius = 0.36
-		cap.height = 1.8
-		_fallback_mesh.mesh = cap
-		_fallback_mesh.position = Vector3(0.0, 0.9, 0.0)
+		_fallback_mesh.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/props/club_guest_fallback.glb",
+			"", Vector3(1.0, 1.15, 1.0), false, false, true)
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.24, 0.68, 0.94)
 		mat.roughness = 0.6

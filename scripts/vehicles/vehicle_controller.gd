@@ -151,6 +151,14 @@ var _siren_yield_timer: float = 0.0
 var _siren_check_accum: float = 0.0
 var _taillights: Array[MeshInstance3D] = []
 var _taillight_mat: StandardMaterial3D = null
+var _driver_door_pivot: Node3D = null
+var _door_tween: Tween = null
+var _kinematic_speed: float = 0.0
+var _kinematic_steer: float = 0.0
+var _prev_kinematic_speed: float = 0.0
+var _prev_dyn_speed: float = 0.0
+var _body_pitch: float = 0.0
+var _body_roll: float = 0.0
 var trunk: VehicleTrunk = null
 var trunk_id: String = ""
 
@@ -193,22 +201,25 @@ func _ready() -> void:
 	_build_taillights()
 
 
+const GENERATED_SEDAN_GLB := "res://assets/models/generated/vehicles/vehicle_sedan_core.glb"
+const GENERATED_TAILLIGHT_GLB := "res://assets/models/generated/vehicles/taillight_bar.glb"
+const GENERATED_TAXI_SIGN_GLB := "res://assets/models/generated/vehicles/taxi_sign.glb"
+
+
 func _build_taillights() -> void:
 	if skin == &"motorcycle":
 		return
-	_taillight_mat = StandardMaterial3D.new()
-	_taillight_mat.albedo_color = Color(0.55, 0.06, 0.06)
-	_taillight_mat.emission_enabled = true
-	_taillight_mat.emission = Color(0.95, 0.12, 0.10)
-	_taillight_mat.emission_energy_multiplier = 0.4
+	_taillight_mat = SharedMaterials.tinted_variant(
+		"mat_emissive_lamp", Color(0.55, 0.06, 0.06), 0.4)
 	_taillight_mat.roughness = 0.2
+	var tl_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		GENERATED_TAILLIGHT_GLB, "", Vector3.ONE, false, true, true)
 	var z_back: float = chassis_size.z * 0.48
 	for sx: float in [-0.62, 0.62]:
 		var tl := MeshInstance3D.new()
 		tl.name = "Taillight_%s" % ("L" if sx < 0.0 else "R")
-		var bx := BoxMesh.new()
-		bx.size = Vector3(0.26, 0.11, 0.05)
-		tl.mesh = bx
+		if tl_mesh != null:
+			tl.mesh = tl_mesh
 		tl.position = Vector3(sx, 0.24, z_back)
 		tl.material_override = _taillight_mat
 		tl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -236,12 +247,13 @@ func _build_chassis() -> void:
 		var body_mesh := MeshInstance3D.new()
 		body_mesh.mesh = _body_mesh()
 		body_mesh.material_override = _skin_material()
-		add_child(body_mesh)
+		_body_visual.add_child(body_mesh)
 		var cabin := MeshInstance3D.new()
 		cabin.mesh = _glass_mesh()
 		cabin.material_override = _glass_material()
-		add_child(cabin)
+		_body_visual.add_child(cabin)
 		_build_skin_decals()
+	_build_driver_door_pivot()
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = chassis_size
@@ -323,119 +335,28 @@ static var _wheel_cache: ArrayMesh = null
 func _wheel_mesh() -> Mesh:
 	if _wheel_cache != null:
 		return _wheel_cache
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var seg: int = 20
-	var hw: float = 0.12  # halbe Reifenbreite
-	# Reifenmantel
-	for i in seg:
-		var a0: float = TAU * float(i) / float(seg)
-		var a1: float = TAU * float(i + 1) / float(seg)
-		var p0 := Vector3(cos(a0) * WHEEL_RADIUS, -hw, sin(a0) * WHEEL_RADIUS)
-		var p1 := Vector3(cos(a1) * WHEEL_RADIUS, -hw, sin(a1) * WHEEL_RADIUS)
-		var p2 := Vector3(cos(a1) * WHEEL_RADIUS, hw, sin(a1) * WHEEL_RADIUS)
-		var p3 := Vector3(cos(a0) * WHEEL_RADIUS, hw, sin(a0) * WHEEL_RADIUS)
-		_tri(st, p0, p1, p2)
-		_tri(st, p0, p2, p3)
-	# Seitenwaende des Reifens
-	for i in seg:
-		var a0: float = TAU * float(i) / float(seg)
-		var a1: float = TAU * float(i + 1) / float(seg)
-		for seite: float in [-hw, hw]:
-			var o := Vector3(0, seite, 0)
-			_tri(st, o, Vector3(cos(a0) * WHEEL_RADIUS, seite, sin(a0) * WHEEL_RADIUS),
-				Vector3(cos(a1) * WHEEL_RADIUS, seite, sin(a1) * WHEEL_RADIUS))
-	st.generate_normals()
-	_wheel_cache = st.commit()
+	# Radachse im GLB liegt auf X; 90 Grad um Z dreht die Scheibe in (X, Z),
+	# passend zu `_build_wheels()` (`wheel.rotation.z = PI * 0.5`).
+	var wheel_scale: Vector3 = Vector3.ONE * (WHEEL_RADIUS / 0.34)
+	_wheel_cache = SharedMaterials.load_glb_array_mesh(
+		GENERATED_SEDAN_GLB, "Wheel_FL", wheel_scale, true, true, true,
+		Basis(Vector3.FORWARD, PI * 0.5))
 	return _wheel_cache
 
 
-## Karosserie als extrudiertes Seitenprofil statt eines Quaders.
-##
-## Fund (2026-12-02): das Fahrzeug war zwei ineinandergeschobene Boxen —
-## Karosserie und Kabine, 24 der 136 Dreiecke. Ein Auto mit eckiger Schnauze,
-## senkrechter Windschutzscheibe und ohne jede Schraege.
-##
-## Jetzt: das Seitenprofil (Motorhaube, Windschutzscheibe, Dach, Heckscheibe,
-## Kofferraum) wird als Polygon ueber die Fahrzeugbreite extrudiert. Aus
-## 2 Quadern werden ~50 Dreiecke, und die Silhouette ist ein Auto.
-##
-## Die Masse bleiben exakt `chassis_size` — Kollision und Fahrverhalten
-## aendern sich nicht, nur das Aussehen.
+## Karosserie aus dem modularen Blender-Sedan-GLB (`Body`-Submesh), auf
+## `chassis_size` skaliert, sodass Kollision und Fahrverhalten unveraendert bleiben.
 func _body_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var hw: float = chassis_size.x * 0.5
-	var l: float = chassis_size.z
-	var h: float = chassis_size.y
-	var vz: float = -l * 0.5
-	var hz: float = l * 0.5
-	# Seitenprofil gegen den Uhrzeigersinn in (z, y).
-	var profil: Array[Vector2] = [
-		Vector2(vz, 0.0),
-		Vector2(vz, h * 0.62),
-		Vector2(vz + l * 0.30, h * 0.80),
-		Vector2(vz + l * 0.48, h * 1.62),
-		Vector2(hz - l * 0.16, h * 1.66),
-		Vector2(hz - l * 0.04, h * 1.05),
-		Vector2(hz, h * 0.62),
-		Vector2(hz, 0.0),
-	]
-	# Zwei Seitenwaende.
-	for seite: float in [-1.0, 1.0]:
-		for i in range(1, profil.size() - 1):
-			var a: Vector2 = profil[0]
-			var b: Vector2 = profil[i]
-			var c: Vector2 = profil[i + 1]
-			# Wickelrichtung haengt an der Seite, sonst zeigt eine Wand nach innen.
-			if seite > 0.0:
-				_tri(st, Vector3(hw, a.y, a.x), Vector3(hw, b.y, b.x), Vector3(hw, c.y, c.x))
-			else:
-				_tri(st, Vector3(-hw, a.y, a.x), Vector3(-hw, c.y, c.x), Vector3(-hw, b.y, b.x))
-	# Mantel: je Profilkante ein Quad ueber die Breite.
-	for i in profil.size():
-		var a: Vector2 = profil[i]
-		var b: Vector2 = profil[(i + 1) % profil.size()]
-		var p0 := Vector3(-hw, a.y, a.x)
-		var p1 := Vector3(hw, a.y, a.x)
-		var p2 := Vector3(hw, b.y, b.x)
-		var p3 := Vector3(-hw, b.y, b.x)
-		_tri(st, p0, p1, p2)
-		_tri(st, p0, p2, p3)
-	st.generate_normals()
-	return st.commit()
+	var scale_v := Vector3(chassis_size.x / 1.85, 1.0, chassis_size.z / 4.35)
+	return SharedMaterials.load_glb_array_mesh(
+		GENERATED_SEDAN_GLB, "Body", scale_v, false, true, true)
 
 
-## Fahrgastzelle: Glasflaeche in der Schraege der Windschutzscheibe, damit das
-## Auto nicht wie ein geschlossener Kasten wirkt.
+## Fahrgastzellen-Verglasung aus dem Blender-Sedan-GLB (`Glass`-Submesh).
 func _glass_mesh() -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var hw: float = chassis_size.x * 0.5 * 0.88
-	var l: float = chassis_size.z
-	var h: float = chassis_size.y
-	var vz: float = -l * 0.5
-	var hz: float = l * 0.5
-	# Scheibe vorne (in der Schraege) und hinten (flacher).
-	var vorn_oben := Vector3(0, h * 1.58, vz + l * 0.50)
-	var vorn_unten := Vector3(0, h * 0.95, vz + l * 0.38)
-	var hinten_oben := Vector3(0, h * 1.60, hz - l * 0.18)
-	var hinten_unten := Vector3(0, h * 1.00, hz - l * 0.06)
-	for seite: float in [-1.0, 1.0]:
-		var x: float = hw * seite
-		_tri(st, Vector3(x, vorn_unten.y, vorn_unten.z), Vector3(x, vorn_oben.y, vorn_oben.z),
-			Vector3(x, hinten_oben.y, hinten_oben.z))
-		_tri(st, Vector3(x, vorn_unten.y, vorn_unten.z), Vector3(x, hinten_oben.y, hinten_oben.z),
-			Vector3(x, hinten_unten.y, hinten_unten.z))
-	st.generate_normals()
-	return st.commit()
-
-
-## Ein Dreieck mit Normalen nach aussen (Wickelreihenfolge egal — Godot
-## berechnet sie aus den Vertices).
-func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
-	for v: Vector3 in [a, b, c]:
-		st.add_vertex(v)
+	var scale_v := Vector3(chassis_size.x / 1.85, 1.0, chassis_size.z / 4.35)
+	return SharedMaterials.load_glb_array_mesh(
+		GENERATED_SEDAN_GLB, "Glass", scale_v, false, true, true)
 
 
 func _build_skin_decals() -> void:
@@ -453,14 +374,16 @@ func _build_skin_decals() -> void:
 	if tex == null:
 		return
 	var band_breite: float = chassis_size.z * 0.78
+	var decal_quad: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/window_quad_unit.glb",
+		"", Vector3.ONE, false, false, true)
 	# Beide Seiten: ein Quad je Seite, leicht vor der Karosserie (0,012 m),
 	# damit es nicht mit ihr z-fightet.
 	for seite: float in [-1.0, 1.0]:
-		var quad := QuadMesh.new()
-		quad.size = Vector2(band_breite, band_hoehe)
 		var decal := MeshInstance3D.new()
 		decal.name = "Decal_%s" % ("links" if seite < 0.0 else "rechts")
-		decal.mesh = quad
+		decal.mesh = decal_quad
+		decal.scale = Vector3(band_breite, band_hoehe, 1.0)
 		decal.material_override = _decal_material(tex)
 		# Normale zeigt nach +-X, Textur laeuft entlang Z (Fahrzeuglaengsachse).
 		decal.position = Vector3(seite * (chassis_size.x * 0.5 + 0.012), 0.10, 0)
@@ -468,13 +391,12 @@ func _build_skin_decals() -> void:
 		decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(decal)
 	if skin == &"taxi":
-		# Taxischild auf dem Dach.
+		# Taxischild auf dem Dach aus Blender-GLB.
 		var kuppel := MeshInstance3D.new()
 		kuppel.name = "TaxiSchild"
-		var box := BoxMesh.new()
-		box.size = Vector3(0.62, 0.16, 0.22)
-		kuppel.mesh = box
-		kuppel.position = Vector3(0, chassis_size.y * 0.72 + 0.48, -0.18)
+		kuppel.mesh = SharedMaterials.load_glb_array_mesh(
+			GENERATED_TAXI_SIGN_GLB, "", Vector3.ONE, false, true, true)
+		kuppel.position = Vector3(0, chassis_size.y * 0.72 + 0.40, -0.18)
 		kuppel.material_override = _decal_material(ProceduralTextures.taxi_banner())
 		kuppel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(kuppel)
@@ -566,11 +488,22 @@ func _physics_process(delta: float) -> void:
 	_skid_cooldown = maxf(_skid_cooldown - delta, 0.0)
 	if kinematic_mode:
 		_tick_kinematic(delta)
+		_tick_raeder_kinematic(delta)
+		var k_accel: float = (_kinematic_speed - _prev_kinematic_speed) / maxf(delta, 0.001)
+		_prev_kinematic_speed = _kinematic_speed
+		_tick_body_dynamics(delta, _kinematic_speed, _kinematic_steer, k_accel)
+		if _taillight_mat != null:
+			var yielding: bool = _siren_yield_timer > 0.0 or _kinematic_speed < _route_speed * 0.65
+			_taillight_mat.emission_energy_multiplier = 2.6 if yielding else 0.45
 		return
 	_tick_suspension(delta)
 	_tick_drive(delta)
 	current_speed_kmh = linear_velocity.length() * 3.6
+	var fwd_v: float = linear_velocity.dot(-global_transform.basis.z.normalized())
+	var dyn_accel: float = (fwd_v - _prev_dyn_speed) / maxf(delta, 0.001)
+	_prev_dyn_speed = fwd_v
 	_tick_raeder(delta)
+	_tick_body_dynamics(delta, fwd_v, _steer, dyn_accel)
 	if damage_system != null:
 		damage_system.tick(delta, wheels_grounded, current_speed_kmh, _rad_knoten)
 	if interior != null:
@@ -595,33 +528,103 @@ func _physics_process(delta: float) -> void:
 		_taillight_mat.emission_energy_multiplier = 3.2 if (braking or alarm_flash) else (0.9 if headlights_on else 0.25)
 
 
-## Raeder mitdrehen und vorn einlenken.
-##
-## Ein Auto mit stillstehenden Raedern sieht sofort falsch aus, auch wenn die
-## Physik stimmt. Die Kenney-Modelle haben dafuer benannte Knoten
-## (`wheel-front-left` ...), die Drehung sitzt also im Modell und braucht kein
-## eigenes Rad-Mesh mehr.
-##
-## Drehachse ist X im Modellraum (die Raeder sind nach X ausgerichtet), die
-## Winkelgeschwindigkeit folgt aus der Fahrgeschwindigkeit ueber den Radradius.
-func _tick_raeder(delta: float) -> void:
-	if _rad_knoten.is_empty():
+static var _door_panel_mesh: BoxMesh = null
+static var _door_handle_mesh: BoxMesh = null
+
+
+func _build_driver_door_pivot() -> void:
+	if skin == &"motorcycle" or _body_visual == null:
 		return
-	# Vorwaertsgeschwindigkeit in Fahrtrichtung, nicht die Bahngeschwindigkeit:
-	# beim Driften drehen sich die Raeder sonst falsch schnell.
+	var pivot := Node3D.new()
+	pivot.name = "DriverDoorPivot"
+	pivot.position = Vector3(-chassis_size.x * 0.47, 0.12, -0.44)
+	_body_visual.add_child(pivot)
+	_driver_door_pivot = pivot
+	if _door_panel_mesh == null:
+		_door_panel_mesh = BoxMesh.new()
+		_door_panel_mesh.size = Vector3(0.05, 0.40, 0.86)
+	if _door_handle_mesh == null:
+		_door_handle_mesh = BoxMesh.new()
+		_door_handle_mesh.size = Vector3(0.03, 0.04, 0.14)
+	var panel := MeshInstance3D.new()
+	panel.name = "DoorLeaf"
+	panel.mesh = _door_panel_mesh
+	panel.position = Vector3(0.0, 0.0, 0.43)
+	panel.material_override = _skin_material()
+	panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pivot.add_child(panel)
+	var handle := MeshInstance3D.new()
+	handle.name = "DoorHandle"
+	handle.mesh = _door_handle_mesh
+	handle.position = Vector3(-0.03, 0.09, 0.72)
+	handle.material_override = SharedMaterials.get_material("mat_metal_props")
+	handle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pivot.add_child(handle)
+
+
+func animate_door_swing(entering: bool) -> void:
+	if _driver_door_pivot == null or not is_instance_valid(_driver_door_pivot) or not is_inside_tree():
+		return
+	if _door_tween != null and _door_tween.is_running():
+		_door_tween.kill()
+	_door_tween = create_tween()
+	var open_angle: float = -0.98 if entering else -0.88
+	_door_tween.tween_property(_driver_door_pivot, "rotation:y", open_angle, 0.18) \
+		.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_door_tween.tween_interval(0.16)
+	_door_tween.tween_property(_driver_door_pivot, "rotation:y", 0.0, 0.22) \
+		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+
+
+## Raeder mitdrehen und vorn einlenken.
+func _tick_raeder(delta: float) -> void:
 	var fwd: Vector3 = global_transform.basis.z.normalized()
 	var v: float = linear_velocity.dot(fwd)
-	var dreh: float = -v / WHEEL_RADIUS * delta
-	var lenk: float = _steer
+	_apply_wheel_spin(-v, _steer, delta)
+
+
+func _tick_raeder_kinematic(delta: float) -> void:
+	_apply_wheel_spin(_kinematic_speed, _kinematic_steer, delta)
+
+
+func _apply_wheel_spin(forward_speed: float, steer_norm: float, delta: float) -> void:
+	var dreh: float = forward_speed / WHEEL_RADIUS * delta
+	var target_steer_rad: float = clampf(steer_norm, -1.0, 1.0) * deg_to_rad(max_steer_deg)
+	var k: float = clampf(delta * 14.0, 0.0, 1.0)
 	for rad: Node3D in _rad_knoten:
 		if not is_instance_valid(rad):
 			continue
-		var ist_vorn: bool = String(rad.name).to_lower().contains("front")
-		# Rollen um die Radachse, Lenken um die Hochachse davor.
+		var n_low: String = String(rad.name).to_lower()
+		var ist_vorn: bool = n_low.contains("front") or n_low.contains("_fl") or n_low.contains("_fr")
 		rad.rotation.x += dreh
 		if ist_vorn:
-			# `_steer` ist normiert (-1 .. 1), nicht im Bogenmass.
-			rad.rotation.y = lenk * deg_to_rad(max_steer_deg)
+			rad.rotation.y = lerpf(rad.rotation.y, target_steer_rad, k)
+	if _rad_knoten.is_empty():
+		for wi: int in _fallback_wheels.size():
+			var fw: MeshInstance3D = _fallback_wheels[wi]
+			if not is_instance_valid(fw):
+				continue
+			fw.rotation.x += dreh
+			if wi < 2:
+				fw.rotation.y = lerpf(fw.rotation.y, target_steer_rad, k)
+
+
+func _tick_body_dynamics(delta: float, forward_speed: float, steer_norm: float, accel_mps2: float) -> void:
+	if _body_visual == null or not is_instance_valid(_body_visual):
+		return
+	var target_pitch: float = clampf(-accel_mps2 * 0.0045, -0.055, 0.055)
+	if not kinematic_mode:
+		if _brake > 0.1 or _handbrake:
+			target_pitch = maxf(target_pitch, 0.042 * clampf(absf(forward_speed) / 8.0, 0.0, 1.0))
+		elif absf(_throttle) > 0.15:
+			target_pitch -= _throttle * 0.025
+	var spd_factor: float = clampf(absf(forward_speed) / 14.0, 0.0, 1.0)
+	var target_roll: float = clampf(steer_norm * spd_factor * 0.075, -0.085, 0.085)
+	var damp_k: float = 1.0 - pow(0.5, maxf(delta, 0.0) / 0.10)
+	_body_pitch = lerpf(_body_pitch, target_pitch, damp_k)
+	_body_roll = lerpf(_body_roll, target_roll, damp_k)
+	_body_visual.rotation.x = _body_pitch
+	_body_visual.rotation.z = _body_roll
 
 
 func _tick_suspension(delta: float) -> void:
@@ -1094,6 +1097,8 @@ func _tick_kinematic(delta: float) -> void:
 			if (cv as VehicleController).global_position.distance_squared_to(global_position) < 676.0:
 				_siren_yield_timer = 0.85
 	if _route.is_empty():
+		_kinematic_speed = 0.0
+		_kinematic_steer = 0.0
 		return
 	var target: Vector3 = _route[_route_index]
 	var to_target: Vector3 = target - global_position
@@ -1108,6 +1113,10 @@ func _tick_kinematic(delta: float) -> void:
 	next_pos.y = WorldBuilder.ground_height(next_pos.x, next_pos.z) + chassis_size.y * 0.5 + rest_length
 	global_position = next_pos
 	var target_basis: Basis = Basis.looking_at(dir, Vector3.UP)
+	# Lenkwinkel fuer Vorderrad-Drehung und Kurven-Wanken aus Richtungsabweichung ableiten
+	var lat_err: float = (-global_transform.basis.x).dot(dir)
+	_kinematic_steer = clampf(lat_err * 2.4, -1.0, 1.0)
+	_kinematic_speed = spd
 	global_transform.basis = global_transform.basis.slerp(target_basis, clampf(delta * 3.0, 0.0, 1.0))
 	current_speed_kmh = spd * 3.6
 

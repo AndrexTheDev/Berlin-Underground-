@@ -58,6 +58,7 @@ tools/vendor/
 # ersten Oeffnen neu, und sie enthalten maschinenabhaengige Pfade.
 !/assets/animations/**
 !/assets/textures/**
+!/assets/models/generated/**
 
 # --- Bildschirmfotos der Docs (Cycles-Renderings, reproduzierbar) ---------
 /docs/shots/
@@ -188,6 +189,9 @@ tools/vendor/
 !/assets/characters/**
 !/assets/vehicles/models/**
 !/assets/weapons/**
+!/assets/textures/shared/**
+!/assets/models/generated/**
+!/assets/models/animated/**
 
 # Import-Metadaten bleiben ueberall unter assets/ draussen (Projektregel oben),
 # auch innerhalb der Ausnahmen oben.

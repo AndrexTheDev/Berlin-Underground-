@@ -225,9 +225,9 @@ func _spawn_k9() -> void:
 				vis_added = true
 	if not vis_added:
 		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.32, 0.42, 0.72)
-		mi.mesh = bm
+		mi.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/buildings/unit_box_beveled.glb",
+			"", Vector3(0.32, 0.42, 0.72), false, false, true)
 		mi.position = Vector3(0.0, 0.35, 0.0)
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.22, 0.24, 0.28)

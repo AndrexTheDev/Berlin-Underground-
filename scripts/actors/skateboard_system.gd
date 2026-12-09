@@ -65,6 +65,7 @@ var _ride_speed: float = 0.0
 var _was_riding: bool = false
 var _crash_cooldown: float = 0.0
 var _roll_sound_t: float = 0.0
+var _board_visual: Node3D = null
 ## Sekunden seit dem Anhaengen. Die Reissleine greift erst danach: beim
 ## Anfahren holt die Feder den Spieler erst ein und das Auto zieht weg
 ## (gemessen: Seil riss nach 0,4 s, das Anhaengen hielt nie).
@@ -103,32 +104,16 @@ func _spawn_board() -> void:
 				modell.position = Vector3(0.0, -0.05, 0.0)
 				modell.scale = Vector3.ONE * 1.1
 				board.add_child(modell)
+				_board_visual = modell
 				geladen = true
 	if not geladen:
-		var deck := MeshInstance3D.new()
-		var deck_box := BoxMesh.new()
-		deck_box.size = Vector3(0.24, 0.05, 0.78)
-		deck.mesh = deck_box
-		var deck_mat := StandardMaterial3D.new()
-		deck_mat.albedo_color = Color(0.82, 0.36, 0.10)
-		deck_mat.roughness = 0.6
-		deck.material_override = deck_mat
-		board.add_child(deck)
-		for i in 4:
-			var wheel := MeshInstance3D.new()
-			var cyl := CylinderMesh.new()
-			cyl.top_radius = 0.035
-			cyl.bottom_radius = 0.035
-			cyl.height = 0.05
-			wheel.mesh = cyl
-			wheel.rotation.z = PI * 0.5
-			wheel.position = Vector3(
-				0.10 if (i % 2) == 0 else -0.10, -0.045,
-				0.26 if i < 2 else -0.26)
-			var wmat := StandardMaterial3D.new()
-			wmat.albedo_color = Color(0.10, 0.10, 0.11)
-			wheel.material_override = wmat
-			board.add_child(wheel)
+		var fb_board: Node3D = SharedMaterials.instantiate_glb(
+			"res://assets/models/generated/props/skateboard_fallback.glb")
+		if fb_board != null:
+			fb_board.name = "Modell"
+			fb_board.position = Vector3(0.0, -0.05, 0.0)
+			board.add_child(fb_board)
+			_board_visual = fb_board
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = Vector3(0.26, 0.10, 0.80)
@@ -226,7 +211,12 @@ func _tick_riding(delta: float) -> void:
 	var ground_y: float = _ground_height_under(player.global_position)
 	board.global_position = Vector3(player.global_position.x, ground_y + 0.05, player.global_position.z)
 	var fwd: Vector3 = -player.global_transform.basis.z
+	var prev_yaw: float = board.rotation.y
 	board.global_transform.basis = Basis.looking_at(fwd, Vector3.UP)
+	var carve_rate: float = wrapf(board.rotation.y - prev_yaw, -PI, PI) / maxf(delta, 0.016)
+	if _board_visual != null and is_instance_valid(_board_visual):
+		_board_visual.rotation.z = lerpf(_board_visual.rotation.z, clampf(-carve_rate * 0.06, -0.18, 0.18), clampf(delta * 10.0, 0.0, 1.0))
+		_board_visual.rotation.x = lerpf(_board_visual.rotation.x, -0.08 if not (player as CharacterBody3D).is_on_floor() else 0.0, clampf(delta * 10.0, 0.0, 1.0))
 	# Geschwindigkeit messen (fuer HUD/Bremse/Tests).
 	_ride_speed = ((player as CharacterBody3D).velocity * Vector3(1, 0, 1)).length()
 	top_speed_reached = maxf(top_speed_reached, _ride_speed)

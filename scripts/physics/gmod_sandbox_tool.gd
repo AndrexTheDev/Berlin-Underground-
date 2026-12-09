@@ -324,14 +324,10 @@ func attach_thruster_to(target: Node3D, world_pos: Vector3,
 		glb.scale = Vector3.ONE * 0.45
 		nozzle.add_child(glb)
 	else:
-		var mi := MeshInstance3D.new()
-		var cy := CylinderMesh.new()
-		cy.top_radius = 0.08
-		cy.bottom_radius = 0.14
-		cy.height = 0.36
-		mi.mesh = cy
-		mi.material_override = _mat("gm_thrust", Color(0.95, 0.42, 0.14), true)
-		nozzle.add_child(mi)
+		var fb_nozzle: Node3D = SharedMaterials.instantiate_glb(
+			"res://assets/models/generated/props/sandbox_thruster_fb.glb")
+		if fb_nozzle != null:
+			nozzle.add_child(fb_nozzle)
 	target.add_child(nozzle)
 	nozzle.global_position = world_pos
 	if push_dir_world.length_squared() > 0.01:
@@ -376,17 +372,16 @@ func attach_balloon_to(target: Node3D, world_pos: Vector3) -> Dictionary:
 
 	var col: Color = BALLOON_COLORS[_balloons.size() % BALLOON_COLORS.size()]
 	var mi := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.30
-	sm.height = 0.66
-	mi.mesh = sm
+	mi.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/sandbox_balloon.glb",
+		"", Vector3.ONE, false, false, true)
 	mi.material_override = _mat("gm_bal_" + col.to_html(false), col)
 	balloon.add_child(mi)
 
 	var string_mi := MeshInstance3D.new()
-	var sbm := BoxMesh.new()
-	sbm.size = Vector3(0.014, 1.55, 0.014)
-	string_mi.mesh = sbm
+	string_mi.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", Vector3(0.014, 1.55, 0.014), false, false, true)
 	string_mi.position = Vector3(0.0, -0.92, 0.0)
 	string_mi.material_override = _mat("gm_str", Color(0.95, 0.95, 0.95))
 	balloon.add_child(string_mi)
@@ -448,17 +443,12 @@ func spawn_bear_trap_at(world_pos: Vector3) -> Dictionary:
 
 	var open_v: Node3D = _load_glb("trap_open")
 	if open_v == null:
-		var mi := MeshInstance3D.new()
-		var bm := CylinderMesh.new()
-		bm.top_radius = 0.32
-		bm.bottom_radius = 0.35
-		bm.height = 0.08
-		mi.mesh = bm
-		mi.material_override = _mat("gm_trap", Color(0.32, 0.34, 0.38))
-		open_v = mi
+		open_v = SharedMaterials.instantiate_glb(
+			"res://assets/models/generated/props/sandbox_beartrap_fb.glb")
 	else:
 		open_v.scale = Vector3.ONE * 0.75
-	trap.add_child(open_v)
+	if open_v != null:
+		trap.add_child(open_v)
 
 	var closed_v: Node3D = _load_glb("trap_closed")
 	if closed_v != null:
@@ -525,9 +515,9 @@ func spawn_cannon_at(world_pos: Vector3, orient: Basis = Basis.IDENTITY) -> Dict
 		cannon.add_child(vis)
 	else:
 		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = bx.size
-		mi.mesh = bm
+		mi.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/buildings/unit_box_beveled.glb",
+			"", bx.size, false, false, true)
 		mi.material_override = _mat("gm_can", Color(0.18, 0.20, 0.22))
 		mi.position = cs.position
 		cannon.add_child(mi)
@@ -570,13 +560,10 @@ func fire_cannon(_who: Node3D, cannon: Node3D) -> RigidBody3D:
 		vis.scale = Vector3.ONE * 0.65
 		ball.add_child(vis)
 	else:
-		var mi := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.28
-		sm.height = 0.56
-		mi.mesh = sm
-		mi.material_override = _mat("gm_ball", Color(0.16, 0.16, 0.18))
-		ball.add_child(mi)
+		var fb_ball: Node3D = SharedMaterials.instantiate_glb(
+			"res://assets/models/generated/props/sandbox_cannonball_fb.glb")
+		if fb_ball != null:
+			ball.add_child(fb_ball)
 	host.add_child(ball)
 	var dir: Vector3 = (-cannon.global_transform.basis.z + Vector3.UP * 0.16).normalized()
 	ball.global_position = cannon.global_position + Vector3(0.0, 0.65, 0.0) + dir * 1.15
@@ -617,9 +604,9 @@ func spawn_toy_at(kind: String, world_pos: Vector3) -> Dictionary:
 		prop.add_child(vis)
 	else:
 		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3.ONE * 0.72
-		mi.mesh = bm
+		mi.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/props/loot_crate_fallback.glb",
+			"", Vector3(0.80, 1.10, 1.20), false, false, true)
 		mi.material_override = _mat("gm_toy_" + kind, Color(0.95, 0.72, 0.16))
 		prop.add_child(mi)
 	host.add_child(prop)

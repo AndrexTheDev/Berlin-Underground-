@@ -70,12 +70,13 @@ func _build_marker(root: Node3D, mission: Dictionary) -> void:
 	root.add_child(ring)
 	var segments: int = 16 if radius < 30.0 else 24
 	var mat: StandardMaterial3D = _mission_material("marker")
+	var seg_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", Vector3(0.35, 0.04, radius * 0.4), false, false, true)
 	for i in segments:
 		var winkel: float = TAU * float(i) / float(segments)
-		var mesh := BoxMesh.new()
-		mesh.size = Vector3(0.35, 0.04, radius * 0.4)
 		var inst := MeshInstance3D.new()
-		inst.mesh = mesh
+		inst.mesh = seg_mesh
 		inst.material_override = mat
 		inst.position = Vector3(cos(winkel) * radius, 0.03, sin(winkel) * radius)
 		inst.rotation.y = -winkel
@@ -371,10 +372,10 @@ static func _faerbe_fahrzeug(root: Node3D, farbe: Color) -> void:
 
 
 func _add_box(parent: Node3D, size: Vector3, pos: Vector3, mat_key: String) -> void:
-	var mesh := BoxMesh.new()
-	mesh.size = size
 	var inst := MeshInstance3D.new()
-	inst.mesh = mesh
+	inst.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", size, false, false, true)
 	inst.material_override = _mission_material(mat_key)
 	inst.position = pos
 	parent.add_child(inst)

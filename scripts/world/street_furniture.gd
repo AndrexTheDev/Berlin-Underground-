@@ -222,8 +222,9 @@ func _add_lens_multi(node_name: String, transforms: Array[Transform3D],
 		textur: Texture2D, farbe: Color) -> void:
 	if transforms.is_empty():
 		return
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.34, 0.42)
+	var quad: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/window_quad_unit.glb",
+		"", Vector3(0.34, 0.42, 1.0), false, false, true)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = quad
@@ -312,7 +313,7 @@ func _build_graffiti(origin: Vector3, world: WorldBuilder,
 			var skala := Basis.IDENTITY.scaled(Vector3(
 				rng.randf_range(0.10, 0.30),
 				rng.randf_range(0.05, 0.16),
-				0.02))
+				1.0))
 			var dreh := Basis.IDENTITY.rotated(normale,
 				rng.randf_range(-0.9, 0.9))
 			var xf := Transform3D(basis * dreh * skala, anker + versatz)
@@ -327,9 +328,9 @@ func _build_graffiti(origin: Vector3, world: WorldBuilder,
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
-	var quad := BoxMesh.new()
-	quad.size = Vector3.ONE
-	mm.mesh = quad
+	mm.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/graffiti_panel.glb",
+		"", Vector3.ONE, false, false, true)
 	mm.instance_count = tags.size()
 	for i in tags.size():
 		mm.set_instance_transform(i, tags[i])
@@ -371,14 +372,13 @@ func _graffiti_color(rng: RandomNumberGenerator) -> Color:
 ##
 ## `_ampel_mesh_prozedural()` bleibt als Rueckfall fuer das Thin-Repo.
 func _ampel_mesh() -> Mesh:
-	# Das Quaternius-Modell schaut ab Werk entlang +X; -90 Grad um Y dreht
-	# die Front auf +Z, sodass die Linsen exakt in Blickrichtung der Kreuzung
-	# zeigen (`_collect_ampeln` dreht `basis.z` zur Kreuzungsmitte).
 	var modell: Mesh = _bake_glb("res://assets/props/street/TrafficLight.glb",
 		AMPEL_HOEHE, "ampel_glb", -PI * 0.5)
 	if modell != null:
 		return modell
-	return _ampel_mesh_prozedural()
+	return SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/ampel_berlin_fallback.glb",
+		"", Vector3.ONE, false, true, true)
 
 
 ## Hoehe der Modellampel in Metern. Die Berliner Ampel steht mit Kopf auf
@@ -386,33 +386,8 @@ func _ampel_mesh() -> Mesh:
 const AMPEL_HOEHE: float = 3.95
 
 
-func _ampel_mesh_prozedural() -> Mesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Vertex-Farbe setzen, damit `_ampel_material()` (mit `albedo_color = WHITE`
-	# fuer die bunten Modelllinsen) auch den prozeduralen Rueckfall dunkel
-	# einfaerbt.
-	_set_st_color(st, Color(0.13, 0.14, 0.15))
-	# Mast: 12 statt 8 Segmente. Bei 0.07 m Radius ist das der Unterschied
-	# zwischen einem sichtbaren Achteck und einem runden Rohr.
-	_append_cylinder(st, 0.07, 3.5, Vector3(0, 1.75, 0), 12)
-	# Sockel am Fuss: der Berliner Ampelmast steht auf einem Gussfuss.
-	_append_cylinder(st, 0.13, 0.12, Vector3(0, 0.06, 0), 12)
-	# Kopfgehaeuse: leicht nach vorn versetzt, wie im Original.
-	_append_box(st, Vector3(0.30, 0.78, 0.22), Vector3(0, 3.55, 0))
-	# Schutzdach ueber dem Kopf — ohne das wirkt jede Ampel wie ein Kasten
-	# auf einer Stange. Berliner Ampeln haben das Blechdach.
-	_append_box(st, Vector3(0.34, 0.04, 0.28), Vector3(0, 3.95, 0))
-	# Rueckwand-Verstaerkung: gibt dem Kopf Tiefe statt einer flachen Platte.
-	_append_box(st, Vector3(0.08, 0.70, 0.06), Vector3(0, 3.55, 0.15))
-	st.generate_normals()
-	_st_use_active_color = false
-	return st.commit()
-
-
-## BSR-Mülleimer: echtes Modell (Low Poly City Kit `lixeira`, CC0, 284 Dreiecke
-## in BSR-Orange mit Sockel und Deckel) mit Fallback auf Quaternius `Trashcan`
-## bzw. den prozeduralen Zylinder.
+## BSR-Muelleimer: echtes Modell (`lixeira`, CC0) mit Fallback auf `Trashcan`
+## bzw. unser Blender-Fallback-GLB.
 func _bsr_mesh() -> Mesh:
 	var modell: Mesh = _bake_glb("res://assets/props/city/lixeira.glb",
 		MUENZEIMER_HOEHE, "bsr_glb")
@@ -422,24 +397,13 @@ func _bsr_mesh() -> Mesh:
 		MUENZEIMER_HOEHE, "bsr_glb_alt")
 	if modell != null:
 		return modell
-	return _bsr_mesh_prozedural()
+	return SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/bsr_bin_fallback.glb",
+		"", Vector3.ONE, false, true, true)
 
 
-## Höhe des Mülleimers in Metern (Berliner Modell: 1.05 m mit Sockel).
+## Hoehe des Muelleimers in Metern (Berliner Modell: 1.05 m mit Sockel).
 const MUENZEIMER_HOEHE: float = 1.05
-
-
-func _bsr_mesh_prozedural() -> Mesh:
-	# Orange Zylinder mit Deckel — der Berliner BSR-Mülleimer an der Laterne.
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_set_st_color(st, Color(0.86, 0.36, 0.06))
-	_append_cylinder(st, 0.26, 0.78, Vector3(0, 0.39, 0), 10)
-	_append_cylinder(st, 0.28, 0.05, Vector3(0, 0.80, 0), 10)
-	_append_cylinder(st, 0.045, 0.55, Vector3(0, 0.27, 0.30), 6)
-	st.generate_normals()
-	_st_use_active_color = false
-	return st.commit()
 
 
 func _poller_mesh() -> Mesh:
@@ -447,112 +411,20 @@ func _poller_mesh() -> Mesh:
 		0.98, "sf_poller_glb")
 	if modell != null:
 		return modell
-	return _poller_mesh_prozedural()
+	return SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/poller_berlin_fallback.glb",
+		"", Vector3.ONE, false, true, true)
 
 
-func _poller_mesh_prozedural() -> Mesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_set_st_color(st, Color(0.20, 0.21, 0.23))
-	_append_cylinder(st, 0.075, 0.92, Vector3(0, 0.46, 0), 7)
-	_append_cylinder(st, 0.085, 0.06, Vector3(0, 0.93, 0), 7)
-	st.generate_normals()
-	_st_use_active_color = false
-	return st.commit()
-
-
-## Fahrradbuegel: echtes Modell (`bicicletario.glb`, CC0, 476 Dreiecke mit
-## Betonsockel und Buegerln) mit prozeduralem Rueckfall.
+## Fahrradbuegel: echtes Modell (`bicicletario.glb`, CC0) mit Blender-Fallback-GLB.
 func _buegel_mesh() -> Mesh:
 	var modell: Mesh = _bake_glb("res://assets/props/city/bicicletario.glb",
 		0.95, "buegel_glb")
 	if modell != null:
 		return modell
-	return _buegel_mesh_prozedural()
-
-
-func _buegel_mesh_prozedural() -> Mesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_set_st_color(st, Color(0.20, 0.21, 0.23))
-	# Zwei Standrohre mit 8 statt 6 Segmenten (runder) und ein Bogen oben
-	# statt eines geraden Stegs: der Berliner Fahrradbuegel ist ein U.
-	_append_cylinder(st, 0.035, 0.78, Vector3(-0.28, 0.39, 0), 8)
-	_append_cylinder(st, 0.035, 0.78, Vector3(0.28, 0.39, 0), 8)
-	# Bogen: sieben Segmente eines Halbkreises zwischen den Rohren.
-	var seg: int = 7
-	for i in seg:
-		var a0: float = PI * float(i) / float(seg)
-		var a1: float = PI * float(i + 1) / float(seg)
-		var r: float = 0.28
-		var p0 := Vector3(-cos(a0) * r, 0.78 + sin(a0) * 0.18, 0)
-		var p1 := Vector3(-cos(a1) * r, 0.78 + sin(a1) * 0.18, 0)
-		# Querschnitt als kleines Quad in Z-Richtung.
-		for dz: float in [-0.035, 0.035]:
-			_tri(st, p0 + Vector3(0, 0, dz), p1 + Vector3(0, 0, dz), p1 + Vector3(0, -0.04, dz))
-			_tri(st, p0 + Vector3(0, 0, dz), p1 + Vector3(0, -0.04, dz), p0 + Vector3(0, -0.04, dz))
-	st.generate_normals()
-	_st_use_active_color = false
-	return st.commit()
-
-
-static var _st_active_color: Color = Color.WHITE
-static var _st_use_active_color: bool = false
-
-
-func _set_st_color(st: SurfaceTool, c: Color) -> void:
-	_st_active_color = c
-	_st_use_active_color = true
-	st.set_color(c)
-
-
-## Zylinder ohne `CylinderMesh`-Node direkt in den SurfaceTool schreiben —
-## dadurch bleibt alles ein Mesh (ein Draw Call pro Art) statt einer Szene.
-func _append_cylinder(st: SurfaceTool, radius: float, hoehe: float, mitte: Vector3,
-		segmente: int) -> void:
-	var h: float = hoehe * 0.5
-	for i in segmente:
-		var a0: float = TAU * float(i) / float(segmente)
-		var a1: float = TAU * float(i + 1) / float(segmente)
-		var p0 := Vector3(cos(a0) * radius, -h, sin(a0) * radius) + mitte
-		var p1 := Vector3(cos(a1) * radius, -h, sin(a1) * radius) + mitte
-		var p2 := Vector3(cos(a1) * radius, h, sin(a1) * radius) + mitte
-		var p3 := Vector3(cos(a0) * radius, h, sin(a0) * radius) + mitte
-		# Mantel
-		_tri(st, p0, p1, p2)
-		_tri(st, p0, p2, p3)
-		# Deckel oben
-		_tri(st, p3, p2, mitte + Vector3(0, h, 0))
-		# Deckel unten
-		_tri(st, p0, mitte + Vector3(0, -h, 0), p1)
-
-
-func _append_box(st: SurfaceTool, size: Vector3, mitte: Vector3) -> void:
-	var h: Vector3 = size * 0.5
-	var ecken: Array[Vector3] = []
-	for sx: float in [-1.0, 1.0]:
-		for sy: float in [-1.0, 1.0]:
-			for sz: float in [-1.0, 1.0]:
-				ecken.append(mitte + Vector3(sx * h.x, sy * h.y, sz * h.z))
-	# Indizes: 0(-,-,-) 1(-,-,+) 2(-,+,-) 3(-,+,+) 4(+,-,-) 5(+,-,+) 6(+,+,-) 7(+,+,+)
-	var flaechen: Array = [
-		[0, 1, 3, 2],  # -X
-		[4, 6, 7, 5],  # +X
-		[0, 4, 5, 1],  # -Y
-		[2, 3, 7, 6],  # +Y
-		[0, 2, 6, 4],  # -Z
-		[1, 5, 7, 3],  # +Z
-	]
-	for f: Array in flaechen:
-		_tri(st, ecken[f[0]], ecken[f[1]], ecken[f[2]])
-		_tri(st, ecken[f[0]], ecken[f[2]], ecken[f[3]])
-
-
-func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
-	for p: Vector3 in [a, b, c]:
-		if _st_use_active_color:
-			st.set_color(_st_active_color)
-		st.add_vertex(p)
+	return SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/bike_rack_fallback.glb",
+		"", Vector3.ONE, false, true, true)
 
 
 ## Backt ein GLB-Modell zu EINEM Mesh mit Vertex-Farben.

@@ -1,0 +1,18 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/shared/vehicles/vehicle_paint_color.png" id="1_7mtrr"]
+[ext_resource type="Texture2D" path="res://assets/textures/shared/vehicles/vehicle_paint_normalgl.png" id="2_c4j7q"]
+[ext_resource type="Texture2D" path="res://assets/textures/metal063_roughness.jpg" id="3_wwow0"]
+
+[resource]
+resource_name = "mat_vehicle_body"
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.86, 0.88, 0.9, 1)
+albedo_texture = ExtResource("1_7mtrr")
+metallic = 0.55
+metallic_specular = 0.65
+roughness = 0.34
+roughness_texture = ExtResource("3_wwow0")
+normal_enabled = true
+normal_scale = 0.35
+normal_texture = ExtResource("2_c4j7q")

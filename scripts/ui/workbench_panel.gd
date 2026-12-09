@@ -201,11 +201,9 @@ func _build_preview_column(parent: HBoxContainer) -> void:
 	vp.add_child(_preview_pivot)
 
 	var disc := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.24
-	cyl.bottom_radius = 0.27
-	cyl.height = 0.018
-	disc.mesh = cyl
+	disc.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/workbench_turntable.glb",
+		"", Vector3.ONE, false, false, true)
 	disc.position = Vector3(0.0, -0.15, 0.0)
 	var disc_mat := StandardMaterial3D.new()
 	disc_mat.albedo_color = Color(0.16, 0.17, 0.20)

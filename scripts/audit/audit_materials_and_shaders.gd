@@ -496,6 +496,8 @@ func check_unused_assets() -> void:
 		haystack += scanner.read_text(path)
 	for scene: String in scanner.files_with_extension("res://scenes", ".tscn"):
 		haystack += scanner.read_text(scene)
+	for mat_tres: String in scanner.files_with_extension("res://assets/materials", ".tres"):
+		haystack += scanner.read_text(mat_tres)
 	# Das Manifest nennt ebenfalls alle Dateien — wer dort steht, ist bekannt.
 	haystack += scanner.read_text("res://assets/MANIFEST.generated.json")
 	var gltf_refs: Dictionary = _collect_gltf_image_refs()

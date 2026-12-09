@@ -201,25 +201,35 @@ func _spawn_stop_post(veh: TransitVehicle, stop_idx: int, st: Dictionary,
 				post.add_child(pinst)
 				placed_pole = true
 	if not placed_pole:
-		var pole := MeshInstance3D.new()
-		var pcyl := CylinderMesh.new()
-		pcyl.top_radius = 0.06
-		pcyl.bottom_radius = 0.07
-		pcyl.height = 2.8
-		pole.mesh = pcyl
-		pole.material_override = _mat("pt_pole", Color(0.24, 0.26, 0.28), 0.65)
-		pole.position = Vector3(0.0, 1.4, 0.0)
-		pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		post.add_child(pole)
+		var fb_pole: Node3D = SharedMaterials.instantiate_glb(
+			"res://assets/models/generated/props/bvg_stop_pole_fallback.glb")
+		if fb_pole != null:
+			for mi: MeshInstance3D in fb_pole.find_children("*", "MeshInstance3D", true, false):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			post.add_child(fb_pole)
 
-		var board := MeshInstance3D.new()
-		var bbm := BoxMesh.new()
-		bbm.size = Vector3(0.75, 0.75, 0.10)
-		board.mesh = bbm
-		board.material_override = _mat("pt_sign_%d" % int(kind), sign_col, 0.45)
-		board.position = Vector3(0.0, 2.55, 0.0)
-		board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		post.add_child(board)
+	var h_tex_path: String = "res://assets/textures/shared/signs/bvg_stop_sign.png"
+	if ResourceLoader.exists(h_tex_path):
+		var h_sign := MeshInstance3D.new()
+		h_sign.name = "BvgStopDisc"
+		h_sign.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/buildings/window_quad_unit.glb",
+			"", Vector3(0.46, 0.46, 1.0), false, false, true)
+		h_sign.position = Vector3(0.0, 2.95, 0.0)
+		var h_mat: StandardMaterial3D = _shared_mats.get("bvg_h_disc") as StandardMaterial3D
+		if h_mat == null:
+			h_mat = StandardMaterial3D.new()
+			h_mat.albedo_texture = load(h_tex_path) as Texture2D
+			h_mat.normal_enabled = true
+			h_mat.normal_texture = ProceduralTextures.panel_normal(64)
+			h_mat.normal_scale = 0.25
+			h_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			h_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			h_mat.roughness = 0.38
+			_shared_mats["bvg_h_disc"] = h_mat
+		h_sign.material_override = h_mat
+		h_sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		post.add_child(h_sign)
 
 	var lbl := Label3D.new()
 	lbl.text = "H  %s\n%s\n[F] Einsteigen" % [veh.line_id, sname]
@@ -250,24 +260,13 @@ func _build_glass_shelter(post_pos: Vector3, line_tag: String, stop_idx: int) ->
 	shelter.name = "Shelter_%s_%d" % [line_tag.replace(" ", "_"), stop_idx]
 	shelter.position = post_pos + Vector3(1.6, 0.0, 0.0)
 	add_child(shelter)
-	var steel_m: StandardMaterial3D = _mat("pt_shelter_steel", Color(0.18, 0.20, 0.23), 0.52)
-	for sx: float in [-1.45, 0.0, 1.45]:
-		var frame := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.08, 2.45, 0.08)
-		frame.mesh = bm
-		frame.material_override = steel_m
-		frame.position = Vector3(sx, 1.22, -0.65)
-		frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		shelter.add_child(frame)
-	var roof := MeshInstance3D.new()
-	var rm := BoxMesh.new()
-	rm.size = Vector3(3.15, 0.08, 1.35)
-	roof.mesh = rm
-	roof.material_override = steel_m
-	roof.position = Vector3(0.0, 2.48, -0.05)
-	roof.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	shelter.add_child(roof)
+	var frame_inst: Node3D = SharedMaterials.instantiate_glb(
+		"res://assets/models/generated/props/bvg_shelter_frame.glb")
+	if frame_inst != null:
+		frame_inst.name = "ShelterFrame"
+		for mi: MeshInstance3D in frame_inst.find_children("*", "MeshInstance3D", true, false):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		shelter.add_child(frame_inst)
 
 	var gp_back := DestructibleGlassPane.new()
 	gp_back.name = "ShelterGlassBack"
@@ -281,6 +280,31 @@ func _build_glass_shelter(post_pos: Vector3, line_tag: String, stop_idx: int) ->
 	gp_side.rotation.y = PI * 0.5
 	gp_side.setup_pane(Vector2(1.12, 2.18), false, Color(0.56, 0.78, 0.88, 0.26), 34.0)
 	shelter.add_child(gp_side)
+
+	const DAISY_PATH: String = "res://assets/textures/shared/signs/bvg_daisy_display.png"
+	if ResourceLoader.exists(DAISY_PATH):
+		var daisy := MeshInstance3D.new()
+		daisy.name = "DaisyDisplay"
+		daisy.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/buildings/window_quad_unit.glb",
+			"", Vector3(1.36, 0.34, 1.0), false, false, true)
+		daisy.position = Vector3(0.0, 2.16, -0.58)
+		var d_mat: StandardMaterial3D = _shared_mats.get("bvg_daisy_mat") as StandardMaterial3D
+		if d_mat == null:
+			var dtex: Texture2D = load(DAISY_PATH) as Texture2D
+			d_mat = StandardMaterial3D.new()
+			d_mat.albedo_texture = dtex
+			d_mat.normal_enabled = true
+			d_mat.normal_texture = ProceduralTextures.panel_normal(64)
+			d_mat.normal_scale = 0.22
+			d_mat.emission_enabled = true
+			d_mat.emission_texture = dtex
+			d_mat.emission_energy_multiplier = 1.4
+			d_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			_shared_mats["bvg_daisy_mat"] = d_mat
+		daisy.material_override = d_mat
+		daisy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		shelter.add_child(daisy)
 
 	const BENCH_GLB: String = "res://assets/props/berlin_city/retro_urban/detail-bench.glb"
 	if ResourceLoader.exists(BENCH_GLB):

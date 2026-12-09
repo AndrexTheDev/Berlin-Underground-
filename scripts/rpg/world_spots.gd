@@ -135,9 +135,9 @@ func _make_kiosk_spot(spot_name: String, pos: Vector3, accent: Color,
 	body.add_child(cs)
 
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = box_size
-	mi.mesh = bm
+	mi.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", box_size, false, false, true)
 	mi.position = Vector3(0.0, box_size.y * 0.5, 0.0)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = accent.darkened(0.45)
@@ -146,11 +146,9 @@ func _make_kiosk_spot(spot_name: String, pos: Vector3, accent: Color,
 	body.add_child(mi)
 
 	var beacon := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.08
-	cyl.bottom_radius = 0.08
-	cyl.height = 0.36
-	beacon.mesh = cyl
+	beacon.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/kiosk_beacon.glb",
+		"", Vector3.ONE, false, false, true)
 	beacon.position = Vector3(0.0, box_size.y + 0.25, 0.0)
 	var bmat := StandardMaterial3D.new()
 	bmat.albedo_color = accent

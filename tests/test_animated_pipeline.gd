@@ -1,0 +1,209 @@
+extends GutTest
+## Automatisierte Abnahme fuer die kombinierte Asset-, Grafik- & Animations-Pipeline
+## (Batches 1..4): Blender-Shared-Rig-Clips, 1x Spieler-AnimationTree, geteilte
+## AnimationLibrary ohne NPC-AnimationTree, Tuer-/Rad-/Karosseriedynamik.
+
+
+func test_batch1_player_has_single_animation_tree_and_blendspace() -> void:
+	var w := Node3D.new()
+	add_child_autofree(w)
+	var p := PlayerController.new()
+	w.add_child(p)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+
+	assert_not_null(p.anim_ctrl, "PlayerAnimationController ist initialisiert")
+	assert_true(p.anim_ctrl.is_ready(), "PlayerAnimationTree aktiv und bereit")
+	var trees: Array = p.find_children("*", "AnimationTree", true, false)
+	assert_eq(trees.size(), 1, "Exakt 1x AnimationTree am Spieler")
+
+	var sk: Skeleton3D = p._spieler_modell.get_modell_skeleton()
+	var coxa_i: int = sk.find_bone("Coxa_E")
+	assert_gte(coxa_i, 0, "Coxa_E am Spielermodell vorhanden")
+	var rot_idle: Quaternion = sk.get_bone_pose_rotation(coxa_i)
+	for _i: int in 14:
+		p.velocity = Vector3(0.0, 0.0, -5.2)
+		p.call("_update_player_visual", 0.0167)
+		await get_tree().process_frame
+	var blend_pos: float = float(p.anim_ctrl.tree.get("parameters/locomotion/blend_position"))
+	assert_gt(blend_pos, 0.25, "BlendSpace1D blend_position steigt beim Laufen (%.2f)" % blend_pos)
+	var rot_walk: Quaternion = sk.get_bone_pose_rotation(coxa_i)
+	assert_gt(rot_idle.angle_to(rot_walk), 0.03, "Laufanimation bewegt Oberschenkel-Knochen")
+
+	# Oberkoerper-OneShot beim Schiessen/Schlagen ohne Fehler
+	assert_true(p.anim_ctrl.trigger_upper_action("shoot_recoil"), "OneShot shoot_recoil ausloesbar")
+	assert_true(p.anim_ctrl.trigger_upper_action("melee_jab"), "OneShot melee_jab ausloesbar")
+
+
+func test_batch1_shared_gta_library_reused_without_npc_animation_tree() -> void:
+	var w := Node3D.new()
+	add_child_autofree(w)
+	var a := HumanoidActor.new()
+	a.figur_id = "rosa"
+	var b := HumanoidActor.new()
+	b.figur_id = "piloto_h01"
+	w.add_child(a)
+	w.add_child(b)
+	await get_tree().physics_frame
+
+	assert_eq(a.find_children("*", "AnimationTree", true, false).size(), 0,
+		"NPC A besitzt KEINEN AnimationTree")
+	assert_eq(b.find_children("*", "AnimationTree", true, false).size(), 0,
+		"NPC B besitzt KEINEN AnimationTree")
+	var ap_a: AnimationPlayer = a.modell.get_player()
+	var ap_b: AnimationPlayer = b.modell.get_player()
+	assert_true(ap_a.has_animation_library(&"gta"), "NPC A hat geteilte gta-Library")
+	assert_true(ap_b.has_animation_library(&"gta"), "NPC B hat geteilte gta-Library")
+	assert_eq(ap_a.get_animation_library(&"gta"), ap_b.get_animation_library(&"gta"),
+		"Beide NPCs teilen exakt dieselbe AnimationLibrary-Resource")
+	assert_eq(a.modell.gta_clips().size(), 18, "18 geteilte GTA-Clips verfuegbar")
+
+
+func test_batch1_vehicle_kinematic_wheels_body_dynamics_and_door_tween() -> void:
+	var w := Node3D.new()
+	add_child_autofree(w)
+	var car := VehicleController.new()
+	car.skin = &"civilian"
+	w.add_child(car)
+	car.global_position = Vector3.ZERO
+	car.set_kinematic_traffic(true)
+	car.set_route(PackedVector3Array([
+		Vector3(8.0, 0.0, -6.0),
+		Vector3(16.0, 0.0, -18.0),
+		Vector3(24.0, 0.0, -4.0),
+	]), 11.0)
+	await get_tree().physics_frame
+	for _i: int in 18:
+		await get_tree().physics_frame
+
+	var rad_x: float = car._rad_knoten[0].rotation.x if not car._rad_knoten.is_empty() else 0.0
+	assert_gt(absf(rad_x), 0.1, "Kinematisches Verkehrsauto dreht Raeder (rot.x=%.2f)" % rad_x)
+	assert_gt(absf(car._body_visual.rotation.z), 0.002,
+		"Karosserie wankt in Kurvenfahrt (roll=%.4f)" % car._body_visual.rotation.z)
+
+	assert_not_null(car._driver_door_pivot, "Fahrertuer-Pivot vorhanden")
+	car.animate_door_swing(true)
+	for _i: int in 8:
+		await get_tree().process_frame
+	assert_lt(car._driver_door_pivot.rotation.y, -0.25,
+		"Fahrertuer schwingt ueber Scharnier-Tween nach aussen (%.2f rad)" % car._driver_door_pivot.rotation.y)
+
+
+func test_batch2_npc_distance_lod_throttles_and_pauses() -> void:
+	var w := Node3D.new()
+	add_child_autofree(w)
+	var p := PlayerController.new()
+	w.add_child(p)
+	p.global_position = Vector3.ZERO
+	var npc := HumanoidActor.new()
+	w.add_child(npc)
+	npc.global_position = Vector3(5.0, 0.0, 0.0)
+	await get_tree().physics_frame
+	assert_eq(npc.lod_tier, 0, "Naher NPC im vollen LOD-Tier 0")
+	assert_false(npc.modell.is_lod_paused(), "Naher NPC spielt Animation ab")
+
+	npc.global_position = Vector3(92.0, 0.0, 0.0)
+	npc._lod_refresh_t = 0.0
+	await get_tree().physics_frame
+	assert_eq(npc.lod_tier, 2, "Ferner NPC (>65 m) wechselt in LOD-Tier 2")
+	assert_true(npc.modell.is_lod_paused(), "Ferner NPC pausiert Animation fuer iGPU/RAM-Budget")
+
+
+func test_batch2_npc_smooth_steering_and_curve_banking() -> void:
+	var w := Node3D.new()
+	add_child_autofree(w)
+	var npc := HumanoidActor.new()
+	w.add_child(npc)
+	npc.global_position = Vector3.ZERO
+	await get_tree().physics_frame
+	npc.set_nav_direction(Vector3(1.0, 0.0, 0.0), 1.4)
+	for _i: int in 4:
+		await get_tree().physics_frame
+	var root_n: Node3D = npc.modell.get_root_node()
+	assert_gt(absf(npc.rotation.y), 0.15, "Sanftes Lenken dreht NPC Richtung Nav-Vektor")
+	assert_gt(absf(root_n.rotation.z), 0.002,
+		"Kurven-Banking neigt NPC sichtbar (roll=%.4f)" % root_n.rotation.z)
+
+
+func test_batch2_nightlife_actor_stub_uses_shared_gta_and_lod() -> void:
+	var w := Node3D.new()
+	add_child_autofree(w)
+	var stub := NightlifeCrowd.ActorStub.new()
+	w.add_child(stub)
+	await get_tree().physics_frame
+	assert_eq(stub.find_children("*", "AnimationTree", true, false).size(), 0,
+		"Club-Gast besitzt keinen AnimationTree")
+	assert_not_null(stub._ap, "Club-Gast hat AnimationPlayer")
+	if stub._ap != null:
+		assert_true(stub._ap.has_animation_library(&"gta"),
+			"Club-Gast bindet geteilte gta-AnimationLibrary ein")
+
+
+func test_batch3_animated_boar_and_squirrel_clips() -> void:
+	for k: String in ["boar", "squirrel"]:
+		var cfg: Dictionary = CityLifeDirector.ANIMAL_MODELS.get(k, {}) as Dictionary
+		var pth: String = String(cfg.get("path", ""))
+		assert_true(ResourceLoader.exists(pth), "Animiertes Tier existiert: %s" % pth)
+		var ps: PackedScene = load(pth) as PackedScene
+		assert_not_null(ps, "Tier-Scene ladbar: %s" % k)
+		var inst: Node3D = ps.instantiate() as Node3D
+		add_child_autofree(inst)
+		var ap: AnimationPlayer = inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		assert_not_null(ap, "Tier '%s' besitzt AnimationPlayer" % k)
+		if ap != null:
+			var clips: PackedStringArray = ap.get_animation_list()
+			assert_gte(clips.size(), 3, "Tier '%s' hat Idle/Walk/Run Clips (%d)" % [k, clips.size()])
+
+
+func test_batch3_shared_sign_textures_and_transit_displays() -> void:
+	for fn: String in ["bvg_stop_sign.png", "bvg_daisy_display.png",
+			"berlin_street_sign.png", "ampelmann_atlas.png"]:
+		var p: String = "res://assets/textures/shared/signs/" + fn
+		assert_true(ResourceLoader.exists(p), "2D-Schild/Display vorhanden: %s" % fn)
+	var tv := TransitVehicle.new()
+	add_child_autofree(tv)
+	tv.setup({
+		"kind": TransitVehicle.Kind.BUS,
+		"line_id": "100",
+		"stops": [
+			{"name": "Alex", "pos": Vector3.ZERO, "wait_sec": 2.0},
+			{"name": "Zoo", "pos": Vector3(0, 0, -40), "wait_sec": 2.0},
+		],
+	})
+	var mon: MeshInstance3D = tv.find_child("InteriorRouteMonitor", true, false) as MeshInstance3D
+	assert_not_null(mon, "TransitVehicle besitzt InteriorRouteMonitor")
+	if mon != null and mon.material_override is StandardMaterial3D:
+		assert_not_null((mon.material_override as StandardMaterial3D).albedo_texture,
+			"InteriorRouteMonitor traegt 2D-DAISY-Displaytextur")
+
+
+func test_batch4_camera_crouch_recoil_and_heli_aerodynamics() -> void:
+	var w := Node3D.new()
+	add_child_autofree(w)
+	var p := PlayerController.new()
+	w.add_child(p)
+	await get_tree().physics_frame
+	p.is_crouching = true
+	for _i: int in 8:
+		p.camera_rig.tick(0.03, null, "", 0.0, 0.0, 0.0)
+	assert_lt(p.camera_pivot.position.y, 1.25, "Kamera senkt sich beim Ducken ab")
+
+	p.play_action("shoot_recoil", 0.35)
+	assert_gt(p.camera_rig._recoil_pitch, 0.0, "Schuss triggert Kamera-Rueckstoss")
+	for _i: int in 25:
+		p.camera_rig.tick(0.04, null, "", 0.0, 0.0, 0.0)
+	assert_lt(p.camera_rig._recoil_pitch, 0.004, "Kamera-Rueckstoss klingt sauber auf Null ab")
+
+	var heli := PoliceHelicopter.new()
+	w.add_child(heli)
+	heli.global_position = Vector3(45.0, 32.0, 45.0)
+	var r0: float = heli._main_rotor.rotation.y if heli._main_rotor != null else 0.0
+	heli.tick(0.1, p, true, false)
+	if heli._main_rotor != null:
+		assert_gt(heli._main_rotor.rotation.y, r0, "Helikopter-Hauptrotor dreht")
+	if heli._visual_hull != null:
+		assert_lt(heli._visual_hull.rotation.x, 0.0, "Helikopter neigt sich beim Vorwaertsflug")
+		assert_gt(heli._visual_hull.rotation.z, 0.0, "Helikopter legt sich in die Kurve")
+
+
+

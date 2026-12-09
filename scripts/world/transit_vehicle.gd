@@ -249,9 +249,9 @@ func _build_vehicle_mesh() -> void:
 func _add_box(bname: String, sz: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = bname
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
+	mi.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", sz, false, false, true)
 	mi.position = pos
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -262,9 +262,9 @@ func _add_box(bname: String, sz: Vector3, pos: Vector3, mat: Material) -> MeshIn
 func _add_box_to(parent: Node3D, bname: String, sz: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.name = bname
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
+	mi.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", sz, false, false, true)
 	mi.position = pos
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -316,10 +316,9 @@ func _build_transit_interior(w: float, h: float, l: float,
 		if _interior_root.get_node_or_null("BusSteeringWheel") == null:
 			var wheel_mi := MeshInstance3D.new()
 			wheel_mi.name = "BusSteeringWheel"
-			var tor := TorusMesh.new()
-			tor.inner_radius = 0.18
-			tor.outer_radius = 0.23
-			wheel_mi.mesh = tor
+			wheel_mi.mesh = SharedMaterials.load_glb_array_mesh(
+				"res://assets/models/generated/vehicles/transit_steering_wheel_fb.glb",
+				"", Vector3.ONE, false, false, true)
 			wheel_mi.position = Vector3(-0.35, 1.48, front_z + 0.24)
 			wheel_mi.rotation = Vector3(deg_to_rad(28.0), 0.0, 0.0)
 			wheel_mi.material_override = dark_mat
@@ -334,9 +333,9 @@ func _build_transit_interior(w: float, h: float, l: float,
 	# Beleuchteter Tacho & Haltestellen-Monitor innen
 	var speedo := MeshInstance3D.new()
 	speedo.name = "CabSpeedoDial"
-	var sq := QuadMesh.new()
-	sq.size = Vector2(0.18, 0.18)
-	speedo.mesh = sq
+	speedo.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/window_quad_unit.glb",
+		"", Vector3(0.18, 0.18, 1.0), false, false, true)
 	speedo.position = Vector3(-0.35, 1.48, front_z - 0.14)
 	speedo.rotation.x = -0.25
 	var smat := StandardMaterial3D.new()
@@ -349,8 +348,18 @@ func _build_transit_interior(w: float, h: float, l: float,
 	speedo.material_override = smat
 	_interior_root.add_child(speedo)
 
+	var daisy_mat: StandardMaterial3D = screen_mat
+	const DAISY_PATH: String = "res://assets/textures/shared/signs/bvg_daisy_display.png"
+	if ResourceLoader.exists(DAISY_PATH):
+		var dtex: Texture2D = load(DAISY_PATH) as Texture2D
+		if dtex != null:
+			daisy_mat = StandardMaterial3D.new()
+			daisy_mat.albedo_texture = dtex
+			daisy_mat.emission_enabled = true
+			daisy_mat.emission_texture = dtex
+			daisy_mat.emission_energy_multiplier = 1.35
 	_add_box_to(_interior_root, "InteriorRouteMonitor", Vector3(0.56, 0.24, 0.04),
-		Vector3(0.0, h - 0.56, front_z + 1.35), screen_mat)
+		Vector3(0.0, h - 0.56, front_z + 1.35), daisy_mat)
 
 	# Gelbe Haltestangen & Decken-Lichtbaender im Fahrgastraum
 	var pole_count: int = clampi(int(l / 3.5), 2, 6)
@@ -488,27 +497,18 @@ func _build_passengers() -> void:
 		Color(0.24, 0.34, 0.52), Color(0.52, 0.22, 0.24),
 		Color(0.26, 0.44, 0.32), Color(0.36, 0.32, 0.44),
 	]
-	var head_mat: StandardMaterial3D = _mat("tv_pass_head", Color(0.84, 0.68, 0.56), 0.75)
 	var count: int = _rng.randi_range(2, 4)
 	for i: int in count:
 		var root := Node3D.new()
 		root.name = "Passenger_%d" % i
-		var torso := MeshInstance3D.new()
-		var cm := CapsuleMesh.new()
-		cm.radius = 0.21
-		cm.height = 0.68
-		torso.mesh = cm
-		torso.material_override = _mat("tv_pcoat_%d" % i, coats[i % coats.size()], 0.85)
-		torso.position = Vector3(0.0, 0.34, 0.0)
-		root.add_child(torso)
-		var hd := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.14
-		sm.height = 0.28
-		hd.mesh = sm
-		hd.material_override = head_mat
-		hd.position = Vector3(0.0, 0.78, 0.0)
-		root.add_child(hd)
+		var pass_mat: StandardMaterial3D = _mat("tv_pcoat_%d" % i, coats[i % coats.size()], 0.85)
+		var guest: Node3D = SharedMaterials.instantiate_glb(
+			"res://assets/models/generated/props/club_guest_fallback.glb")
+		if guest != null:
+			guest.scale = Vector3(0.85, 0.65, 0.85)
+			for mi: MeshInstance3D in guest.find_children("*", "MeshInstance3D", true, false):
+				mi.material_override = pass_mat
+			root.add_child(guest)
 		var sx: float = -body_size.x * 0.27 if i % 2 == 0 else body_size.x * 0.25
 		var sz: float = -body_size.z * 0.28 + float(i) * 1.9
 		root.position = Vector3(sx, 0.86, sz)
@@ -573,7 +573,12 @@ func _step_transit_motion(delta: float) -> void:
 	if rem_dist <= brake_dist + 4.0:
 		target_v = clampf(sqrt(maxf(2.0 * decel_rate * rem_dist, 0.0)), 1.8, cruise_speed)
 	var rate: float = accel_rate if target_v > current_speed else decel_rate
+	var prev_speed: float = current_speed
 	current_speed = move_toward(current_speed, target_v, rate * delta)
+	if _exterior_model != null and is_instance_valid(_exterior_model):
+		var accel_v: float = (current_speed - prev_speed) / maxf(delta, 0.001)
+		var target_pitch: float = clampf(accel_v * 0.0028, -0.022, 0.016)
+		_exterior_model.rotation.x = lerpf(_exterior_model.rotation.x, target_pitch, clampf(delta * 5.0, 0.0, 1.0))
 	segment_t = minf(segment_t + (current_speed * delta) / seg_len, 1.0)
 	var pos: Vector3 = pa.lerp(pb, segment_t)
 	if kind == Kind.BUS or kind == Kind.TRAM:

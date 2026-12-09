@@ -192,10 +192,9 @@ func _build_paths(root: Node3D, park: Dictionary, kind: String) -> void:
 	var d: float = float(park.get("size_z", 100))
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	var quad := PlaneMesh.new()
-	quad.size = Vector2(1, 1)
-	quad.orientation = PlaneMesh.FACE_Y
-	mm.mesh = quad
+	mm.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/floor_quad_y_unit.glb",
+		"", Vector3.ONE, false, false, true)
 	var transforms: Array[Transform3D] = []
 	match kind:
 		"freiflaeche":
@@ -324,12 +323,9 @@ func _build_water(root: Node3D, park: Dictionary) -> void:
 	var radius: float = float((water as Dictionary).get("radius_m", 40))
 	var mi := MeshInstance3D.new()
 	mi.name = "Water"
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = radius
-	cyl.bottom_radius = radius * 0.9
-	cyl.height = 0.12
-	cyl.radial_segments = 20
-	mi.mesh = cyl
+	mi.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/roads/ubahn_tunnel_tube.glb",
+		"", Vector3(radius, 0.12, radius), false, false, true)
 	mi.position = Vector3(0.0, 0.04, 0.0)
 	mi.material_override = _water_material()
 	root.add_child(mi)
@@ -357,19 +353,16 @@ func _build_lighting(root: Node3D, park: Dictionary) -> void:
 		"res://assets/props/street/Streetlight_Single.glb", 4.6, "park_lamp_glb")
 	var hat_modell: bool = lamp_mesh != null
 	if not hat_modell:
-		var pole := CylinderMesh.new()
-		pole.top_radius = 0.09
-		pole.bottom_radius = 0.13
-		pole.height = 4.6
-		pole.radial_segments = 5
-		lamp_mesh = pole
+		lamp_mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/props/lamp_far_lod.glb",
+			"", Vector3.ONE, false, false, true)
 	mm.mesh = lamp_mesh
 	mm.instance_count = anzahl
 	for i in anzahl:
 		var t: float = (float(i) + 0.5) / float(anzahl)
 		var xf := Transform3D()
 		xf.origin = Vector3((t - 0.5) * w * 0.86,
-			0.0 if hat_modell else 2.3, sin(t * PI * 2.0) * d * 0.3)
+			0.0, sin(t * PI * 2.0) * d * 0.3)
 		mm.set_instance_transform(i, xf)
 	var mi := MultiMeshInstance3D.new()
 	mi.name = "LampPoles"

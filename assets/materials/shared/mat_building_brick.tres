@@ -1,0 +1,17 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/bricks066_color.jpg" id="1_6t6bx"]
+[ext_resource type="Texture2D" path="res://assets/textures/bricks066_normalgl.jpg" id="2_cwfts"]
+[ext_resource type="Texture2D" path="res://assets/textures/bricks066_roughness.jpg" id="3_rnrjv"]
+
+[resource]
+resource_name = "mat_building_brick"
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.88, 0.78, 0.74, 1)
+albedo_texture = ExtResource("1_6t6bx")
+metallic_specular = 0.34
+roughness = 0.84
+roughness_texture = ExtResource("3_rnrjv")
+normal_enabled = true
+normal_scale = 0.95
+normal_texture = ExtResource("2_cwfts")

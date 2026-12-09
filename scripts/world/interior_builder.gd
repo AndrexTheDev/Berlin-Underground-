@@ -264,10 +264,10 @@ func _add_box(parent: Node3D, bmin: Vector3, bmax: Vector3, mat: Material,
 	var center: Vector3 = (bmin + bmax) * 0.5
 	var mi := MeshInstance3D.new()
 	mi.name = label
-	var bm := BoxMesh.new()
-	bm.size = size
-	bm.material = mat
-	mi.mesh = bm
+	mi.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", size, false, false, true)
+	mi.material_override = mat
 	mi.position = center
 	parent.add_child(mi)
 
@@ -287,15 +287,15 @@ func _add_facade_sign(body: Node3D, entry: Dictionary, height: float) -> void:
 		float(c_arr[2]) if c_arr.size() > 2 else 0.8)
 	var sign_mesh := MeshInstance3D.new()
 	sign_mesh.name = "EntranceSign"
-	var bm := BoxMesh.new()
-	bm.size = Vector3(2.4, 0.42, 0.14)
+	sign_mesh.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", Vector3(2.4, 0.42, 0.14), false, false, true)
 	var sm := StandardMaterial3D.new()
 	sm.albedo_color = col
 	sm.emission_enabled = true
 	sm.emission = col
 	sm.emission_energy_multiplier = 2.2
-	bm.material = sm
-	sign_mesh.mesh = bm
+	sign_mesh.material_override = sm
 	sign_mesh.position = Vector3(0.0, minf(height - 0.35, 2.75), 0.18)
 	body.add_child(sign_mesh)
 	PoiFacadeBuilder.decorate_facade(body, entry, height,

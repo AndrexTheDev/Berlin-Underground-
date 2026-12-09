@@ -23,6 +23,13 @@ const HAND_GLB_MAP := {
 	"joint": {"path": "res://assets/props/hand/joint_cone.glb", "pos": Vector3(0.0, 0.05, 0.045), "rot": Vector3.ZERO, "scale": 1.0},
 	"vodka_bottle": {"path": "res://assets/props/hand/vodka_bottle.glb", "pos": Vector3(0.0, 0.02, 0.02), "rot": Vector3.ZERO, "scale": 1.0},
 	"molotov": {"path": "res://assets/props/hand/molotov.glb", "pos": Vector3(0.0, 0.02, 0.02), "rot": Vector3.ZERO, "scale": 1.0},
+	"radio": {"path": "res://assets/models/generated/props/hand_radio_fb.glb", "pos": Vector3(0.0, 0.02, 0.02), "rot": Vector3.ZERO, "scale": 1.0},
+	"rolled_note": {"path": "res://assets/models/generated/props/hand_rolled_note.glb", "pos": Vector3(0.0, 0.05, 0.03), "rot": Vector3.ZERO, "scale": 1.0},
+	"pill_bag": {"path": "res://assets/models/generated/props/hand_pill_bag.glb", "pos": Vector3(0.0, 0.05, 0.02), "rot": Vector3.ZERO, "scale": 1.0},
+	"middle_finger": {"path": "res://assets/models/generated/props/hand_middle_finger.glb", "pos": Vector3(0.0, 0.04, 0.01), "rot": Vector3.ZERO, "scale": 0.9},
+	"torch": {"path": "res://assets/props/survival/Torch.glb", "pos": Vector3(0.0, 0.04, 0.02), "rot": Vector3.ZERO, "scale": 0.65},
+	"pistol": {"path": "res://assets/weapons/pistol.glb", "pos": Vector3(0.0, 0.06, 0.04), "rot": Vector3(0.0, PI, 0.0), "scale": 0.95},
+	"rifle": {"path": "res://assets/weapons/machinegun.glb", "pos": Vector3(0.0, 0.08, 0.14), "rot": Vector3(0.0, PI, 0.0), "scale": 0.95},
 }
 
 static var _cache: Dictionary = {}
@@ -95,25 +102,25 @@ static func _shared_mat(key: String, col: Color, emissive: bool = false) -> Stan
 	return mat
 
 
-static func _shared_box(key: String, size: Vector3) -> BoxMesh:
+static func _shared_box(key: String, size: Vector3) -> ArrayMesh:
 	var bkey: String = "box_%s" % key
 	if _cache.has(bkey):
-		return _cache[bkey] as BoxMesh
-	var m := BoxMesh.new()
-	m.size = size
+		return _cache[bkey] as ArrayMesh
+	var m: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", size, false, false, true)
 	_cache[bkey] = m
 	return m
 
 
-static func _shared_cyl(key: String, r_top: float, r_bot: float, h: float) -> CylinderMesh:
+static func _shared_cyl(key: String, r_top: float, r_bot: float, h: float) -> ArrayMesh:
 	var ckey: String = "cyl_%s" % key
 	if _cache.has(ckey):
-		return _cache[ckey] as CylinderMesh
-	var m := CylinderMesh.new()
-	m.top_radius = r_top
-	m.bottom_radius = r_bot
-	m.height = h
-	m.radial_segments = 8
+		return _cache[ckey] as ArrayMesh
+	var rad: float = maxf(r_top, r_bot)
+	var m: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/roads/ubahn_tunnel_tube.glb",
+		"", Vector3(rad, h, rad), false, false, true)
 	_cache[ckey] = m
 	return m
 

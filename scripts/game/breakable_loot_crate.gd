@@ -42,12 +42,12 @@ func setup_crate(p_table: String = "crate_street", p_hp: float = 35.0,
 		add_child(mi)
 	else:
 		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.72, 0.68, 0.72)
+		mi.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/props/loot_crate_fallback.glb",
+			"", Vector3(0.80, 1.05, 1.20), false, false, true)
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.58, 0.42, 0.24)
-		bm.material = mat
-		mi.mesh = bm
+		mi.material_override = mat
 		add_child(mi)
 
 

@@ -178,9 +178,10 @@ func _build_legs_rig() -> void:
 func _add_limb_box(parent: Node3D, bname: String, sz: Vector3, pos: Vector3, mat: Material) -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = bname
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
+	var is_cyl_limb: bool = bname.begins_with("Thigh") or bname.begins_with("Shin")
+	var glb_path: String = "res://assets/models/generated/props/unit_capsule_limb.glb" \
+		if is_cyl_limb else "res://assets/models/generated/buildings/unit_box_beveled.glb"
+	mi.mesh = SharedMaterials.load_glb_array_mesh(glb_path, "", sz, false, false, true)
 	mi.position = pos
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

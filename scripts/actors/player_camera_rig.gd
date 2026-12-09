@@ -48,6 +48,14 @@ var _idle_orbit_timer: float = 0.0
 var _active_vehicle_ref: Node3D = null
 var _parkour_tilt: float = 0.0
 var _parkour_dip: float = 0.0
+var _recoil_pitch: float = 0.0
+var _recoil_yaw: float = 0.0
+var _bob_phase: float = 0.0
+
+
+func trigger_recoil(pitch_rad: float = 0.028, yaw_rad: float = 0.008) -> void:
+	_recoil_pitch = clampf(_recoil_pitch + pitch_rad, -0.05, 0.14)
+	_recoil_yaw = clampf(_recoil_yaw + yaw_rad, -0.06, 0.06)
 
 
 func setup(owner_player: Node3D, pivot: Node3D, arm: SpringArm3D, cam: Camera3D) -> void:
@@ -190,7 +198,9 @@ func tick(delta: float, cur_vehicle: Node3D, action_id: String, action_k: float,
 	camera.position.y = damp(camera.position.y, target_shoulder.y, 0.06, delta)
 
 	var target_tilt: float = 0.0
-	var target_dip: float = 0.0
+	var spd: float = Vector2(float(player.get("velocity").x), float(player.get("velocity").z)).length()
+	var is_crouched: bool = bool(player.get("is_crouching")) if "is_crouching" in player else false
+	var target_dip: float = -0.52 if is_crouched else 0.0
 	if is_fp:
 		if action_id == "hood_slide":
 			var arc: float = sin(clampf(action_k, 0.0, 1.0) * PI)
@@ -210,12 +220,19 @@ func tick(delta: float, cur_vehicle: Node3D, action_id: String, action_k: float,
 			target_dip = -0.35 * sin(clampf(action_k, 0.0, 1.0) * PI)
 	_parkour_tilt = damp(_parkour_tilt, target_tilt, 0.05, delta)
 	_parkour_dip = damp(_parkour_dip, target_dip, 0.05, delta)
-	camera_pivot.position.y = FOOT_BASE_PIVOT_Y + _parkour_dip
+	_recoil_pitch = damp(_recoil_pitch, 0.0, 0.055, delta)
+	_recoil_yaw = damp(_recoil_yaw, 0.0, 0.055, delta)
+	var bob_y: float = 0.0
+	if spd > 1.4 and player.has_method("is_on_floor") and bool(player.call("is_on_floor")):
+		_bob_phase += delta * clampf(spd * 1.45, 5.0, 12.0)
+		bob_y = sin(_bob_phase) * (0.018 if is_fp else 0.009)
+	camera_pivot.position.y = FOOT_BASE_PIVOT_Y + _parkour_dip + bob_y
+	camera.rotation.x = _recoil_pitch
+	camera.rotation.y = _recoil_yaw
 	if absf(_parkour_tilt) > 0.001:
 		camera.rotation.z += _parkour_tilt
 
-	var base_fov: float = FOOT_FOVS[idx]
-	var spd: float = Vector2(float(player.get("velocity").x), float(player.get("velocity").z)).length()
+	var base_fov: float = FOOT_FOVS[idx] - (3.0 if is_crouched else 0.0)
 	var speed_boost: float = clampf((spd - 5.0) / 8.0, 0.0, 1.0) * 4.5
 	var desired_fov: float = base_fov + speed_boost + special_fov_add + sub_fov_add
 	camera.fov = damp(camera.fov, clampf(desired_fov, 60.0, 98.0), 0.08, delta)

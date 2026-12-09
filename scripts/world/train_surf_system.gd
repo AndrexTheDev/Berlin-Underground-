@@ -101,13 +101,15 @@ func _spawn_track_visuals(pts: PackedVector3Array, elevated: bool) -> void:
 		if len_m < 1.0:
 			continue
 		var mid: Vector3 = (a + b) * 0.5
+		var deck_size := Vector3(4.2 if elevated else 2.4, 0.55 if elevated else 0.08, len_m)
 		var deck := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(4.2 if elevated else 2.4, 0.55 if elevated else 0.08, len_m)
-		deck.mesh = box
-		deck.material_override = pillar_mat if elevated else rail_mat
+		deck.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/roads/viaduct_deck_segment.glb" if elevated \
+				else "res://assets/models/generated/roads/tram_track_bed.glb",
+			"", Vector3.ONE, false, true, true)
 		deck.position = mid - Vector3(0.0, 0.35 if elevated else 0.02, 0.0)
 		deck.look_at_from_position(deck.position, b - Vector3(0.0, 0.35 if elevated else 0.02, 0.0), Vector3.UP)
+		deck.scale = deck_size
 		add_child(deck)
 		if elevated:
 			var body := StaticBody3D.new()
@@ -115,10 +117,10 @@ func _spawn_track_visuals(pts: PackedVector3Array, elevated: bool) -> void:
 			body.collision_mask = 0
 			var cs := CollisionShape3D.new()
 			var bshape := BoxShape3D.new()
-			bshape.size = box.size
+			bshape.size = deck_size
 			cs.shape = bshape
 			body.add_child(cs)
-			body.transform = deck.transform
+			body.transform = Transform3D(deck.transform.basis.orthonormalized(), deck.position)
 			add_child(body)
 			var steps: int = maxi(int(len_m / 28.0), 1)
 			for s: int in steps:
@@ -133,11 +135,12 @@ func _spawn_track_visuals(pts: PackedVector3Array, elevated: bool) -> void:
 						add_child(pil_inst)
 						continue
 				var pil := MeshInstance3D.new()
-				var pbox := BoxMesh.new()
-				pbox.size = Vector3(1.4, pt.y, 1.4)
-				pil.mesh = pbox
+				pil.mesh = SharedMaterials.load_glb_array_mesh(
+					"res://assets/models/generated/buildings/unit_box_beveled.glb",
+					"", Vector3.ONE, false, true, true)
 				pil.material_override = pillar_mat
 				pil.position = Vector3(pt.x, pt.y * 0.5 - 0.3, pt.z)
+				pil.scale = Vector3(1.4, pt.y, 1.4)
 				add_child(pil)
 		if _track_scene != null:
 			var t_steps: int = maxi(int(len_m / 12.0), 1)
@@ -170,14 +173,10 @@ func _spawn_boarding_platform(pos: Vector3, title: String) -> void:
 	cs.position = Vector3(0.0, 0.22, 0.0)
 	body.add_child(cs)
 	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = bx.size
-	mi.mesh = bm
+	mi.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/roads/tram_boarding_platform.glb",
+		"", Vector3.ONE, false, true, true)
 	mi.position = cs.position
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.28, 0.30, 0.33)
-	mat.roughness = 0.85
-	mi.material_override = mat
 	body.add_child(mi)
 	var lbl := Label3D.new()
 	lbl.text = title + "\n(Springe / [E] aufs Tram-Dach!)"
@@ -196,9 +195,6 @@ func _spawn_viaduct_station(pos: Vector3, title: String) -> void:
 	root.collision_layer = 1
 	root.collision_mask = 0
 	root.position = pos
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.32, 0.34, 0.38)
-	mat.roughness = 0.84
 	# Bahnsteig auf y=5.3 m + schraege Lauf-Rampe von Boden y=0 auf y=5.3 m!
 	var plat_cs := CollisionShape3D.new()
 	var plat_bx := BoxShape3D.new()
@@ -207,11 +203,10 @@ func _spawn_viaduct_station(pos: Vector3, title: String) -> void:
 	plat_cs.position = Vector3(0.0, 5.2, 0.0)
 	root.add_child(plat_cs)
 	var plat_mi := MeshInstance3D.new()
-	var plat_bm := BoxMesh.new()
-	plat_bm.size = plat_bx.size
-	plat_mi.mesh = plat_bm
+	plat_mi.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/roads/sbahn_viaduct_station.glb",
+		"", Vector3.ONE, false, true, true)
 	plat_mi.position = plat_cs.position
-	plat_mi.material_override = mat
 	root.add_child(plat_mi)
 
 	var ramp_cs := CollisionShape3D.new()
@@ -222,11 +217,10 @@ func _spawn_viaduct_station(pos: Vector3, title: String) -> void:
 	ramp_cs.rotation = Vector3(-0.36, 0.0, 0.0)
 	root.add_child(ramp_cs)
 	var ramp_mi := MeshInstance3D.new()
-	var ramp_bm := BoxMesh.new()
-	ramp_bm.size = ramp_bx.size
-	ramp_mi.mesh = ramp_bm
+	ramp_mi.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/roads/sbahn_access_ramp.glb",
+		"", Vector3.ONE, false, true, true)
 	ramp_mi.transform = ramp_cs.transform
-	ramp_mi.material_override = mat
 	root.add_child(ramp_mi)
 
 	var lbl := Label3D.new()
@@ -263,10 +257,10 @@ func _spawn_train(line_name: String, pts: PackedVector3Array, car_count: int,
 				car.add_child(vis)
 		else:
 			var box := MeshInstance3D.new()
-			var bm := BoxMesh.new()
-			bm.size = Vector3(1.25 * scale_f, 1.6 * scale_f, 2.6 * scale_f)
-			box.mesh = bm
-			box.position = Vector3(0.0, 0.8 * scale_f, 0.0)
+			box.mesh = SharedMaterials.load_glb_array_mesh(
+				"res://assets/models/generated/vehicles/train_car_fallback.glb",
+				"", Vector3.ONE, false, true, true)
+			box.scale = Vector3.ONE * scale_f
 			car.add_child(box)
 
 		# Begehbare Dach-Kollision (`StaticBody3D` ohne sync_to_physics overhead).

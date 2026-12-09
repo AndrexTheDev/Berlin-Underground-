@@ -258,25 +258,21 @@ func _build_gear_node(kind: String, tint_arr: Variant) -> Node3D:
 
 
 func _gear_mesh(kind: String) -> Mesh:
-	var box := BoxMesh.new()
-	match kind:
-		"cap":
-			box.size = Vector3(0.22, 0.08, 0.28)
-		"beanie":
-			box.size = Vector3(0.23, 0.12, 0.23)
-		"mask":
-			box.size = Vector3(0.24, 0.24, 0.24)
-		"glasses":
-			box.size = Vector3(0.19, 0.045, 0.06)
-		"backpack":
-			box.size = Vector3(0.30, 0.38, 0.18)
-		"duffel":
-			box.size = Vector3(0.36, 0.26, 0.26)
-		"vest":
-			box.size = Vector3(0.36, 0.36, 0.22)
-		_:
-			box.size = Vector3(0.16, 0.16, 0.16)
-	return box
+	const FB_MAP := {
+		"cap": "res://assets/models/generated/props/wardrobe_cap_fb.glb",
+		"beanie": "res://assets/models/generated/props/wardrobe_cap_fb.glb",
+		"mask": "res://assets/models/generated/props/wardrobe_cap_fb.glb",
+		"glasses": "res://assets/models/generated/props/wardrobe_glasses_fb.glb",
+		"backpack": "res://assets/models/generated/props/wardrobe_backpack_fb.glb",
+		"duffel": "res://assets/models/generated/props/wardrobe_backpack_fb.glb",
+		"vest": "res://assets/models/generated/props/wardrobe_vest_fb.glb",
+	}
+	if FB_MAP.has(kind):
+		return SharedMaterials.load_glb_array_mesh(
+			String(FB_MAP[kind]), "", Vector3.ONE, false, false, true)
+	return SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/unit_box_beveled.glb",
+		"", Vector3(0.16, 0.16, 0.16), false, false, true)
 
 
 func _gear_offset(kind: String) -> Vector3:

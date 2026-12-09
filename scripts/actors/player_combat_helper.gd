@@ -117,10 +117,9 @@ static func hurl_body(owner_node: Node3D, from: Vector3, target: Vector3,
 				hat_grenade = true
 	if not hat_grenade:
 		var mesh_instance := MeshInstance3D.new()
-		var sphere := SphereMesh.new()
-		sphere.radius = 0.14
-		sphere.height = 0.28
-		mesh_instance.mesh = sphere
+		mesh_instance.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/props/unit_sphere_faceted.glb",
+			"", Vector3.ONE * 0.28, false, false, true)
 		body.add_child(mesh_instance)
 	body.collision_layer = 1 << 4
 	body.collision_mask = (1 << 0) | (1 << 1) | (1 << 2)
@@ -203,12 +202,9 @@ static func on_substance_consumed(player: Node3D, res: Dictionary) -> void:
 static func _spawn_smoke_puff(player: Node3D) -> void:
 	var host: Node = player.get_parent() if player.get_parent() != null else player
 	var puff := MeshInstance3D.new()
-	var sph := SphereMesh.new()
-	sph.radius = 0.16
-	sph.height = 0.32
-	sph.radial_segments = 8
-	sph.rings = 4
-	puff.mesh = sph
+	puff.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/smoke_puff_icosphere.glb",
+		"", Vector3.ONE, false, false, true)
 	var mat := StandardMaterial3D.new()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_color = Color(0.84, 0.86, 0.88, 0.42)
@@ -240,42 +236,11 @@ static func _build_toolgun_viewmodel() -> Node3D:
 				inst.scale = Vector3.ONE * 1.15
 				root.add_child(inst)
 				return root
-	var body_m := StandardMaterial3D.new()
-	body_m.albedo_color = Color(0.22, 0.25, 0.30)
-	body_m.metallic = 0.65
-	body_m.roughness = 0.35
-	var glow_m := StandardMaterial3D.new()
-	glow_m.albedo_color = Color(0.24, 0.85, 1.0)
-	glow_m.emission_enabled = true
-	glow_m.emission = Color(0.18, 0.82, 1.0)
-	glow_m.emission_energy_multiplier = 2.6
-
-	var chassis := MeshInstance3D.new()
-	var cbox := BoxMesh.new()
-	cbox.size = Vector3(0.08, 0.11, 0.34)
-	chassis.mesh = cbox
-	chassis.material_override = body_m
-	chassis.position = Vector3(0.0, 0.0, 0.05)
-	root.add_child(chassis)
-
-	var core := MeshInstance3D.new()
-	var csph := SphereMesh.new()
-	csph.radius = 0.042
-	csph.height = 0.084
-	core.mesh = csph
-	core.material_override = glow_m
-	core.position = Vector3(0.0, 0.02, 0.21)
-	root.add_child(core)
-
-	for idx: int in 3:
-		var ang: float = float(idx) * TAU / 3.0
-		var prong := MeshInstance3D.new()
-		var pbox := BoxMesh.new()
-		pbox.size = Vector3(0.016, 0.016, 0.12)
-		prong.mesh = pbox
-		prong.material_override = glow_m
-		prong.position = Vector3(cos(ang) * 0.045, sin(ang) * 0.045 + 0.015, 0.26)
-		root.add_child(prong)
+	var fb_tool: Node3D = SharedMaterials.instantiate_glb(
+		"res://assets/models/generated/props/toolgun_fallback.glb")
+	if fb_tool != null:
+		fb_tool.name = "ToolgunFallback"
+		root.add_child(fb_tool)
 	return root
 
 

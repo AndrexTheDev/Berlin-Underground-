@@ -50,12 +50,12 @@ func setup_pickup(p_prototype_id: String, p_count: int = 1) -> void:
 		_visual.add_child(mi)
 	else:
 		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.24, 0.16, 0.24)
+		mi.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/props/loot_crate_fallback.glb",
+			"", Vector3(0.27, 0.25, 0.40), false, false, true)
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = tint
-		bm.material = mat
-		mi.mesh = bm
+		mi.material_override = mat
 		_visual.add_child(mi)
 
 

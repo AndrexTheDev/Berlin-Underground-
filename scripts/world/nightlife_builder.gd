@@ -286,12 +286,12 @@ func _build_shell(body: StaticBody3D, size: Vector3, height: float,
 ## Clubnamen als Textur-freier Fläche — spart einen Draw-Call pro Zeichen.
 ## Der NAME steht im HUD und in der Interaktion; hier zählt die Silhouette.
 func _build_sign(body: StaticBody3D, venue: Dictionary, size: Vector3,
-		height: float) -> void:
+		_height: float) -> void:
 	var color := _venue_color(venue)
 	var sign_mesh := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(minf(size.x * 0.8, 9.0), 1.1, 0.18)
-	sign_mesh.mesh = box
+	sign_mesh.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", Vector3(minf(size.x * 0.8, 9.0), 1.1, 0.18), false, false, true)
 	sign_mesh.position = Vector3(0, _door_height() + 1.1, size.z * 0.5 + 0.1)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color
@@ -710,9 +710,9 @@ func _box(parent: Node3D, size: Vector3, offset: Vector3, mat: Material,
 		kind: String) -> void:
 	var mesh := MeshInstance3D.new()
 	mesh.name = kind
-	var box := BoxMesh.new()
-	box.size = size
-	mesh.mesh = box
+	mesh.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", size, false, false, true)
 	mesh.position = offset
 	mesh.material_override = mat
 	parent.add_child(mesh)

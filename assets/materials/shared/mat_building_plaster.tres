@@ -1,0 +1,17 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/ground037_color.jpg" id="1_bvpyd"]
+[ext_resource type="Texture2D" path="res://assets/textures/ground037_normalgl.jpg" id="2_g564w"]
+[ext_resource type="Texture2D" path="res://assets/textures/ground037_roughness.jpg" id="3_tubw4"]
+
+[resource]
+resource_name = "mat_building_plaster"
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.92, 0.88, 0.82, 1)
+albedo_texture = ExtResource("1_bvpyd")
+metallic_specular = 0.3
+roughness = 0.86
+roughness_texture = ExtResource("3_tubw4")
+normal_enabled = true
+normal_scale = 0.65
+normal_texture = ExtResource("2_g564w")

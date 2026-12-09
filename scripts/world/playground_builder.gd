@@ -55,9 +55,9 @@ static func build_playground_into(parent: Node3D, world_center: Vector3,
 	# Sandkasten-Bodenflaeche
 	var pad := MeshInstance3D.new()
 	pad.name = "SandSurface"
-	var pm := BoxMesh.new()
-	pm.size = Vector3(16.0, 0.08, 12.0)
-	pad.mesh = pm
+	pad.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", Vector3(16.0, 0.08, 12.0), false, false, true)
 	pad.material_override = _mat("pg_sand", Color(0.76, 0.66, 0.44), 0.96, 0.0)
 	pad.position = Vector3(0.0, 0.04, 0.0)
 	pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -116,19 +116,17 @@ static func _build_swing_set(root: Node3D, local_pos: Vector3) -> void:
 		seat.add_child(scs)
 
 		var smi := MeshInstance3D.new()
-		var sbm := BoxMesh.new()
-		sbm.size = sbx.size
-		smi.mesh = sbm
+		smi.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/props/playground_swing_seat.glb",
+			"", Vector3.ONE, false, true, true)
 		smi.material_override = seat_m
 		seat.add_child(smi)
 
 		for cx: float in [-0.30, 0.30]:
 			var chain := MeshInstance3D.new()
-			var cbm := CylinderMesh.new()
-			cbm.top_radius = 0.018
-			cbm.bottom_radius = 0.018
-			cbm.height = 2.48
-			chain.mesh = cbm
+			chain.mesh = SharedMaterials.load_glb_array_mesh(
+				"res://assets/models/generated/props/playground_chain_rod.glb",
+				"", Vector3.ONE, false, false, true)
 			chain.material_override = chain_m
 			chain.position = Vector3(cx, 1.24, 0.0)
 			seat.add_child(chain)
@@ -197,16 +195,16 @@ static func _build_seesaw(root: Node3D, local_pos: Vector3) -> void:
 		plank.add_child(glb)
 	else:
 		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = bx.size
-		mi.mesh = bm
+		mi.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/buildings/wall_box_uv01.glb",
+			"", bx.size, false, false, true)
 		mi.material_override = _mat("pg_plank", Color(0.92, 0.62, 0.14), 0.68, 0.08)
 		plank.add_child(mi)
 		for hx: float in [-1.9, 1.9]:
 			var seat_box := MeshInstance3D.new()
-			var sbm := BoxMesh.new()
-			sbm.size = Vector3(0.45, 0.18, 0.48)
-			seat_box.mesh = sbm
+			seat_box.mesh = SharedMaterials.load_glb_array_mesh(
+				"res://assets/models/generated/buildings/wall_box_uv01.glb",
+				"", Vector3(0.45, 0.18, 0.48), false, false, true)
 			seat_box.material_override = _mat("pg_handle", Color(0.86, 0.20, 0.18), 0.5, 0.2)
 			seat_box.position = Vector3(hx, 0.15, 0.0)
 			plank.add_child(seat_box)
@@ -274,12 +272,9 @@ static func _build_carousel(root: Node3D, local_pos: Vector3) -> void:
 		disc.add_child(car_vis)
 	else:
 		var mi := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 1.85
-		cm.bottom_radius = 1.85
-		cm.height = 0.16
-		cm.radial_segments = 16
-		mi.mesh = cm
+		mi.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/roads/ubahn_tunnel_tube.glb",
+			"", Vector3(1.85, 0.16, 1.85), false, false, true)
 		mi.material_override = _mat("pg_carousel", Color(0.22, 0.72, 0.46), 0.55, 0.15)
 		disc.add_child(mi)
 
@@ -287,11 +282,9 @@ static func _build_carousel(root: Node3D, local_pos: Vector3) -> void:
 		for ri: int in 4:
 			var ang: float = float(ri) * PI * 0.5
 			var post := MeshInstance3D.new()
-			var pbm := CylinderMesh.new()
-			pbm.top_radius = 0.045
-			pbm.bottom_radius = 0.045
-			pbm.height = 0.95
-			post.mesh = pbm
+			post.mesh = SharedMaterials.load_glb_array_mesh(
+				"res://assets/models/generated/roads/ubahn_tunnel_tube.glb",
+				"", Vector3(0.045, 0.95, 0.045), false, false, true)
 			post.material_override = bar_m
 			post.position = Vector3(cos(ang) * 1.45, 0.52, sin(ang) * 1.45)
 			disc.add_child(post)
@@ -337,11 +330,9 @@ static func build_bouncer_pad(parent: Node3D, local_pos: Vector3) -> StaticBody3
 		pad.add_child(glb)
 	else:
 		var mi := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 1.05
-		cm.bottom_radius = 1.15
-		cm.height = 0.32
-		mi.mesh = cm
+		mi.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/roads/ubahn_tunnel_tube.glb",
+			"", Vector3(1.10, 0.32, 1.10), false, false, true)
 		mi.material_override = _mat("pg_bounce", Color(0.95, 0.24, 0.56), 0.4, 0.15)
 		mi.position = Vector3(0.0, 0.16, 0.0)
 		pad.add_child(mi)
@@ -428,9 +419,9 @@ static func _add_frame_box(body: StaticBody3D, sz: Vector3, pos: Vector3,
 	body.add_child(cs)
 	if with_visual:
 		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = sz
-		mi.mesh = bm
+		mi.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/buildings/wall_box_uv01.glb",
+			"", sz, false, false, true)
 		mi.material_override = mat
 		mi.position = pos
 		mi.rotation = rot

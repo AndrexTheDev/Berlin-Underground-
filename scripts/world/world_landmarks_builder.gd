@@ -48,25 +48,33 @@ static func _mat(key: String, col: Color, rough: float = 0.85,
 	return m
 
 
-static func _box_mesh(key: String, size: Vector3) -> BoxMesh:
+static func _box_mesh(key: String, size: Vector3) -> ArrayMesh:
 	if _meshes.has(key):
-		return _meshes[key] as BoxMesh
-	var bm := BoxMesh.new()
-	bm.size = size
-	_meshes[key] = bm
-	return bm
+		return _meshes[key] as ArrayMesh
+	var am: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", size, false, false, true)
+	_meshes[key] = am
+	return am
 
 
-static func _cyl_mesh(key: String, r_top: float, r_bot: float, h: float) -> CylinderMesh:
+static func _cyl_mesh(key: String, r_top: float, r_bot: float, h: float) -> ArrayMesh:
 	if _meshes.has(key):
-		return _meshes[key] as CylinderMesh
-	var cm := CylinderMesh.new()
-	cm.top_radius = r_top
-	cm.bottom_radius = r_bot
-	cm.height = h
-	cm.radial_segments = 10
-	_meshes[key] = cm
-	return cm
+		return _meshes[key] as ArrayMesh
+	var rad: float = maxf(r_top, r_bot)
+	var am: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/roads/ubahn_tunnel_tube.glb",
+		"", Vector3(rad, h, rad), false, false, true)
+	_meshes[key] = am
+	return am
+
+
+static func _glb_mesh(key: String, path: String, scl: Vector3 = Vector3.ONE) -> ArrayMesh:
+	if _meshes.has(key):
+		return _meshes[key] as ArrayMesh
+	var am: ArrayMesh = SharedMaterials.load_glb_array_mesh(path, "", scl, false, false, true)
+	_meshes[key] = am
+	return am
 
 
 static func build_for_chunk(chunk_node: Node3D, coord: Vector2i,
@@ -274,8 +282,10 @@ static func build_treehouse_at(parent: Node3D, local_pos: Vector3, yaw: float = 
 	var tin := _mat("th_tin", Color(0.34, 0.42, 0.36), 0.72, 0.30, "panel")
 
 	# Stuetzender grosser Parkbaum + Krone
-	_add_solid_cyl(th, "Trunk", 0.48, 0.62, 6.2, bark, Vector3(-1.35, 3.1, -1.2))
-	_add_box_mesh(th, "CanopyMain", _box_mesh("th_canopy", Vector3(5.6, 2.6, 5.4)),
+	_add_solid_cyl(th, "Trunk", 0.48, 0.62, 6.2, bark, Vector3(-1.35, 3.1, -1.2),
+		"res://assets/models/generated/props/landmark_tree_trunk.glb")
+	_add_box_mesh(th, "CanopyMain",
+		_glb_mesh("th_canopy", "res://assets/models/generated/props/landmark_tree_canopy.glb"),
 		leaf, Vector3(-0.8, 6.3, -0.8), Vector3(0.04, 0.35, -0.05))
 	# Plattform in 3.2 m Hoehe + 4 Eckpfosten
 	_add_solid_box(th, "Deck", Vector3(3.4, 0.22, 3.4), wood, Vector3(0.0, 3.2, 0.0))
@@ -326,7 +336,8 @@ static func _attach_treehouse_crate(th: Node3D, local_pos: Vector3) -> void:
 	cs.position = Vector3(0.0, 0.24, 0.0)
 	crate.add_child(cs)
 	var mi := MeshInstance3D.new()
-	mi.mesh = _box_mesh("th_crate", Vector3(0.68, 0.48, 0.52))
+	mi.mesh = _glb_mesh("th_crate", "res://assets/models/generated/props/loot_crate_fallback.glb",
+		Vector3(0.76, 0.74, 0.86))
 	mi.material_override = _mat("th_crate_mat", Color(0.50, 0.34, 0.16), 0.78, 0.0, "plaster")
 	mi.position = Vector3(0.0, 0.24, 0.0)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -457,7 +468,8 @@ static func build_junk_pile(parent: Node3D, local_pos: Vector3, yaw: float) -> N
 	_place_prop_glb(pile,
 		"res://assets/props/berlin_city/retro_urban/detail-dumpster-open.glb",
 		Vector3(1.4, 0.0, -0.35), Vector3(0.0, -0.4, 0.0), Vector3.ONE * 2.5)
-	_add_solid_cyl(pile, "TireStack", 0.38, 0.38, 0.56, tire_mat, Vector3(1.15, 0.28, 0.45))
+	_add_solid_cyl(pile, "TireStack", 0.38, 0.38, 0.56, tire_mat, Vector3(1.15, 0.28, 0.45),
+		"res://assets/models/generated/props/tire_stack.glb")
 	return pile
 
 
@@ -517,7 +529,8 @@ static func build_fernsehturm(parent: Node3D, local_pos: Vector3) -> Node3D:
 	if not placed:
 		_add_solid_cyl(turm, "FernsehturmShaftFB", 5.2, 7.0, 210.0,
 			_mat("turm_conc", Color(0.76, 0.77, 0.78), 0.78, 0.05, "plaster"),
-			Vector3(0.0, 105.0, 0.0))
+			Vector3(0.0, 105.0, 0.0),
+			"res://assets/models/generated/props/fernsehturm_fallback.glb", true)
 	return turm
 
 
@@ -548,37 +561,8 @@ static func _place_prop_glb(parent: Node3D, path: String, pos: Vector3,
 
 
 static func _ladder_mesh() -> ArrayMesh:
-	if _meshes.has("th_ladder_combined"):
-		return _meshes["th_ladder_combined"] as ArrayMesh
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for lx: float in [-0.32, 0.32]:
-		_append_box_tris(st, Vector3(lx, 1.72, 1.76), Vector3(0.08, 3.45, 0.08))
-	for r_i: int in range(8):
-		var ry: float = 0.38 + float(r_i) * 0.38
-		_append_box_tris(st, Vector3(0.0, ry, 1.76 - ry * 0.07), Vector3(0.62, 0.06, 0.06))
-	st.generate_normals()
-	var am: ArrayMesh = st.commit()
-	_meshes["th_ladder_combined"] = am
-	return am
-
-
-static func _append_box_tris(st: SurfaceTool, center: Vector3, size: Vector3) -> void:
-	var h: Vector3 = size * 0.5
-	var v: Array[Vector3] = [
-		center + Vector3(-h.x, -h.y, -h.z), center + Vector3(h.x, -h.y, -h.z),
-		center + Vector3(h.x, h.y, -h.z), center + Vector3(-h.x, h.y, -h.z),
-		center + Vector3(-h.x, -h.y, h.z), center + Vector3(h.x, -h.y, h.z),
-		center + Vector3(h.x, h.y, h.z), center + Vector3(-h.x, h.y, h.z),
-	]
-	var faces: Array[Array] = [
-		[0, 2, 1, 0, 3, 2], [4, 5, 6, 4, 6, 7],
-		[0, 1, 5, 0, 5, 4], [2, 3, 7, 2, 7, 6],
-		[0, 4, 7, 0, 7, 3], [1, 2, 6, 1, 6, 5],
-	]
-	for f: Array in faces:
-		for idx: int in f:
-			st.add_vertex(v[idx])
+	return _glb_mesh("th_ladder_combined",
+		"res://assets/models/generated/props/landmark_ladder_unit.glb")
 
 
 static func _add_box_mesh(parent: Node3D, node_name: String, mesh: Mesh,
@@ -619,7 +603,8 @@ static func _add_solid_box(parent: Node3D, node_name: String, size: Vector3,
 
 
 static func _add_solid_cyl(parent: Node3D, node_name: String, r_top: float,
-		r_bot: float, h: float, mat: Material, pos: Vector3) -> void:
+		r_bot: float, h: float, mat: Material, pos: Vector3,
+		glb_path: String = "", unit_scale: bool = false) -> void:
 	var sb := StaticBody3D.new()
 	sb.name = node_name
 	sb.position = pos
@@ -632,10 +617,15 @@ static func _add_solid_cyl(parent: Node3D, node_name: String, r_top: float,
 	cs.shape = cyl
 	sb.add_child(cs)
 	var mi := MeshInstance3D.new()
-	mi.mesh = _cyl_mesh("%s_%.2f_%.2f" % [node_name, r_top, h], r_top, r_bot, h)
+	if glb_path != "":
+		mi.mesh = _glb_mesh("%s_glb" % node_name, glb_path)
+		if unit_scale:
+			mi.position = Vector3(0.0, -h * 0.5, 0.0)
+	else:
+		mi.mesh = _cyl_mesh("%s_%.2f_%.2f" % [node_name, r_top, h], r_top, r_bot, h)
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.visibility_range_end = 95.0
+	mi.visibility_range_end = 1800.0 if unit_scale else 95.0
 	sb.add_child(mi)
 	parent.add_child(sb)
 

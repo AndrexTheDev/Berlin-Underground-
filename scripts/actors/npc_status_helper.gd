@@ -38,12 +38,12 @@ static func ensure_hogtie_visual(actor: Node3D, show: bool) -> void:
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.72, 0.56, 0.32)
 		mat.roughness = 0.85
+		var rope_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/props/player_hogtie_rope.glb",
+			"", Vector3.ONE, false, false, true)
 		for y_off: float in [0.18, 0.42]:
 			var band := MeshInstance3D.new()
-			var tor := TorusMesh.new()
-			tor.inner_radius = 0.16
-			tor.outer_radius = 0.23
-			band.mesh = tor
+			band.mesh = rope_mesh
 			band.position = Vector3(0.0, y_off, 0.0)
 			band.material_override = mat
 			wrap.add_child(band)

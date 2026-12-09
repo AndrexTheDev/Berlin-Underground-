@@ -44,50 +44,10 @@ func _build_visual_and_shape() -> void:
 				_spikes_root.add_child(inst)
 				return
 
-	var rail_mat := StandardMaterial3D.new()
-	rail_mat.albedo_color = Color(0.14, 0.15, 0.17)
-	rail_mat.roughness = 0.65
-	rail_mat.metallic = 0.45
-
-	var cap_mat := StandardMaterial3D.new()
-	cap_mat.albedo_color = Color(0.95, 0.78, 0.08)
-	cap_mat.emission_enabled = true
-	cap_mat.emission = Color(0.95, 0.65, 0.05)
-	cap_mat.emission_energy_multiplier = 0.75
-
-	var spike_mat := StandardMaterial3D.new()
-	spike_mat.albedo_color = Color(0.80, 0.84, 0.88)
-	spike_mat.metallic = 0.90
-	spike_mat.roughness = 0.22
-
-	var rail := MeshInstance3D.new()
-	var rm := BoxMesh.new()
-	rm.size = Vector3(4.6, 0.06, 0.26)
-	rail.mesh = rm
-	rail.position = Vector3(0.0, 0.03, 0.0)
-	rail.material_override = rail_mat
-	_spikes_root.add_child(rail)
-
-	for sx: float in [-2.28, 2.28]:
-		var cap := MeshInstance3D.new()
-		var cm := BoxMesh.new()
-		cm.size = Vector3(0.24, 0.11, 0.34)
-		cap.mesh = cm
-		cap.position = Vector3(sx, 0.055, 0.0)
-		cap.material_override = cap_mat
-		_spikes_root.add_child(cap)
-
-	var spike_mesh := CylinderMesh.new()
-	spike_mesh.top_radius = 0.005
-	spike_mesh.bottom_radius = 0.022
-	spike_mesh.height = 0.14
-	spike_mesh.radial_segments = 6
-	for idx: int in range(15):
-		var sp := MeshInstance3D.new()
-		sp.mesh = spike_mesh
-		sp.position = Vector3(-2.05 + float(idx) * (4.1 / 14.0), 0.11, 0.0)
-		sp.material_override = spike_mat
-		_spikes_root.add_child(sp)
+	var fb: Node3D = SharedMaterials.instantiate_glb(
+		"res://assets/models/generated/props/police_spike_strip_fb.glb")
+	if fb != null:
+		_spikes_root.add_child(fb)
 
 
 func _on_body_entered(body: Node3D) -> void:
@@ -192,28 +152,10 @@ static func spawn_roadblock(host: Node, player: Node3D, rng: RandomNumberGenerat
 					ki.scale = Vector3.ONE * 8.5
 					rb.add_child(ki)
 	if not placed_glb:
-		var bar := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(7.0, 0.95, 0.45)
-		bar.mesh = bm
-		bar.position = Vector3(0.0, 0.52, 0.0)
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.14, 0.28, 0.76)
-		mat.roughness = 0.45
-		bar.material_override = mat
-		rb.add_child(bar)
-		var stripe := MeshInstance3D.new()
-		var sm := BoxMesh.new()
-		sm.size = Vector3(7.04, 0.22, 0.48)
-		stripe.mesh = sm
-		stripe.position = Vector3(0.0, 0.66, 0.0)
-		var smat := StandardMaterial3D.new()
-		smat.albedo_color = Color(0.95, 0.96, 0.98)
-		smat.emission_enabled = true
-		smat.emission = Color(0.18, 0.48, 1.0)
-		smat.emission_energy_multiplier = 1.4
-		stripe.material_override = smat
-		rb.add_child(stripe)
+		var fb_rb: Node3D = SharedMaterials.instantiate_glb(
+			"res://assets/models/generated/props/police_roadblock_fb.glb")
+		if fb_rb != null:
+			rb.add_child(fb_rb)
 	if ResourceLoader.exists(barrier_glb):
 		var fps: PackedScene = load(barrier_glb) as PackedScene
 		if fps != null:

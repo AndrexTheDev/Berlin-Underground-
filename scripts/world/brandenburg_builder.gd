@@ -116,9 +116,9 @@ static func _build_meadow_ground(chunk_root: Node3D, coord: Vector2i,
 		_world_origin: Vector3, size: float) -> void:
 	var ground := MeshInstance3D.new()
 	ground.name = "BrandenburgGround"
-	var pl := PlaneMesh.new()
-	pl.size = Vector2(size, size)
-	ground.mesh = pl
+	ground.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/floor_quad_y_unit.glb",
+		"", Vector3(size, 1.0, size), false, false, true)
 	var gmat := StandardMaterial3D.new()
 	gmat.albedo_color = Color(0.24, 0.34, 0.16) if ((coord.x + coord.y) % 2 == 0) \
 		else Color(0.27, 0.36, 0.18)
@@ -130,9 +130,9 @@ static func _build_meadow_ground(chunk_root: Node3D, coord: Vector2i,
 	# Maerkischer Sand-Feldweg durch den Chunk
 	var road := MeshInstance3D.new()
 	road.name = "CountryTrack"
-	var rpl := PlaneMesh.new()
-	rpl.size = Vector2(6.5, size)
-	road.mesh = rpl
+	road.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/floor_quad_y_unit.glb",
+		"", Vector3(6.5, 1.0, size), false, false, true)
 	road.position = Vector3(0.0, 0.02, 0.0)
 	var rmat := StandardMaterial3D.new()
 	rmat.albedo_color = Color(0.46, 0.39, 0.27)

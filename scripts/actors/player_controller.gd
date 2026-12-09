@@ -93,6 +93,8 @@ var _player_action: String = ""
 var _player_action_t: float = 0.0
 var _player_action_dur: float = 0.0
 var _player_speech: NpcSpeechBubble = null
+var anim_ctrl: PlayerAnimationController = null
+var is_crouching: bool = false
 
 
 func _ready() -> void:
@@ -174,15 +176,16 @@ func _build_body() -> void:
 	if cm != null and not figur.is_empty():
 		_spieler_modell = cm.call("instance", _modell_root, figur, null)
 		geladen = _spieler_modell != null and _spieler_modell.ist_bereit()
-	# Kein Modell im Repo (Thin-Repo): Kapsel als sichtbarer Rueckfall.
+	if geladen:
+		anim_ctrl = PlayerAnimationController.new()
+		anim_ctrl.setup(_spieler_modell)
+	# Kein Modell im Repo (Thin-Repo): Fallback-Figur statt Kapsel.
 	if not geladen:
 		var mesh := MeshInstance3D.new()
 		_body_mesh = mesh
-		var cap := CapsuleMesh.new()
-		cap.radius = 0.36
-		cap.height = 1.8
-		mesh.mesh = cap
-		mesh.position = Vector3(0, 0.9, 0)
+		mesh.mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/props/club_guest_fallback.glb",
+			"", Vector3(1.0, 1.15, 1.0), false, false, true)
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.22, 0.24, 0.30)
 		mat.roughness = 0.7
@@ -428,8 +431,13 @@ func _physics_process(delta: float) -> void:
 		var bleed_loss: float = float(body_res.get("bleed_hp_loss", 0.0))
 		if bleed_loss > 0.0 and health > 1.0:
 			health = maxf(1.0, health - bleed_loss)
+	if InputMap.has_action(&"crouch") and Input.is_action_just_pressed("crouch"):
+		is_crouching = not is_crouching
 	if wants_sprint and not exhaust_block:
+		is_crouching = false
 		target_speed = sprint_speed
+	elif is_crouching:
+		target_speed = walk_speed * 0.56
 	elif input_dir.length() > 0.6:
 		target_speed = run_speed
 	target_speed *= ride_speed
@@ -461,7 +469,10 @@ func _physics_process(delta: float) -> void:
 	if is_on_floor() and Input.is_action_just_pressed("jump"):
 		var did_parkour: bool = parkour != null and parkour.try_contextual_jump_parkour(direction, wants_sprint)
 		if not did_parkour:
+			is_crouching = false
 			velocity.y = jump_velocity
+			if anim_ctrl != null:
+				anim_ctrl.notify_jump_start()
 			AudioDirector.play_at(jump_keys[randi() % jump_keys.size()],
 				global_position, 0.45, randf_range(0.95, 1.08))
 	if not is_on_floor():
@@ -483,6 +494,10 @@ func play_action(action_id: String, duration: float = 0.8) -> void:
 	_player_action = action_id
 	_player_action_t = 0.0
 	_player_action_dur = duration
+	if anim_ctrl != null:
+		anim_ctrl.trigger_upper_action(action_id)
+	if action_id == "shoot_recoil" and camera_rig != null:
+		camera_rig.trigger_recoil(0.024, randf_range(-0.008, 0.008))
 
 
 func on_substance_consumed(res: Dictionary) -> void:
@@ -508,6 +523,8 @@ func _update_player_visual(delta: float) -> void:
 		state_id = "drive"
 	elif not is_on_floor():
 		state_id = "jump"
+	elif is_crouching:
+		state_id = "crouch_walk" if spd > 0.35 else "crouch_idle"
 	elif spd > 7.5:
 		state_id = "sprint"
 	elif spd > 4.2:
@@ -527,17 +544,12 @@ func _update_player_visual(delta: float) -> void:
 			act = "skate_crouch"
 		elif urination != null and urination.active:
 			act = "urinate_stance"
-		elif not first_person:
-			var wid: String = String(GameState.current_weapon().get("id", "fists"))
-			if wid in ["pistol", "smg"]:
-				act = "aim_pistol_walk" if spd > 0.5 else "aim_pistol_idle"
-			elif wid in ["rifle", "shotgun", "sniper", "launcher"]:
-				act = "aim_rifle_idle"
-	if not act.is_empty():
-		_spieler_modell.apply_action_pose(NpcActionLibrary.evaluate(act, _player_action_t, _step_accum * 4.0), 1.0)
-	else:
-		_spieler_modell.clear_action_pose()
-		_spieler_modell.spiele_zustand(state_id)
+	var wid: String = String(GameState.current_weapon().get("id", "fists"))
+	if anim_ctrl != null and anim_ctrl.is_ready():
+		anim_ctrl.update(delta, spd, is_on_floor(), current_vehicle != null,
+			is_crouching, wid, first_person, act, _player_action_t, _step_accum * 4.0)
+	elif anim_ctrl != null:
+		anim_ctrl.apply_fallback_visual(_spieler_modell, state_id, spd, wid, first_person, act, _player_action_t, _step_accum * 4.0)
 	_spieler_modell.update_face(delta, state_id, health <= 0.0)
 
 
@@ -807,6 +819,7 @@ func enter_vehicle(vehicle: Node3D) -> void:
 	if vehicle == null or current_vehicle != null:
 		return
 	current_vehicle = vehicle
+	is_crouching = false
 	if urination != null:
 		urination.cancel()
 	if skateboard != null:
@@ -816,6 +829,8 @@ func enter_vehicle(vehicle: Node3D) -> void:
 	collision_mask = 0
 	if vehicle.has_method("enter_driver"):
 		vehicle.call("enter_driver", self)
+	if vehicle.has_method("animate_door_swing"):
+		vehicle.call("animate_door_swing", true)
 	if camera_rig != null:
 		camera_rig.on_entered_vehicle(vehicle)
 	entered_vehicle.emit(vehicle)
@@ -826,6 +841,7 @@ func exit_vehicle() -> void:
 		return
 	var vehicle: Node3D = current_vehicle
 	current_vehicle = null
+	is_crouching = false
 	visible = true
 	collision_layer = 1 << 2
 	collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5)
@@ -834,6 +850,10 @@ func exit_vehicle() -> void:
 		global_position = exit_pos + Vector3(1.4, 0.6, 0.0)
 	else:
 		global_position = vehicle.global_position + Vector3(2.2, 1.0, 0.0)
+	if vehicle.has_method("animate_door_swing"):
+		vehicle.call("animate_door_swing", false)
+	if anim_ctrl != null:
+		anim_ctrl.notify_exit_car()
 	if skateboard != null:
 		skateboard.stow_for_vehicle(false)
 	if camera_rig != null:

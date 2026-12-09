@@ -15,8 +15,8 @@ const ANIMAL_MODELS: Dictionary = {
 	"cat": {"path": "res://assets/characters/animals/Cat.glb", "height": 0.34, "sound": &"cat_meow"},
 	"rat": {"path": "res://assets/characters/animals/Rat.glb", "height": 0.16, "sound": &"rat_squeak"},
 	"bird": {"path": "res://assets/characters/animals/Bird.glb", "height": 0.24, "sound": &"bird_chirp", "fly_y": 0.35},
-	"squirrel": {"path": "res://assets/characters/animals/Squirrel.glb", "height": 0.22, "sound": &"squirrel_chatter"},
-	"boar": {"path": "res://assets/characters/animals/Boar.glb", "height": 0.85, "sound": &"boar_grunt"},
+	"squirrel": {"path": "res://assets/models/animated/characters/squirrel_animated.glb", "height": 0.22, "sound": &"squirrel_chatter"},
+	"boar": {"path": "res://assets/models/animated/characters/boar_animated.glb", "height": 0.85, "sound": &"boar_grunt"},
 	"deer": {"path": "res://assets/characters/animals/Deer.glb", "height": 1.25, "sound": &"deer_call"},
 	"stag": {"path": "res://assets/characters/animals/Stag.glb", "height": 1.65, "sound": &"deer_call"},
 	"butterfly": {"path": "res://assets/characters/animals/Butterfly.glb", "height": 0.12, "sound": &"", "fly_y": 1.15},
@@ -127,14 +127,9 @@ func _create_angler_at(idx: int, bank_pos: Vector3, rz: float) -> void:
 	angler.global_position = Vector3(bank_pos.x, gy + 0.9, bank_pos.z)
 	angler.look_at(Vector3(bank_pos.x, gy + 0.9, rz), Vector3.UP)
 	var rod := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.012
-	cyl.bottom_radius = 0.024
-	cyl.height = 2.8
-	var rmat := StandardMaterial3D.new()
-	rmat.albedo_color = Color(0.45, 0.34, 0.18)
-	cyl.material = rmat
-	rod.mesh = cyl
+	rod.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/fishing_rod.glb",
+		"", Vector3.ONE, false, false, true)
 	rod.position = Vector3(0.32, 1.35, 1.15)
 	rod.rotation = Vector3(-0.95, 0.0, 0.0)
 	angler.add_child(rod)
@@ -198,6 +193,9 @@ func _spawn_animal(kind: String, pos: Vector3) -> Node3D:
 	add_child(root)
 	var gy: float = WorldBuilder.ground_height(pos.x, pos.z)
 	root.global_position = Vector3(pos.x, gy + float(cfg.get("fly_y", 0.0)), pos.z)
+	var ap_found: AnimationPlayer = vis.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if ap_found != null:
+		vis.set_meta(&"anim_player", ap_found)
 	_play_animal_clip(vis, "Walk" if float(cfg.get("fly_y", 0.0)) <= 0.0 else "Fly")
 	return root
 
@@ -252,21 +250,32 @@ func _on_animal_petted(who: Node3D, animal: Node3D, kind: String) -> void:
 		AudioDirector.play_at(snd, animal.global_position, 0.65, randf_range(0.96, 1.12))
 
 
-func _play_animal_clip(vis: Node3D, clip_hint: String) -> void:
-	for ap: AnimationPlayer in vis.find_children("*", "AnimationPlayer", true, false):
+func _play_animal_clip(vis: Node3D, clip_hint: String, blend_sec: float = 0.18,
+		speed_scale: float = 1.0) -> void:
+	var ap: AnimationPlayer = vis.get_meta(&"anim_player", null) as AnimationPlayer
+	var aps: Array[AnimationPlayer] = []
+	if ap != null:
+		aps.append(ap)
+	if aps.is_empty():
+		for child_ap: AnimationPlayer in vis.find_children("*", "AnimationPlayer", true, false):
+			aps.append(child_ap)
+	for cur_ap: AnimationPlayer in aps:
 		var chosen: String = ""
-		for anim_name: StringName in ap.get_animation_list():
+		for anim_name: StringName in cur_ap.get_animation_list():
 			var s: String = String(anim_name)
 			if s.containsn(clip_hint):
 				chosen = s
 				break
-		if chosen.is_empty() and not ap.get_animation_list().is_empty():
-			chosen = String(ap.get_animation_list()[0])
+		if chosen.is_empty() and not cur_ap.get_animation_list().is_empty():
+			chosen = String(cur_ap.get_animation_list()[0])
 		if not chosen.is_empty():
-			var anim: Animation = ap.get_animation(chosen)
+			var anim: Animation = cur_ap.get_animation(chosen)
 			if anim != null:
 				anim.loop_mode = Animation.LOOP_LINEAR
-			ap.play(chosen)
+			if cur_ap.current_animation != chosen or not cur_ap.is_playing():
+				cur_ap.play(chosen, blend_sec, speed_scale)
+			else:
+				cur_ap.speed_scale = speed_scale
 
 
 func _physics_process(delta: float) -> void:
@@ -382,6 +391,8 @@ func _step_roaming_animal(entry: Dictionary, delta: float, loud: bool, flee_dist
 		bounce_t = maxf(bounce_t - delta, 0.0)
 		node.set_meta(&"pet_bounce_t", bounce_t)
 		bob += absf(sin(bounce_t * 14.0)) * 0.14
+	var vis: Node3D = node.get_child(0) as Node3D if node.get_child_count() > 0 else null
+	var was_fleeing: bool = flee_t > 0.0
 	if flee_t > 0.0:
 		flee_t = maxf(flee_t - delta, 0.0)
 		entry["flee_timer"] = flee_t
@@ -389,7 +400,16 @@ func _step_roaming_animal(entry: Dictionary, delta: float, loud: bool, flee_dist
 		np.y = WorldBuilder.ground_height(np.x, np.z) + base_fly_y + (0.9 if base_fly_y > 0.0 else 0.0)
 		if flee_t <= 0.0:
 			entry["home"] = np
+			if vis != null and base_fly_y <= 0.0:
+				_play_animal_clip(vis, "Walk", 0.22, 1.0)
+		elif vis != null and base_fly_y <= 0.0 and not bool(entry.get("_flee_clip_active", false)):
+			entry["_flee_clip_active"] = true
+			_play_animal_clip(vis, "Run" if String(entry.get("kind", "")) in ["boar", "squirrel", "rat"] else "Gallop", 0.16, 1.25)
 	else:
+		if was_fleeing or bool(entry.get("_flee_clip_active", false)):
+			entry["_flee_clip_active"] = false
+			if vis != null and base_fly_y <= 0.0:
+				_play_animal_clip(vis, "Walk", 0.22, 1.0)
 		var ang: float = float(entry["angle"]) + delta * orbit_spd
 		entry["angle"] = ang
 		var home: Vector3 = entry["home"] as Vector3
@@ -399,7 +419,8 @@ func _step_roaming_animal(entry: Dictionary, delta: float, loud: bool, flee_dist
 	node.global_position = np
 	var dvec := Vector3(np.x - old_p.x, 0.0, np.z - old_p.z)
 	if dvec.length_squared() > 0.0001:
-		node.look_at(np + dvec.normalized(), Vector3.UP)
+		var target_yaw: float = atan2(-dvec.x, -dvec.z)
+		node.rotation.y = lerp_angle(node.rotation.y, target_yaw, clampf(delta * 9.0, 0.0, 1.0))
 	if _animal_sound_t <= 0.0 and snd != &"" and player != null \
 			and node.global_position.distance_to(player.global_position) < 22.0 and randf() < 0.04:
 		_animal_sound_t = 5.0

@@ -963,3 +963,38 @@ Nachweis: `test_feuerrate_entspricht_den_waffendaten`,
 `assets/audio/`. Gemessen: PCK 2 406 568 B mit `include_filter` +
 `exclude_filter="tests/*"`, 0 `res://tests/` im Log. Details in
 `RUN_AND_OPTIMIZE.md`, Abschnitt 5b.
+
+---
+
+## 6. Kombinierte Asset-, Grafik- & Animations-Pipeline (Masterprompt — GTA-5-Qualität auf iGPU & 8 GB DDR4 RAM) — ABGESCHLOSSEN (PHASE 1–5 / BATCH 1–4)
+
+Überarbeitung und Strukturierung aller Animationen sowie der zugehörigen Asset- und
+Beschriftungs-Anbindung mit dem Qualitätsziel **mindestens *GTA-5*-Niveau** bei
+Bewegungen (natürliche Gewichtsverlagerung, geschmeidiges Blending, glaubwürdige
+Fahrzeugreaktionen, saubere Ein-/Ausstiegs- und Interaktionsabläufe, keine steifen
+„Roboter-Posen“ oder abgehackten Sprünge) und **strikter Tauglichkeit für ein
+Laptop-Setup mit integrierter Grafik (iGPU) und 8 GB DDR4 RAM**.
+
+### 6.1 Verbindliche Kombination der Werkzeuge
+
+1. **Godot (GDScript / `AnimationTree` / `Tween` / `AnimationPlayer` / Shader) — Dynamik, Blending & Echtzeit-Reaktionen:**
+   * Geschwindigkeits- & inputabhängige Bewegungen (`VehicleController`: Radrotation/Lenkwinkel/Nicken/Wanken auch im `kinematic_mode`, `TransitVehicle`: Anfahr-/Brems-Nicken & Schiebetüren, `PoliceHelicopter`: Rotoren & Kurven-Banking, `SkateboardSystem`: Carving-Neigung, `PlayerCameraRig`: Duck-Absenkung, Geh-Bob & Rückstoß-Decay).
+   * Zustands-Blending & Überlagerungen (genau `1` `PlayerAnimationTree` mit `BlendSpace1D` `idle <-> walk <-> run <-> sprint`, `crouch_space`, `state_mux`, Oberkörper-`Blend2` & `-OneShot` über aktiver Beinbewegung; NPCs ohne `AnimationTree` mit geteilter `"gta"`-`AnimationLibrary`, 0,18 s Crossfades, Kurven-Neigung & Distanz-/Offscreen-LOD).
+   * `Tween`-Übergänge (`DriverDoorPivot` an `VehicleController` beim Ein-/Aussteigen).
+2. **Headless Blender (`BPY_BUILD_DIR=build/toolchain/bpy tools/blender/run_bpy.sh` -> `.glb` mit NLA/Actions):**
+   * `assets/models/animated/characters/humanoid_core_clips.glb` (`280.4 KB`, `18` Clips auf dem 19-Knochen-Scitizia-Shared-Rig über exakte `M_rest^-1 @ R_char @ M_rest` Transformation).
+   * `assets/models/animated/characters/boar_animated.glb` (`101.9 KB`, 8-Bone-Quadruped-Rig + `Idle`/`Walk`/`Run`) und `assets/models/animated/characters/squirrel_animated.glb` (`497.4 KB`, bestehendes Rig + `Idle`/`Walk`/`Run`).
+3. **Python-2D-Skripte (`blender_assets/scripts/generate_shared_signs.py` -> `.png`) — Scharfe Beschriftungen & Displays:**
+   * `assets/textures/shared/signs/`: `bvg_stop_sign.png` (`2.5 KB`), `bvg_daisy_display.png` (`1.5 KB`), `berlin_street_sign.png` (`1.4 KB`), `ampelmann_atlas.png` (`1.1 KB`) auf `PublicTransitSystem`, `TransitVehicle` (`InteriorRouteMonitor`) & `UrbanDetailBuilder` (`Strassenschilder`).
+
+### 6.4 Phasen & Batch-Umsetzungsplan (Abnahmestatus)
+
+| Phase / Batch | Umfang | Abnahmekriterium | Status |
+|---|---|---|---|
+| **Phase 1: Inventar** | Vollständige Bestandsaufnahme & Werkzeug-Zuordnung | Tabelle & Architektur dokumentiert | **ERLEDIGT** |
+| **Phase 2: Struktur** | Ordner (`blender_assets/scripts/animations/`, `assets/models/animated/{characters,vehicles,props}/`, `assets/textures/shared/signs/`), `.gitignore`-Freischaltung | Verzeichnisse angelegt, `test_repo_hygiene` & `run_all_audits` grün | **ERLEDIGT** |
+| **Batch 1 (Priorität Hoch)** | `humanoid_core_clips.glb` (`18` Clips), `PlayerAnimationController` (`AnimationTree`), `VehicleController` (`DriverDoorPivot`-`Tween`, Radrotation & Nicken/Wanken im `kinematic_mode`), `crouch`-Input | `test_animated_pipeline`, `test_vehicle_and_traffic`, `test_gta5_realism_and_parkour`, `test_anim_clips`, `test_character_model`, `test_camera_and_carry` grün | **ERLEDIGT** |
+| **Batch 2 (Priorität Hoch)** | Shared `"gta"`-`AnimationLibrary` mit 0,18 s Crossfades & Start-Phasenversatz, `HumanoidActor`-Weichlenkung (`_steer_towards`) + Kurven-Banking + Distanz-LOD (`0/1/2`), `NightlifeCrowd.ActorStub`-Crossfades & LOD | Kein `AnimationTree` pro NPC, flüssige NPC-Übergänge & Kurvenneigung, iGPU-/RAM-LOD aktiv, `test_npc_ai`, `test_animation_states`, `test_nightlife_crowd` grün | **ERLEDIGT** |
+| **Batch 3 (Priorität Mittel)** | Animierte `boar_animated.glb` & `squirrel_animated.glb` + Flucht-/Lauf-Crossfades in `CityLifeDirector`, 2D-PNG-Schilder/Displays (`bvg_stop_sign`, `bvg_daisy_display`, `berlin_street_sign`, `ampelmann_atlas`), `TransitVehicle`-Anfahr-/Bremsnicken | `test_city_life_and_audit_cleanups`, `test_transit_ride`, `test_street_furniture`, `test_sandbox_transit_tether` grün | **ERLEDIGT** |
+| **Batch 4 & Phase 5 (Audit & Abschluss)** | `PlayerCameraRig` Duck-Absenkung/Geh-Bob/Rückstoß-Decay, `PlayerAnimationController`-OneShot für Nachladen/Wurf/Ellbogen, `PoliceHelicopter`-Kurvenbanking, `SkateboardSystem`-Carving-Neigung, Vollprüfung | `gdlint` (`0`), `check_scripts` (`154/0`), `run_all_audits` (`6/6`, `ERROR 0, WARN 2`), alle geprüften GUT-Suiten inkl. `test_animated_pipeline` (`9/9`, `47/47` Asserts) grün | **ERLEDIGT** |
+

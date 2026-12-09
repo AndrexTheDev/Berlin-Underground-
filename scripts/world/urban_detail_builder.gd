@@ -21,8 +21,8 @@ var _pillar_mesh: CylinderMesh = null
 var _box_mesh: BoxMesh = null
 var _pillar_render_mesh: Mesh = null
 var _box_render_mesh: Mesh = null
-var _sign_mesh: BoxMesh = null
-var _sticker_mesh: QuadMesh = null
+var _sign_mesh: Mesh = null
+var _sticker_mesh: Mesh = null
 
 
 func _ensure_meshes() -> void:
@@ -53,23 +53,39 @@ func _ensure_meshes() -> void:
 	bm.normal_scale = 0.35
 	_box_mesh.material = bm
 
-	_sign_mesh = BoxMesh.new()
-	_sign_mesh.size = Vector3(0.68, 0.16, 0.04)
-	var sm := StandardMaterial3D.new()
-	sm.albedo_color = Color(0.92, 0.95, 0.92)
-	sm.roughness = 0.45
-	sm.normal_enabled = true
-	sm.normal_texture = ProceduralTextures.panel_normal(64)
-	sm.normal_scale = 0.22
-	_sign_mesh.material = sm
+	var sign_arr: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/berlin_street_sign.glb",
+		"", Vector3.ONE, false, true, true)
+	if sign_arr != null:
+		var sm := StandardMaterial3D.new()
+		const SIGN_TEX_PATH: String = "res://assets/textures/shared/signs/berlin_street_sign.png"
+		if ResourceLoader.exists(SIGN_TEX_PATH):
+			sm.albedo_texture = load(SIGN_TEX_PATH) as Texture2D
+			sm.vertex_color_use_as_albedo = false
+		else:
+			sm.vertex_color_use_as_albedo = true
+		sm.albedo_color = Color.WHITE
+		sm.roughness = 0.45
+		sm.normal_enabled = true
+		sm.normal_texture = ProceduralTextures.panel_normal(64)
+		sm.normal_scale = 0.22
+		var sign_copy := ArrayMesh.new()
+		sign_copy.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sign_arr.surface_get_arrays(0))
+		sign_copy.surface_set_material(0, sm)
+		_sign_mesh = sign_copy
 
-	_sticker_mesh = QuadMesh.new()
-	_sticker_mesh.size = Vector2(0.46, 0.58)
-	var stm := StandardMaterial3D.new()
-	stm.vertex_color_use_as_albedo = true
-	stm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	stm.roughness = 0.52
-	_sticker_mesh.material = stm
+	var st_arr: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/props/kiez_sticker_quad.glb",
+		"", Vector3.ONE, false, false, true)
+	if st_arr != null:
+		var stm := StandardMaterial3D.new()
+		stm.vertex_color_use_as_albedo = true
+		stm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		stm.roughness = 0.52
+		var st_copy := ArrayMesh.new()
+		st_copy.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, st_arr.surface_get_arrays(0))
+		st_copy.surface_set_material(0, stm)
+		_sticker_mesh = st_copy
 
 	_pillar_render_mesh = _bake_glb_mesh(
 		"res://assets/props/berlin_details/litfass_pillar.glb", 3.3,

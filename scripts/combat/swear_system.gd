@@ -365,55 +365,17 @@ func _ensure_viewmodel() -> void:
 	_vm_root.visible = false
 	cam.add_child(_vm_root)
 
-	var skin_mat := StandardMaterial3D.new()
-	skin_mat.albedo_color = Color(0.84, 0.68, 0.55)
-	skin_mat.roughness = 0.72
-	var sleeve_mat := StandardMaterial3D.new()
-	sleeve_mat.albedo_color = Color(0.14, 0.16, 0.20)
-	sleeve_mat.roughness = 0.85
-
-	var forearm := MeshInstance3D.new()
-	var fcyl := CylinderMesh.new()
-	fcyl.top_radius = 0.042
-	fcyl.bottom_radius = 0.048
-	fcyl.height = 0.34
-	forearm.mesh = fcyl
-	forearm.material_override = sleeve_mat
-	forearm.position = Vector3(0.0, -0.17, 0.06)
-	forearm.rotation.x = 0.35
-	forearm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_vm_root.add_child(forearm)
-
-	var palm := MeshInstance3D.new()
-	var pbox := BoxMesh.new()
-	pbox.size = Vector3(0.085, 0.090, 0.042)
-	palm.mesh = pbox
-	palm.material_override = skin_mat
-	palm.position = Vector3(0.0, 0.02, 0.0)
-	palm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_vm_root.add_child(palm)
-
-	var bird := MeshInstance3D.new()
-	bird.name = "MiddleFinger"
-	var bcyl := CylinderMesh.new()
-	bcyl.top_radius = 0.011
-	bcyl.bottom_radius = 0.013
-	bcyl.height = 0.11
-	bird.mesh = bcyl
-	bird.material_override = skin_mat
-	bird.position = Vector3(0.0, 0.115, 0.0)
-	bird.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_vm_root.add_child(bird)
-
-	for fx: float in [-0.024, 0.024, 0.042]:
-		var curled := MeshInstance3D.new()
-		var cbox := BoxMesh.new()
-		cbox.size = Vector3(0.018, 0.036, 0.042)
-		curled.mesh = cbox
-		curled.material_override = skin_mat
-		curled.position = Vector3(fx, 0.062, -0.014)
-		curled.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_vm_root.add_child(curled)
+	var inst: Node3D = SharedMaterials.instantiate_glb(
+		"res://assets/models/generated/props/hand_middle_finger.glb")
+	if inst != null:
+		inst.position = Vector3(0.0, -0.02, 0.0)
+		for ch: Node in inst.get_children():
+			inst.remove_child(ch)
+			ch.owner = null
+			if ch is MeshInstance3D:
+				(ch as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_vm_root.add_child(ch)
+		inst.free()
 
 
 func _show_viewmodel_gesture(style_id: String) -> void:

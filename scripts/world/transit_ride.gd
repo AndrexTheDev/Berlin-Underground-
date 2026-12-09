@@ -450,9 +450,9 @@ func _build_train_models() -> bool:
 
 func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> void:
 	var mesh := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = size
-	mesh.mesh = box
+	mesh.mesh = SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", size, false, false, true)
 	mesh.position = pos
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = color

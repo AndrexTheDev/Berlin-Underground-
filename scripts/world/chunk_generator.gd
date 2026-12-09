@@ -21,6 +21,12 @@ extends Node3D
 const MAX_DECO_INSTANCES_PER_CHUNK: int = 96
 const LOD_NEAR: float = 140.0
 const LOD_FAR: float = 420.0
+const GEN_FACADE_GLB := "res://assets/models/generated/buildings/facade_block_unit.glb"
+const GEN_WINDOW_QUAD_GLB := "res://assets/models/generated/buildings/window_quad_unit.glb"
+const GEN_UNIT_BOX_GLB := "res://assets/models/generated/buildings/unit_box_beveled.glb"
+const GEN_BRIDGE_DECK_GLB := "res://assets/models/generated/roads/bridge_deck_segment.glb"
+const GEN_BRIDGE_RAIL_GLB := "res://assets/models/generated/roads/bridge_railing.glb"
+const GEN_POLLER_GLB := "res://assets/models/generated/props/poller_berlin_fallback.glb"
 
 var coord: Vector2i = Vector2i.ZERO
 var building_count: int = 0
@@ -120,61 +126,47 @@ func _build_bridges(origin: Vector2, size: float) -> void:
 	var decks: Array[Rect2] = WorldBuilder.bridge_decks(corner, size)
 	if decks.is_empty():
 		return
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var deck_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		GEN_BRIDGE_DECK_GLB, "", Vector3.ONE, false, true, false)
+	var rail_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		GEN_BRIDGE_RAIL_GLB, "", Vector3.ONE, false, true, false)
+	var bridges_root := Node3D.new()
+	bridges_root.name = "Bridges"
+	chunk_root.add_child(bridges_root)
 	var pillars: Array[Transform3D] = []
-	for deck: Rect2 in decks:
+	for i in decks.size():
+		var deck: Rect2 = decks[i]
 		var lx: float = deck.position.x + deck.size.x * 0.5 - origin.x
 		var lz: float = deck.position.y + deck.size.y * 0.5 - origin.y
 		var w: float = deck.size.x
 		var d: float = deck.size.y
 		var h: float = 0.55
 		var cy: float = WorldBuilder.BRIDGE_Y - h * 0.5
-		_add_box_to_surface(st, Vector3(lx, cy, lz), Vector3(w, h, d))
-		# Schutzgelaender links & rechts
-		_add_box_to_surface(st, Vector3(lx - w * 0.5 + 0.18, WorldBuilder.BRIDGE_Y + 0.45, lz),
-			Vector3(0.28, 0.90, d))
-		_add_box_to_surface(st, Vector3(lx + w * 0.5 - 0.18, WorldBuilder.BRIDGE_Y + 0.45, lz),
-			Vector3(0.28, 0.90, d))
+		if deck_mesh != null:
+			var mi := MeshInstance3D.new()
+			mi.name = "BridgeDeck_%d" % i
+			mi.mesh = deck_mesh
+			mi.position = Vector3(lx, cy, lz)
+			mi.scale = Vector3(w, h, d)
+			bridges_root.add_child(mi)
+		if rail_mesh != null:
+			for side_idx: int in 2:
+				var sx: float = -1.0 if side_idx == 0 else 1.0
+				var rmi := MeshInstance3D.new()
+				rmi.name = "BridgeRail_%d_%d" % [i, side_idx]
+				rmi.mesh = rail_mesh
+				rmi.position = Vector3(lx + sx * (w * 0.5 - 0.18), WorldBuilder.BRIDGE_Y, lz)
+				rmi.scale = Vector3(1.0, 1.0, d)
+				bridges_root.add_child(rmi)
 		var py: float = WorldBuilder.BRIDGE_Y - h - 3.6
 		for px_off: float in [-w * 0.34, w * 0.34]:
 			for pz_off: float in [-d * 0.28, d * 0.28]:
 				pillars.append(Transform3D(Basis.IDENTITY, Vector3(lx + px_off, py, lz + pz_off)))
-	var mi := MeshInstance3D.new()
-	mi.name = "Bridges"
-	mi.mesh = st.commit()
-	mi.material_override = _attika_material()
-	chunk_root.add_child(mi)
 	var pillar_mesh: Mesh = _backe_strassenmodell(
 		"res://assets/props/berlin_city/city_roads/bridge-pillar.glb", 4.0, "bridge_pillar_glb")
 	if pillar_mesh != null:
 		_add_multimesh("BridgePillars", pillars, pillar_mesh,
 			_vertex_mat(Color.WHITE, 0.80, 0.08), 0.0, LOD_FAR)
-
-
-static func _add_box_to_surface(st: SurfaceTool, center: Vector3, sz: Vector3) -> void:
-	var hx: float = sz.x * 0.5
-	var hy: float = sz.y * 0.5
-	var hz: float = sz.z * 0.5
-	var p: Array[Vector3] = [
-		center + Vector3(-hx, hy, -hz), center + Vector3(hx, hy, -hz),
-		center + Vector3(hx, hy, hz), center + Vector3(-hx, hy, hz),
-		center + Vector3(-hx, -hy, -hz), center + Vector3(hx, -hy, -hz),
-		center + Vector3(hx, -hy, hz), center + Vector3(-hx, -hy, hz),
-	]
-	var faces: Array[Array] = [
-		[p[0], p[1], p[2], p[3], Vector3.UP],
-		[p[7], p[6], p[5], p[4], Vector3.DOWN],
-		[p[3], p[2], p[6], p[7], Vector3.BACK],
-		[p[1], p[0], p[4], p[5], Vector3.FORWARD],
-		[p[0], p[3], p[7], p[4], Vector3.LEFT],
-		[p[2], p[1], p[5], p[6], Vector3.RIGHT],
-	]
-	for f: Array in faces:
-		st.set_normal(f[4] as Vector3)
-		for idx: int in [0, 1, 2, 0, 2, 3]:
-			st.set_uv(Vector2(float(idx == 1 or idx == 2), float(idx >= 2)))
-			st.add_vertex(f[idx] as Vector3)
 
 
 func _build_water(origin: Vector2, size: float) -> void:
@@ -436,52 +428,39 @@ static func fassade_farben(style: StringName) -> Color:
 			return Color(0.62, 0.61, 0.59)
 
 
-static func _add_quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3,
-		uv_scale: Vector2) -> void:
-	# Normalen aus der Wickelreihenfolge, damit sie zur Ausrichtung passen.
-	var n: Vector3 = (b - a).cross(c - a).normalized()
-	st.set_normal(n)
-	for v: Array in [[a, Vector2(0, 0)], [b, Vector2(1, 0)],
-			[c, Vector2(1, 1)], [a, Vector2(0, 0)], [c, Vector2(1, 1)], [d, Vector2(0, 1)]]:
-		var p: Vector3 = v[0]
-		var uv: Vector2 = v[1]
-		st.set_uv(uv * uv_scale)
-		st.add_vertex(p)
-
-
 ## Anteil des Umfangs, den eine Wand einnimmt — fuer gleichmaessige Fenster
 ## ueber alle vier Seiten bei rechteckigem Grundriss.
 static func _fenster_je_wand(breite: float) -> int:
 	return maxi(1, int((breite - FENSTER_BREITE) / FENSTER_ABSTAND_X))
 
 
-## Baut das normierte Fassaden-Mesh (1 x 1 x 1, Ursprung im Zentrum).
-##
-## `tiefe`/`breite` sind die ECHTEN Masse in Metern — daraus wird die Zahl der
-## Fenster berechnet. Das Mesh selbst bleibt normiert, damit ein
-## Instanz-Transform es auf jede Gebaeudegroesse skalieren kann.
+## Laedt das normierte Fassaden-GLB (1 x 1 x 1, Ursprung im Zentrum) und
+## skaliert seine metrische UV-Kachelung nach Parzellen-Durchschnitt und Stil.
 static func _build_facade_mesh(tiefe: float, breite: float, hoehe: float,
 		style: StringName) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var hw: float = 0.5
-	# UV-Faktor: das Mesh ist 1 Einheit gross, die Wand aber `hoehe` Meter.
-	# Damit die Textur metrisch bleibt, muss die UV-Aufloesung AN DER WAND
-	# haengen, nicht am normierten Wuerfel. `kachel` = Meter pro
-	# Texturdurchlauf, aus `manifest.json` (`tile_meters`) — vorher stand hier
-	# eine feste 3.0, die zum Klinker (2.4 m) und zum Altbau-Putz (12.0 m)
-	# gleichzeitig nicht passte.
+	var base: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		GEN_FACADE_GLB, "", Vector3.ONE, false, false, true)
+	if base == null or base.get_surface_count() == 0:
+		return ArrayMesh.new()
 	var kachel: float = _fassade_kachel(style)
 	var kx: float = breite / kachel
 	var kz: float = tiefe / kachel
 	var ky: float = hoehe / kachel
-	# Korpus: vier Waende + Decke. Boden weggelassen.
-	_add_quad(st, Vector3(-hw,-hw,-hw), Vector3(hw,-hw,-hw), Vector3(hw,hw,-hw), Vector3(-hw,hw,-hw), Vector2(kx, ky))
-	_add_quad(st, Vector3(hw,-hw,hw), Vector3(-hw,-hw,hw), Vector3(-hw,hw,hw), Vector3(hw,hw,hw), Vector2(kx, ky))
-	_add_quad(st, Vector3(hw,-hw,-hw), Vector3(hw,-hw,hw), Vector3(hw,hw,hw), Vector3(hw,hw,-hw), Vector2(kz, ky))
-	_add_quad(st, Vector3(-hw,-hw,hw), Vector3(-hw,-hw,-hw), Vector3(-hw,hw,-hw), Vector3(-hw,hw,hw), Vector2(kz, ky))
-	_add_quad(st, Vector3(-hw,hw,-hw), Vector3(hw,hw,-hw), Vector3(hw,hw,hw), Vector3(-hw,hw,hw), Vector2(kx, kz))
-	return st.commit()
+	var arr: Array = base.surface_get_arrays(0)
+	var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+	var uvs: PackedVector2Array = (arr[Mesh.ARRAY_TEX_UV] as PackedVector2Array).duplicate()
+	for i in uvs.size():
+		var n: Vector3 = norms[i]
+		if absf(n.y) >= absf(n.x) and absf(n.y) >= absf(n.z):
+			uvs[i] = Vector2(uvs[i].x * kx, uvs[i].y * kz)
+		elif absf(n.x) >= absf(n.z):
+			uvs[i] = Vector2(uvs[i].x * kz, uvs[i].y * ky)
+		else:
+			uvs[i] = Vector2(uvs[i].x * kx, uvs[i].y * ky)
+	arr[Mesh.ARRAY_TEX_UV] = uvs
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return out
 
 
 func _build_buildings() -> void:
@@ -740,29 +719,18 @@ static func _attika_material() -> StandardMaterial3D:
 static func _unit_quad() -> Mesh:
 	if _shared_meshes.has("unit_quad"):
 		return _shared_meshes["unit_quad"]
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var hw: float = 0.5
-	st.set_normal(Vector3.BACK)
-	for v: Array in [[Vector3(-hw,-hw,0), Vector2(0,0)], [Vector3(hw,-hw,0), Vector2(1,0)],
-			[Vector3(hw,hw,0), Vector2(1,1)], [Vector3(-hw,-hw,0), Vector2(0,0)],
-			[Vector3(hw,hw,0), Vector2(1,1)], [Vector3(-hw,hw,0), Vector2(0,1)]]:
-		st.set_uv(v[1])
-		st.add_vertex(v[0])
-	var mesh: ArrayMesh = st.commit()
-	# Beidseitig sichtbar: je nach Wandseite zeigt die Wickelrichtung nach
-	# innen. `cull_disabled` waere eine Material-Einstellung, aber zwei Flaechen
-	# im Mesh sind billiger als ein eigenes Material.
+	var mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		GEN_WINDOW_QUAD_GLB, "", Vector3.ONE, false, false, true)
 	_shared_meshes["unit_quad"] = mesh
 	return mesh
 
 
-## Einheitswuerfel — geteilt von Sockel und Attika.
+## Einheitswuerfel (beveled Blender-GLB) — geteilt von Sockel und Attika.
 static func _unit_box() -> Mesh:
 	if _shared_meshes.has("unit_box"):
 		return _shared_meshes["unit_box"]
-	var box := BoxMesh.new()
-	box.size = Vector3.ONE
+	var box: ArrayMesh = SharedMaterials.load_glb_array_mesh(
+		GEN_UNIT_BOX_GLB, "", Vector3.ONE, false, false, true)
 	_shared_meshes["unit_box"] = box
 	return box
 
@@ -882,9 +850,7 @@ func _build_road_markings() -> void:
 		return
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	var box := BoxMesh.new()
-	box.size = Vector3.ONE
-	mm.mesh = box
+	mm.mesh = _unit_box()
 	mm.instance_count = marks.size()
 	for i in marks.size():
 		mm.set_instance_transform(i, marks[i])
@@ -957,8 +923,7 @@ func _build_decor() -> void:
 					else:
 						signs_stop.append(sxf)
 				else:
-					var b_y: float = WorldBuilder.SIDEWALK_Y if _has_bollard_glb() else 0.5
-					bollards.append(Transform3D(Basis.IDENTITY, Vector3(lx, b_y, lz)))
+					bollards.append(Transform3D(Basis.IDENTITY, Vector3(lx, WorldBuilder.SIDEWALK_Y, lz)))
 		elif WorldBuilder.can_build_at(wx, wz) and rng.randf() < 0.18:
 			# y = 0, nicht 2.4: der Zylinder-Mittelpunkt lag bei 2.4, das
 			# geladene Modell hat seine Basis bereits auf 0.
@@ -1017,32 +982,19 @@ func _add_multimesh(node_name: String, transforms: Array[Transform3D], mesh: Mes
 ## ist das eines der haeufigsten Objekte der Stadt.
 ##
 ## Der Rueckfall bleibt der Zylinder (Thin-Repo).
+const GEN_LAMP_FALLBACK_GLB := "res://assets/models/generated/roads/lamp_single_fallback.glb"
+const GEN_LAMP_FAR_GLB := "res://assets/models/generated/roads/lamp_far_lod.glb"
+const GEN_TREE_FALLBACK_GLB := "res://assets/models/generated/props/tree_berlin_fallback.glb"
+const GEN_TREE_FAR_GLB := "res://assets/models/generated/props/tree_far_lod.glb"
+
+
 func _lamp_mesh() -> Mesh:
 	var modell: Mesh = _backe_strassenmodell(
 		"res://assets/props/street/Streetlight_Single.glb", LAMP_HOEHE, "lamp_glb")
 	if modell != null:
 		return modell
-	if _shared_meshes.has("lamp_fallback"):
-		return _shared_meshes["lamp_fallback"]
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.08
-	cyl.bottom_radius = 0.12
-	cyl.height = LAMP_HOEHE
-	cyl.radial_segments = 6
-	cyl.rings = 1
-	var arr: Array = cyl.get_mesh_arrays()
-	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var c := PackedColorArray()
-	c.resize(v.size())
-	c.fill(Color(0.12, 0.12, 0.13))
-	for i in v.size():
-		v[i] = v[i] + Vector3(0, LAMP_HOEHE * 0.5, 0)
-	arr[Mesh.ARRAY_VERTEX] = v
-	arr[Mesh.ARRAY_COLOR] = c
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	_shared_meshes["lamp_fallback"] = mesh
-	return mesh
+	return SharedMaterials.load_glb_array_mesh(
+		GEN_LAMP_FALLBACK_GLB, "", Vector3.ONE, false, true, true)
 
 
 ## Hoehe der Laterne in Metern (Modell ist 1.09 m).
@@ -1064,70 +1016,16 @@ func _sign_mesh(pfad: String, cache_key: String) -> Mesh:
 	return _bollard_mesh()
 
 
-## Laterne fuer die Ferne: nur der Mast. Bei 140 m Entfernung ist eine 4.8-m-
-## Laterne rund 40 Pixel hoch — der Arm mit Leuchtkopf verschwindet ohnehin in
-## der Kantenglaettung.
+## Laterne fuer die Ferne: kompaktes Low-Poly-Mast-GLB (unter 40 Tris).
 func _lamp_mesh_far() -> Mesh:
-	if _shared_meshes.has("lamp_far"):
-		return _shared_meshes["lamp_far"]
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.06
-	cyl.bottom_radius = 0.10
-	cyl.height = LAMP_HOEHE * 0.92
-	cyl.radial_segments = 6
-	cyl.rings = 1
-	# CylinderMesh steht zentriert; der Fuss muss auf y=0 liegen.
-	var arr: Array = cyl.get_mesh_arrays()
-	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	for i in v.size():
-		v[i] = v[i] + Vector3(0, LAMP_HOEHE * 0.46, 0)
-	arr[Mesh.ARRAY_VERTEX] = v
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	_shared_meshes["lamp_far"] = mesh
-	return mesh
+	return SharedMaterials.load_glb_array_mesh(
+		GEN_LAMP_FAR_GLB, "", Vector3.ONE, false, true, true)
 
 
-## Baum-Ersatz fuer die Ferne: zwei Kegel statt 380 Dreiecke.
-##
-## Bei LOD_NEAR (140 m) ist ein 4-m-Baum rund 40 Pixel hoch — die Silhouette
-## zaehlt, nicht das Blattwerk. 16 Dreiecke statt 380.
+## Baum-Ersatz fuer die Ferne: Low-Poly-LOD-GLB (< 60 Tris, exakte Hoehe 4.0 m).
 func _tree_mesh_far() -> Mesh:
-	if _shared_meshes.has("tree_far"):
-		return _shared_meshes["tree_far"]
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var h: float = TREE_HEIGHT
-	var r: float = 2.2
-	var seg: int = 6
-	# Kronenkegel
-	for i in seg:
-		var a0: float = TAU * float(i) / float(seg)
-		var a1: float = TAU * float(i + 1) / float(seg)
-		var p0 := Vector3(cos(a0) * r, h * 0.35, sin(a0) * r)
-		var p1 := Vector3(cos(a1) * r, h * 0.35, sin(a1) * r)
-		_tri(st, p0, p1, Vector3(0, h, 0))
-		_tri(st, Vector3(0, h * 0.35, 0), p1, p0)
-	# Stamm
-	for i in seg:
-		var a0: float = TAU * float(i) / float(seg)
-		var a1: float = TAU * float(i + 1) / float(seg)
-		var b0 := Vector3(cos(a0) * 0.25, 0.0, sin(a0) * 0.25)
-		var b1 := Vector3(cos(a1) * 0.25, 0.0, sin(a1) * 0.25)
-		var t0 := Vector3(cos(a0) * 0.20, h * 0.40, sin(a0) * 0.20)
-		var t1 := Vector3(cos(a1) * 0.20, h * 0.40, sin(a1) * 0.20)
-		_tri(st, b0, b1, t1)
-		_tri(st, b0, t1, t0)
-	st.generate_normals()
-	var mesh: ArrayMesh = st.commit()
-	_shared_meshes["tree_far"] = mesh
-	return mesh
-
-
-## Ein Dreieck ohne Normalen (werden am Ende erzeugt).
-func _tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
-	for v: Vector3 in [a, b, c]:
-		st.add_vertex(v)
+	return SharedMaterials.load_glb_array_mesh(
+		GEN_TREE_FAR_GLB, "", Vector3.ONE, false, true, true)
 
 
 ## Backt ein GLB zu einem MultiMesh-faehigen Mesh mit Vertex-Farben.
@@ -1225,13 +1123,8 @@ func _tree_mesh() -> Mesh:
 	var mesh: Mesh = _load_prop_mesh(TREE_MODEL, TREE_HEIGHT)
 	if mesh != null:
 		return mesh
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.55
-	cyl.bottom_radius = 0.75
-	cyl.height = 2.4
-	cyl.radial_segments = 6
-	cyl.rings = 1
-	return cyl
+	return SharedMaterials.load_glb_array_mesh(
+		GEN_TREE_FALLBACK_GLB, "", Vector3.ONE, false, true, true)
 
 
 ## Laedt das erste Mesh eines GLB, auf `ziel_hoehe` skaliert und mit der Basis
@@ -1296,13 +1189,7 @@ func _bollard_glb_mesh() -> Mesh:
 
 
 func _bollard_mesh() -> Mesh:
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.09
-	cyl.bottom_radius = 0.09
-	cyl.height = 1.0
-	cyl.radial_segments = 5
-	cyl.rings = 1
-	return cyl
+	return SharedMaterials.load_glb_array_mesh(GEN_POLLER_GLB, "", Vector3.ONE, false, true, true)
 
 
 func _simple_mat(color: Color, roughness: float, metallic: float) -> StandardMaterial3D:

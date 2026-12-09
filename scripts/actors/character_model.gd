@@ -84,9 +84,49 @@ const ZUSTAND_CLIP := {
 
 const BEWUSST_OHNE_CLIP: Array[String] = []
 const BASIS_PFAD := "res://assets/characters/scitizia/"
+const CORE_CLIPS_GLB := "res://assets/models/animated/characters/humanoid_core_clips.glb"
+const GTA_REF_HIP_Y: float = 0.896877
+
+## Bevorzugte geteilte GTA-5-Clips fuer den jeweiligen Zustand (in `&"gta"`).
+const GTA_ZUSTAND_CLIP := {
+	"idle": "gta/gta_idle",
+	"walk": "gta/gta_walk",
+	"run": "gta/gta_run",
+	"sprint": "gta/gta_sprint",
+	"crouch": "gta/gta_crouch_idle",
+	"crouch_idle": "gta/gta_crouch_idle",
+	"crouch_walk": "gta/gta_crouch_walk",
+	"air": "gta/gta_jump_air",
+	"jump": "gta/gta_jump_start",
+	"land": "gta/gta_jump_land",
+	"drive": "gta/gta_drive_steer",
+	"enter_car": "gta/gta_enter_car",
+	"exit_car": "gta/gta_exit_car",
+	"melee": "gta/gta_melee_jab",
+	"melee_combo": "gta/gta_melee_heavy",
+	"shoot": "gta/gta_shoot_recoil",
+	"work": "gta/gta_interact",
+	"reload": "gta/gta_interact",
+	"point": "gta/gta_aim_pistol",
+}
+
+const GTA_LOOP_CLIPS := {
+	"gta_idle": true,
+	"gta_walk": true,
+	"gta_run": true,
+	"gta_sprint": true,
+	"gta_crouch_idle": true,
+	"gta_crouch_walk": true,
+	"gta_jump_air": true,
+	"gta_drive_steer": true,
+	"gta_aim_pistol": true,
+	"gta_aim_rifle": true,
+}
 
 static var _szene_cache: Dictionary = {}
 static var _katalog: Array[String] = []
+static var _shared_gta_library: AnimationLibrary = null
+static var _shared_gta_checked: bool = false
 
 
 const SPIEL_TO_MODELL := {
@@ -122,6 +162,9 @@ class ScitiziaBoneModifier extends SkeletonModifier3D:
 	var hidden_indices: PackedInt32Array = PackedInt32Array()
 	var cabeca_idx: int = -1
 	var quadril_idx: int = -1
+	var rest_hip_y: float = GTA_REF_HIP_Y
+	var scale_gta_hip: bool = false
+	var player_ref: AnimationPlayer = null
 	var head_offset_euler: Vector3 = Vector3.ZERO
 	var action_offsets: Dictionary = {}   ## modell_bone_name -> Vector3 char-space Euler
 	var action_blend: float = 0.0
@@ -142,10 +185,19 @@ class ScitiziaBoneModifier extends SkeletonModifier3D:
 		for idx: int in hidden_indices:
 			if idx >= 0 and idx < sk.get_bone_count():
 				sk.set_bone_pose_scale(idx, Vector3(0.0001, 0.0001, 0.0001))
+		if quadril_idx >= 0 and action_blend <= 0.002:
+			var uses_gta: bool = scale_gta_hip
+			if not uses_gta and player_ref != null and is_instance_valid(player_ref):
+				uses_gta = player_ref.current_animation.begins_with("gta/")
+			if uses_gta and absf(rest_hip_y - GTA_REF_HIP_Y) > 0.001:
+				var qpos: Vector3 = sk.get_bone_pose_position(quadril_idx)
+				var delta_y: float = qpos.y - GTA_REF_HIP_Y
+				qpos.y = rest_hip_y + delta_y * (rest_hip_y / GTA_REF_HIP_Y)
+				sk.set_bone_pose_position(quadril_idx, qpos)
 		if action_blend > 0.002 and (not action_offsets.is_empty() or absf(hip_offset_y) > 0.002):
 			if absf(hip_offset_y) > 0.002 and quadril_idx >= 0:
 				var qpos: Vector3 = sk.get_bone_pose_position(quadril_idx)
-				qpos.y = sk.get_bone_rest(quadril_idx).origin.y + hip_offset_y * action_blend
+				qpos.y = rest_hip_y + hip_offset_y * action_blend
 				sk.set_bone_pose_position(quadril_idx, qpos)
 			const ORDER: Array[String] = [
 				"Quadril", "Coluna", "Peito", "Pescoco", "Cabeca",
@@ -175,6 +227,39 @@ class ScitiziaBoneModifier extends SkeletonModifier3D:
 		if cabeca_idx >= 0 and head_offset_euler.length_squared() > 0.00001:
 			var cur: Quaternion = sk.get_bone_pose_rotation(cabeca_idx)
 			sk.set_bone_pose_rotation(cabeca_idx, cur * Quaternion.from_euler(head_offset_euler))
+
+
+static func shared_gta_library() -> AnimationLibrary:
+	if _shared_gta_checked:
+		return _shared_gta_library
+	_shared_gta_checked = true
+	if not ResourceLoader.exists(CORE_CLIPS_GLB):
+		return null
+	var ps: PackedScene = load(CORE_CLIPS_GLB) as PackedScene
+	if ps == null:
+		return null
+	var inst: Node3D = ps.instantiate() as Node3D
+	if inst == null:
+		return null
+	var ap: AnimationPlayer = inst.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if ap != null and ap.has_animation_library(&""):
+		var src_lib: AnimationLibrary = ap.get_animation_library(&"")
+		var lib := AnimationLibrary.new()
+		for anim_name: StringName in src_lib.get_animation_list():
+			var anim: Animation = src_lib.get_animation(anim_name)
+			if anim != null:
+				var anim_copy: Animation = anim.duplicate() as Animation
+				anim_copy.loop_mode = Animation.LOOP_LINEAR if GTA_LOOP_CLIPS.has(String(anim_name)) else Animation.LOOP_NONE
+				lib.add_animation(anim_name, anim_copy)
+		_shared_gta_library = lib
+	inst.free()
+	return _shared_gta_library
+
+
+static func clear_shared_caches() -> void:
+	_szene_cache.clear()
+	_shared_gta_library = null
+	_shared_gta_checked = false
 
 
 static func figuren() -> Array[String]:
@@ -230,11 +315,17 @@ var _aktueller_clip: String = ""
 var _anhaenge: Array[BoneAttachment3D] = []
 var _modifier: ScitiziaBoneModifier = null
 var _verdeckte_knochen: Dictionary = {}  ## String -> true
+var _lod_paused: bool = false
+var _bank_roll: float = 0.0
 
 
 func _anhaengen(parent: Node3D) -> void:
 	_modell_skelett = _root.find_child("Skeleton3D", true, false) as Skeleton3D
 	_player = _root.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if _player != null:
+		var gta_lib: AnimationLibrary = shared_gta_library()
+		if gta_lib != null and not _player.has_animation_library(&"gta"):
+			_player.add_animation_library(&"gta", gta_lib)
 	var attached_via_bone: bool = false
 	if _modell_skelett != null and _spiel_skelett != null:
 		var idx: int = _spiel_skelett.find_bone("pelvis")
@@ -254,6 +345,9 @@ func _anhaengen(parent: Node3D) -> void:
 		_modifier.name = "ScitiziaBoneModifier"
 		_modifier.cabeca_idx = _modell_skelett.find_bone("Cabeca")
 		_modifier.quadril_idx = _modell_skelett.find_bone("Quadril")
+		if _modifier.quadril_idx >= 0:
+			_modifier.rest_hip_y = _modell_skelett.get_bone_rest(_modifier.quadril_idx).origin.y
+		_modifier.player_ref = _player
 		_modell_skelett.add_child(_modifier)
 
 	face = FacialAnimator.attach(_root, hash(figur_id))
@@ -313,14 +407,49 @@ func knochen_uebernehmen() -> void:
 
 
 func braucht_knochen_sync() -> bool:
-	if _modell_skelett == null or _spiel_skelett == null:
+	if _lod_paused or _modell_skelett == null or _spiel_skelett == null:
 		return false
 	return _player == null or not _player.is_playing()
 
 
+func set_lod_paused(paused: bool) -> void:
+	if _lod_paused == paused:
+		return
+	_lod_paused = paused
+	if _player != null and is_instance_valid(_player):
+		if paused:
+			_player.pause()
+		elif not _aktueller_clip.is_empty():
+			_player.play(_aktueller_clip, 0.08)
+	if _modifier != null and is_instance_valid(_modifier):
+		_modifier.active = not paused
+
+
+func is_lod_paused() -> bool:
+	return _lod_paused
+
+
+func set_curve_bank(roll_rad: float) -> void:
+	if _root == null or not is_instance_valid(_root):
+		return
+	_bank_roll = lerpf(_bank_roll, clampf(roll_rad, -0.14, 0.14), 0.22)
+	_root.rotation.z = _bank_roll
+
+
+func randomize_clip_phase(seed_val: int) -> void:
+	if _player == null or _aktueller_clip.is_empty():
+		return
+	if not _player.has_animation(_aktueller_clip):
+		return
+	var anim: Animation = _player.get_animation(_aktueller_clip)
+	if anim != null and anim.length > 0.05:
+		var offset: float = fmod(absf(float(seed_val)) * 0.173, anim.length)
+		_player.seek(offset, true)
+
+
 func update_face(delta: float, actor_state: String = "idle", is_dead: bool = false,
 		look_offset: Vector2 = Vector2.ZERO) -> void:
-	if face == null:
+	if _lod_paused or face == null:
 		return
 	face.update(delta, actor_state, is_dead, look_offset)
 	if _modifier != null:
@@ -330,29 +459,55 @@ func update_face(delta: float, actor_state: String = "idle", is_dead: bool = fal
 		_modifier.head_offset_euler = euler
 
 
-func spiele_zustand(zustand: String) -> bool:
-	if _player == null:
+func spiele_zustand(zustand: String, blend_sec: float = 0.18, speed_scale: float = 1.0) -> bool:
+	if _player == null or _lod_paused:
 		return false
+	var gta_clip: String = String(GTA_ZUSTAND_CLIP.get(zustand, ""))
+	if not gta_clip.is_empty() and _player.has_animation(gta_clip):
+		return spiele_clip(gta_clip, blend_sec, speed_scale)
 	var clip: String = String(ZUSTAND_CLIP.get(zustand, ""))
 	if clip.is_empty():
 		return false
-	if clip == _aktueller_clip and _player.is_playing():
-		return true
-	if not _player.has_animation(clip):
+	return spiele_clip(clip, blend_sec, speed_scale)
+
+
+func spiele_clip(clip: String, blend_sec: float = 0.18, speed_scale: float = 1.0) -> bool:
+	if _player == null or _lod_paused or not _player.has_animation(clip):
 		return false
-	_player.play(clip)
+	if clip == _aktueller_clip and _player.is_playing():
+		_player.speed_scale = speed_scale
+		return true
+	var first_start: bool = _aktueller_clip.is_empty()
+	_player.play(clip, maxf(blend_sec, 0.0), speed_scale)
 	_aktueller_clip = clip
+	if first_start:
+		randomize_clip_phase(hash(figur_id) + get_instance_id())
 	return true
 
 
-func spiele_clip(clip: String) -> bool:
-	if _player == null or not _player.has_animation(clip):
-		return false
-	if clip == _aktueller_clip and _player.is_playing():
-		return true
-	_player.play(clip)
-	_aktueller_clip = clip
-	return true
+func set_scale_gta_hip(enabled: bool) -> void:
+	if _modifier != null:
+		_modifier.scale_gta_hip = enabled
+
+
+func get_player() -> AnimationPlayer:
+	return _player
+
+
+func get_root_node() -> Node3D:
+	return _root
+
+
+func gta_clips() -> Array[String]:
+	var out: Array[String] = []
+	if _player == null or not _player.has_animation_library(&"gta"):
+		return out
+	var lib: AnimationLibrary = _player.get_animation_library(&"gta")
+	if lib == null:
+		return out
+	for n in lib.get_animation_list():
+		out.append(String(n))
+	return out
 
 
 func apply_action_pose(eval: Dictionary, blend: float = 1.0) -> void:
@@ -360,8 +515,16 @@ func apply_action_pose(eval: Dictionary, blend: float = 1.0) -> void:
 		clear_action_pose()
 		return
 	var base_clip: String = String(eval.get("base_clip", "parado"))
+	if base_clip == "parado" and _player != null and _player.has_animation("gta/gta_idle"):
+		base_clip = "gta/gta_idle"
+	elif base_clip == "andar" and _player != null and _player.has_animation("gta/gta_walk"):
+		base_clip = "gta/gta_walk"
+	elif base_clip == "correr" and _player != null and _player.has_animation("gta/gta_run"):
+		base_clip = "gta/gta_run"
+	elif base_clip == "sentar" and _player != null and _player.has_animation("gta/gta_crouch_idle"):
+		base_clip = "gta/gta_crouch_idle"
 	if not base_clip.is_empty():
-		spiele_clip(base_clip)
+		spiele_clip(base_clip, 0.14)
 	if _modifier == null:
 		return
 	var bones: Dictionary = eval.get("bones", {}) as Dictionary
@@ -397,6 +560,12 @@ func clips() -> Array[String]:
 	var out: Array[String] = []
 	if _player == null:
 		return out
+	if _player.has_animation_library(&""):
+		var lib: AnimationLibrary = _player.get_animation_library(&"")
+		if lib != null:
+			for n in lib.get_animation_list():
+				out.append(String(n))
+			return out
 	for n in _player.get_animation_list():
 		out.append(String(n))
 	return out
