@@ -39,6 +39,8 @@ func setup_crate(p_table: String = "crate_street", p_hp: float = 35.0,
 		mat.vertex_color_use_as_albedo = true
 		mat.roughness = 0.82
 		mi.material_override = mat
+		mi.visibility_range_end = 85.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 	else:
 		var mi := MeshInstance3D.new()
@@ -48,6 +50,8 @@ func setup_crate(p_table: String = "crate_street", p_hp: float = 35.0,
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.58, 0.42, 0.24)
 		mi.material_override = mat
+		mi.visibility_range_end = 85.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mi)
 
 

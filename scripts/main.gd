@@ -965,11 +965,13 @@ func _on_chunk_loaded(coord: Vector2i) -> void:
 			chunk_node = child as Node3D
 			break
 	if chunk_node != null:
-		_collect_lamps(chunk_node)
-		_collect_ampels(chunk_node)
-		if _urban_detail == null:
-			_urban_detail = UrbanDetailBuilder.new()
-		_urban_detail.build_for_chunk(chunk_node, coord)
+		if not chunk_node.has_meta(&"_chunk_wired"):
+			chunk_node.set_meta(&"_chunk_wired", true)
+			_collect_lamps(chunk_node)
+			_collect_ampels(chunk_node)
+			if _urban_detail == null:
+				_urban_detail = UrbanDetailBuilder.new()
+			_urban_detail.build_for_chunk(chunk_node, coord)
 	if not spawn_props or _spawned_prop_chunks.has(coord):
 		return
 	if chunk_node == null:

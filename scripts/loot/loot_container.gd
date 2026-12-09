@@ -87,6 +87,8 @@ func _build_visual_and_collision(mesh_path: String, scale_val: float) -> void:
 		mat.vertex_color_use_as_albedo = true
 		mat.roughness = 0.72
 		mi.material_override = mat
+		mi.visibility_range_end = 85.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_mesh_root.add_child(mi)
 	else:
 		var mi := MeshInstance3D.new()
@@ -98,6 +100,8 @@ func _build_visual_and_collision(mesh_path: String, scale_val: float) -> void:
 		mat.roughness = 0.85
 		mi.material_override = mat
 		mi.position = Vector3(0.0, 0.24 * scale_val, 0.0)
+		mi.visibility_range_end = 85.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_mesh_root.add_child(mi)
 
 

@@ -47,6 +47,8 @@ func setup_pickup(p_prototype_id: String, p_count: int = 1) -> void:
 		mat.vertex_color_use_as_albedo = true
 		mat.roughness = 0.65
 		mi.material_override = mat
+		mi.visibility_range_end = 55.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_visual.add_child(mi)
 	else:
 		var mi := MeshInstance3D.new()
@@ -56,6 +58,8 @@ func setup_pickup(p_prototype_id: String, p_count: int = 1) -> void:
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = tint
 		mi.material_override = mat
+		mi.visibility_range_end = 55.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_visual.add_child(mi)
 
 

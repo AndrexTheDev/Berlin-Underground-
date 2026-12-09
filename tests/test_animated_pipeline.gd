@@ -482,6 +482,47 @@ func test_batch11_prop_train_actor_vehicle_culling() -> void:
 		assert_gt(mi.visibility_range_end, 50.0, "TrainSurfSystem-Meshes nutzen Distanz-Culling")
 
 
+func test_batch12_urban_bar_loot_batching() -> void:
+	var ch := Node3D.new()
+	ch.name = "Chunk_99_99"
+	add_child_autofree(ch)
+	var udb := UrbanDetailBuilder.new()
+	udb.build_for_chunk(ch, Vector2i(99, 99))
+	udb.build_for_chunk(ch, Vector2i(99, 99))
+	var ud_nodes := ch.find_children("UrbanDetails", "Node3D", false, false)
+	assert_eq(ud_nodes.size(), 1, "UrbanDetailBuilder spawnt pro Chunk maximal einmal UrbanDetails")
+
+	var nl := NightlifeBuilder.new()
+	add_child_autofree(nl)
+	var bar_shells := nl.find_children("BarShell_*", "MultiMeshInstance3D", true, false)
+	assert_gt(bar_shells.size(), 0, "NightlifeBuilder batcht Barzeilen-Waende als MultiMesh")
+	assert_not_null(nl.find_child("BarFloorMM", true, false), "NightlifeBuilder batcht Bar-Boeden als MultiMesh")
+	assert_not_null(nl.find_child("BarBenchMM", true, false), "NightlifeBuilder batcht Bar-Baenke als MultiMesh")
+	assert_not_null(nl.find_child("BarTapMM", true, false), "NightlifeBuilder batcht Zapfhaehne als MultiMesh")
+
+	var lp := LootPickupProp.new()
+	add_child_autofree(lp)
+	lp.setup_pickup("ammo_9mm", 1)
+	var lp_mis := lp.find_children("*", "MeshInstance3D", true, false)
+	assert_gt(lp_mis.size(), 0, "LootPickupProp besitzt Mesh")
+	assert_gt((lp_mis[0] as MeshInstance3D).visibility_range_end, 20.0, "LootPickupProp nutzt Distanz-Culling")
+
+	var lc := LootContainer.new()
+	add_child_autofree(lc)
+	lc.setup_container("c1", "Kiste", 4, 4, "", "", 1, 2, 1, 1.0)
+	var lc_mis := lc.find_children("*", "MeshInstance3D", true, false)
+	assert_gt(lc_mis.size(), 0, "LootContainer besitzt Mesh")
+	assert_gt((lc_mis[0] as MeshInstance3D).visibility_range_end, 20.0, "LootContainer nutzt Distanz-Culling")
+
+	var blc := BreakableLootCrate.new()
+	add_child_autofree(blc)
+	blc.setup_crate("crate_street", 30.0)
+	var blc_mis := blc.find_children("*", "MeshInstance3D", true, false)
+	assert_gt(blc_mis.size(), 0, "BreakableLootCrate besitzt Mesh")
+	assert_gt((blc_mis[0] as MeshInstance3D).visibility_range_end, 20.0, "BreakableLootCrate nutzt Distanz-Culling")
+
+
+
 
 
 

@@ -370,6 +370,7 @@ func _build_graffiti(origin: Vector3, world: WorldBuilder,
 	mmi.name = "Graffiti"
 	mmi.multimesh = mm
 	mmi.material_override = _graffiti_material()
+	mmi.visibility_range_end = 135.0
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mmi)
 	counts["graffiti"] = tags.size()

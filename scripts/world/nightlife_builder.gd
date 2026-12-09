@@ -116,11 +116,14 @@ func build() -> int:
 	_root = Node3D.new()
 	_root.name = "Nightlife"
 	add_child(_root)
+	var bar_batches := {"shells": {}, "floors": [] as Array[Transform3D],
+		"benches": [] as Array[Transform3D], "taps": [] as Array[Transform3D]}
 	for venue: Dictionary in venues:
 		if String(venue.get("kind", "")) == "area":
-			_build_party_area(venue)
+			_build_party_area(venue, bar_batches)
 		else:
 			_build_club(venue)
+	_flush_bar_batches(bar_batches)
 	nightlife_built.emit(clubs, bars, interiors)
 	return clubs + bars
 
@@ -383,7 +386,7 @@ func _build_interior(body: StaticBody3D, space: InteriorSpace,
 # -------------------------------------------------------------- Partymeilen
 ## Eine Partymeile: eine Barzeile entlang der Straße. Die Bars sind kleine
 ## begehbare Lokale (ein Raum, 5 x 6 m) mit Tür zur Straße und Licht.
-func _build_party_area(venue: Dictionary) -> void:
+func _build_party_area(venue: Dictionary, bar_batches: Dictionary = {}) -> void:
 	var center := _world_pos(venue)
 	var count: int = mini(BARS_PER_AREA, int(venue.get("bars", BARS_PER_AREA)))
 	# Die Barzeile sperren: sonst wachsen Wohnhaeuser zwischen die Bars und die
@@ -401,6 +404,14 @@ func _build_party_area(venue: Dictionary) -> void:
 	# Plätze; die Ausrichtung folgt der echten Straßenrichtung, sobald die
 	# Daten sie hergeben — hier ist es die Hauptachse der Karte.
 	var total: float = float(count - 1) * BAR_SPACING
+	var district: String = String(venue.get("district", ""))
+	var shells: Dictionary = bar_batches.get("shells", {}) as Dictionary
+	if not shells.has(district):
+		shells[district] = [] as Array[Transform3D]
+	var shell_xfs: Array[Transform3D] = shells[district] as Array[Transform3D]
+	var floor_xfs: Array[Transform3D] = bar_batches.get("floors", []) as Array[Transform3D]
+	var bench_xfs: Array[Transform3D] = bar_batches.get("benches", []) as Array[Transform3D]
+	var tap_xfs: Array[Transform3D] = bar_batches.get("taps", []) as Array[Transform3D]
 	for i: int in count:
 		var x: float = center.x - total * 0.5 + float(i) * BAR_SPACING
 		var z: float = center.z + BAR_SETBACK
@@ -411,23 +422,24 @@ func _build_party_area(venue: Dictionary) -> void:
 		bar.position = Vector3(x, 0.0, z)
 		_root.add_child(bar)
 		var size := Vector3(7.0, 4.2, 8.0)
-		var mat := _facade_material(String(venue.get("district", "")))
-		# Kleiner Kasten mit offener Front zum Gehweg (−Z).
-		_box(bar, Vector3(size.x, size.y, 0.3), Vector3(0, size.y * 0.5, -size.z * 0.5), mat, "Front", 145.0, false)
-		_box(bar, Vector3(0.3, size.y, size.z), Vector3(-size.x * 0.5, size.y * 0.5, 0), mat, "West", 145.0, false)
-		_box(bar, Vector3(0.3, size.y, size.z), Vector3(size.x * 0.5, size.y * 0.5, 0), mat, "Ost", 145.0, false)
-		_box(bar, Vector3(size.x, size.y, 0.3), Vector3(0, size.y * 0.5, size.z * 0.5), mat, "Rueck", 145.0, false)
-		_box(bar, Vector3(size.x + 0.4, 0.3, size.z + 0.4), Vector3(0, size.y, 0), mat, "Dach", 145.0, false)
-		# Boden im Lokal (begehbar, auch wenn die Front zu ist — man kommt
-		# später durch die Tür; hier zählt zuerst, dass es ihn gibt).
-		_box(bar, Vector3(size.x - 0.6, 0.2, size.z - 0.6), Vector3(0, 0.1, 0),
-			_interior_material(), "Boden", 95.0, false)
-		_add_nightlife_glb(bar,
-			"res://assets/props/berlin_city/retro_urban/detail-bench.glb",
-			Vector3(-1.9, 0.0, -size.z * 0.5 - 0.85), Vector3.ZERO, Vector3.ONE * 2.1)
-		_add_nightlife_glb(bar,
-			"res://assets/props/berlin_details/beer_tap.glb",
-			Vector3(0.0, 1.0, -size.z * 0.5 - 0.42), Vector3.ZERO, Vector3.ONE)
+		var bar_pos := bar.position
+		for part: Array in [
+			[Vector3(size.x, size.y, 0.3), Vector3(0, size.y * 0.5, -size.z * 0.5)],
+			[Vector3(0.3, size.y, size.z), Vector3(-size.x * 0.5, size.y * 0.5, 0)],
+			[Vector3(0.3, size.y, size.z), Vector3(size.x * 0.5, size.y * 0.5, 0)],
+			[Vector3(size.x, size.y, 0.3), Vector3(0, size.y * 0.5, size.z * 0.5)],
+			[Vector3(size.x + 0.4, 0.3, size.z + 0.4), Vector3(0, size.y, 0)],
+		]:
+			var ps: Vector3 = part[0] as Vector3
+			var po: Vector3 = part[1] as Vector3
+			_box_collider(bar, ps, po)
+			shell_xfs.append(Transform3D(Basis.IDENTITY.scaled(ps), bar_pos + po))
+		var fs := Vector3(size.x - 0.6, 0.2, size.z - 0.6)
+		var fo := Vector3(0, 0.1, 0)
+		_box_collider(bar, fs, fo)
+		floor_xfs.append(Transform3D(Basis.IDENTITY.scaled(fs), bar_pos + fo))
+		bench_xfs.append(Transform3D(Basis.IDENTITY, bar_pos + Vector3(-1.9, 0.0, -size.z * 0.5 - 0.85)))
+		tap_xfs.append(Transform3D(Basis.IDENTITY, bar_pos + Vector3(0.0, 1.0, -size.z * 0.5 - 0.42)))
 		if build_lights:
 			var neon_col := _random_neon_color(i)
 			var bar_sign := MeshInstance3D.new()
@@ -749,6 +761,63 @@ func _add_nightlife_glb(parent: Node3D, path: String, pos: Vector3,
 	parent.add_child(inst)
 
 
+func _flush_bar_batches(bar_batches: Dictionary) -> void:
+	if _root == null:
+		return
+	var unit_box := SharedMaterials.load_glb_array_mesh(
+		"res://assets/models/generated/buildings/wall_box_uv01.glb",
+		"", Vector3.ONE, false, false, true)
+	var shells: Dictionary = bar_batches.get("shells", {}) as Dictionary
+	for dist: String in shells.keys():
+		_emit_bar_mm("BarShell_%s" % dist, unit_box, _facade_material(dist),
+			shells[dist] as Array[Transform3D], 145.0)
+	_emit_bar_mm("BarFloorMM", unit_box, _interior_material(),
+		bar_batches.get("floors", []) as Array[Transform3D], 95.0)
+	var vc_mat := StandardMaterial3D.new()
+	vc_mat.vertex_color_use_as_albedo = true
+	vc_mat.roughness = 0.68
+	var bench_m := StreetFurniture.bake_glb(
+		"res://assets/props/berlin_city/retro_urban/detail-bench.glb",
+		0.859, "nl_bar_bench", 0.0, true, false)
+	if bench_m != null:
+		_emit_bar_mm("BarBenchMM", bench_m, vc_mat,
+			bar_batches.get("benches", []) as Array[Transform3D], 75.0)
+	var tap_m := StreetFurniture.bake_glb(
+		"res://assets/props/berlin_details/beer_tap.glb",
+		0.523, "nl_bar_tap", 0.0, true, false)
+	if tap_m != null:
+		_emit_bar_mm("BarTapMM", tap_m, vc_mat,
+			bar_batches.get("taps", []) as Array[Transform3D], 75.0)
+
+
+func _emit_bar_mm(mm_name: String, mesh: Mesh, mat: Material,
+		xfs: Array[Transform3D], vis_end: float) -> void:
+	if mesh == null or xfs.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xfs.size()
+	for i: int in xfs.size():
+		mm.set_instance_transform(i, xfs[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = mm_name
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.visibility_range_end = vis_end
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_root.add_child(mmi)
+
+
+func _box_collider(parent: Node3D, size: Vector3, offset: Vector3) -> void:
+	var shape := CollisionShape3D.new()
+	var box_shape := BoxShape3D.new()
+	box_shape.size = size
+	shape.shape = box_shape
+	shape.position = offset
+	parent.add_child(shape)
+
+
 func _box(parent: Node3D, size: Vector3, offset: Vector3, mat: Material,
 		kind: String, vis_end: float = 240.0, cast_shadows: bool = true) -> void:
 	var mesh := MeshInstance3D.new()
@@ -763,9 +832,4 @@ func _box(parent: Node3D, size: Vector3, offset: Vector3, mat: Material,
 	if not cast_shadows:
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mesh)
-	var shape := CollisionShape3D.new()
-	var box_shape := BoxShape3D.new()
-	box_shape.size = size
-	shape.shape = box_shape
-	shape.position = offset
-	parent.add_child(shape)
+	_box_collider(parent, size, offset)

@@ -375,6 +375,7 @@ func _build_side_streets() -> void:
 	mmi.name = "SideStreets"
 	mmi.multimesh = mm
 	mmi.material_override = _side_street_material()
+	mmi.visibility_range_end = 260.0
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	chunk_root.add_child(mmi)
 	# Die Flaeche ist nur Optik: die Kollision liefert die Bodenplatte aus

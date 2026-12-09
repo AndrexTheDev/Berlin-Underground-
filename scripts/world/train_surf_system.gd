@@ -303,17 +303,9 @@ func _spawn_train(line_name: String, pts: PackedVector3Array, car_count: int,
 		cars.append(car)
 
 	var train_data: Dictionary = {
-		"line": line_name,
-		"pts": pts,
-		"seg_idx": 0,
-		"seg_t": 0.0,
-		"speed": speed,
-		"dwell": 1.2,
-		"cars": cars,
-		"spacing": car_spacing,
-		"roof_y": roof_y,
-		"elevated": elevated,
-		"history": PackedVector3Array(),
+		"line": line_name, "pts": pts, "seg_idx": 0, "seg_t": 0.0, "speed": speed,
+		"dwell": 1.2, "cars": cars, "spacing": car_spacing, "roof_y": roof_y,
+		"elevated": elevated, "history": PackedVector3Array(),
 	}
 	_trains.append(train_data)
 	_place_train_initial(train_data)

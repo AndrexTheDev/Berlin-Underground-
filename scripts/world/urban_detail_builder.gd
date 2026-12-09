@@ -165,6 +165,8 @@ static func _bake_glb_mesh(path: String, target_h: float, norm_tex: Texture2D,
 func build_for_chunk(chunk_node: Node3D, coord: Vector2i) -> void:
 	if chunk_node == null or not is_instance_valid(chunk_node):
 		return
+	if chunk_node.get_node_or_null("UrbanDetails") != null:
+		return
 	_ensure_meshes()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector3i(coord.x, coord.y, 707))
@@ -235,4 +237,6 @@ func _add_mm(parent: Node3D, node_name: String, mesh: Mesh, xfs: Array[Transform
 			mm.set_instance_color(i, cols[i])
 	mmi.multimesh = mm
 	mmi.visibility_range_end = 95.0
+	if node_name == "Strassenschilder" or node_name == "PlakateSticker":
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mmi)
