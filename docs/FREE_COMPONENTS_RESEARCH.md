@@ -83,3 +83,15 @@ integriert.
 3. Gegen den vorhandenen Code prüfen, ob die Komponente etwas ersetzt, das
    schon getestet ist. **Ersetzen kostet mehr als ergänzen.**
 4. Ergebnis hier eintragen — auch die Verwerfungen.
+
+---
+
+## 5. Recherche- & Komponentenrunde: GTA-5-Fahrzeugschaden, Bruchsicheres/Voronoi-Glas, Ego-Körper & Kamera (2026-12-01)
+
+| Komponente | Repo / Quelle | Lizenz | Status | Ergebnis / Grund |
+|---|---|---|---|---|
+| **BreakableGlassCustom** (`Stand43/godot_breakable_glass_custom`) | GitHub (`api.github.com/repos/Stand43/godot_breakable_glass_custom`) | **MIT** | **Übernommen** nach `addons/BreakableGlassCustom/` | Echte Voronoi-/Radialring-Scherben (`RigidBody3D` + `ConvexPolygonShape3D`), 14 KB Code-Only; gekapselt durch `DestructibleGlassPane` (Riss-Vorstufe, Scherben-Limit `48`, SceneTree-Schutz, `repair()`). |
+| **Kenney Car Kit 3.1 Debris & Räder** (`debris-tire.glb`, `debris-door-window.glb`, `debris-door.glb`, `wheel-dark.glb`) | `Arslan12216775/kenney_car-kit` | **CC0-1.0** | **Übernommen** nach `assets/vehicles/models/` | Alle < 42 KB; genutzt für abgesprengte Gummi-Reifenfetzen, dunkle Stahlfelgen nach Reifenplatzer und Fahrzeug-Trümmer. |
+| **GSCameraSmoothing** (`gamespice-platform/camera`) | GitHub (`gamespice-platform/camera`) | **MIT** | **Nur Formel adaptiert** | Das volle Addon erfordert externes `gamespice-platform/core` (`GSConfig` Parse Error) → Addon verworfen; nur die ratenunabhängige Exponential-Glättungsformel (`1 - pow(0.5, delta / half_life)`) mit MIT-Hinweis in `PlayerCameraRig` adaptiert. |
+| **dicnunz/vehicle-physics** | GitHub (`dicnunz/vehicle-physics`) | **MIT** | **Verworfen (Binaries) / Referenziert** | `sedan.glb` (`45 MB`) überschreitet Thin-Repo-Limits deutlich; nur Architekturprinzipien für radweise Schadenszustände & Cockpit-Instrumente als Inspiration genutzt. |
+| **NafisRayan / Quaternius UAL2** | `NafisRayan/Animate-Rigged-Humanoid-No-Blender` | **CC0-1.0** | **Verworfen (Größe)** | `UAL2_Standard.glb` (`8,09 MB`) sprengt das `1 MB`-Datei-/6 MB-Gesamtbudget von `test_repo_hygiene.gd`; 26 neue Parkour-/Kampf-/Inspektions-/Steuerungs-Posen direkt leichtgewichtig in `NpcActionLibrary` + `NpcActionPosesExtra` (`128` Aktionen gesamt) ergänzt. |

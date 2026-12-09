@@ -188,6 +188,19 @@ static func pose(role: String, phase: float, speed_ratio: float = 1.0) -> Dictio
 			p[&"head"] = Vector3(-0.32, -0.16, 0.0)
 			p[&"upperarm_l"] = Vector3(-0.45, 0.0, -0.35)
 			p[&"upperarm_r"] = Vector3(-0.35, 0.0, 0.35)
+		"hood_slide":
+			p[&"pelvis"] = Vector3(-0.32, 0.78, 0.54)
+			p[&"spine"] = Vector3(0.16, -0.38, -0.42)
+			p[&"upperarm_l"] = Vector3(-1.35, 0.22, -0.58)
+			p[&"upperarm_r"] = Vector3(-0.55, -0.28, 0.72)
+			p[&"thigh_l"] = Vector3(-1.25, 0.18, -0.22)
+			p[&"thigh_r"] = Vector3(-0.88, -0.14, 0.18)
+		"dive_forward":
+			p[&"pelvis"] = Vector3(1.12, 0.0, 0.0)
+			p[&"upperarm_l"] = Vector3(-2.40, 0.10, -0.20)
+			p[&"upperarm_r"] = Vector3(-2.40, -0.10, 0.20)
+			p[&"thigh_l"] = Vector3(0.28, 0.0, -0.06)
+			p[&"thigh_r"] = Vector3(0.22, 0.0, 0.06)
 		"drive":
 			p[&"thigh_l"] = Vector3(-1.25, 0.0, -0.10)
 			p[&"thigh_r"] = Vector3(-1.25, 0.0, 0.10)

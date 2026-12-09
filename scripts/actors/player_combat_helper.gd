@@ -135,10 +135,19 @@ static func hurl_body(owner_node: Node3D, from: Vector3, target: Vector3,
 	body.angular_velocity = Vector3(randf_range(-1.5, 1.5), randf_range(-1.5, 1.5),
 		randf_range(-1.5, 1.5))
 	if explosive_fuse_sec > 0.0 and body.is_inside_tree():
-		var tree: SceneTree = body.get_tree()
-		if tree != null:
-			tree.create_timer(explosive_fuse_sec).timeout.connect(
-				func() -> void: TacticalGrenade.detonate(body, damage, grenade_kind, owner_node))
+		var wr_b: WeakRef = weakref(body)
+		var wr_o: WeakRef = weakref(owner_node) if owner_node != null else null
+		var fuse_t := Timer.new()
+		fuse_t.wait_time = explosive_fuse_sec
+		fuse_t.one_shot = true
+		fuse_t.autostart = true
+		fuse_t.timeout.connect(func() -> void:
+			var b: RigidBody3D = wr_b.get_ref() as RigidBody3D
+			var o: Node = wr_o.get_ref() as Node if wr_o != null else null
+			if b != null and is_instance_valid(b):
+				TacticalGrenade.detonate(b, damage, grenade_kind, o))
+		fuse_t.timeout.connect(fuse_t.queue_free)
+		body.add_child(fuse_t)
 	return true
 
 
@@ -258,4 +267,113 @@ static func _build_toolgun_viewmodel() -> Node3D:
 		prong.position = Vector3(cos(ang) * 0.045, sin(ang) * 0.045 + 0.015, 0.26)
 		root.add_child(prong)
 	return root
+
+
+static func execute_melee_hit(player: CharacterBody3D, camera: Camera3D,
+		weapon: Dictionary, special_ability: Node) -> void:
+	var space: PhysicsDirectSpaceState3D = player.get_world_3d().direct_space_state
+	var params := PhysicsShapeQueryParameters3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = float(weapon.get("reach", 1.6)) + 0.20
+	params.shape = sphere
+	params.transform = Transform3D(Basis.IDENTITY, camera.global_position - camera.global_transform.basis.z * 1.2)
+	params.collision_mask = (1 << 2) | (1 << 5) | (1 << 1) | (1 << 3)
+	params.collide_with_bodies = true
+	params.collide_with_areas = true
+	var hits: Array[Dictionary] = space.intersect_shape(params, 8)
+	var hit_any: bool = false
+	var hit_actor: bool = false
+	var melee_mult: float = GameState.body_status.melee_damage_multiplier() if GameState.body_status != null else 1.0
+	if special_ability != null and special_ability.has_method("damage_multiplier"):
+		melee_mult *= float(special_ability.call("damage_multiplier", true))
+	var aim_fwd: Vector3 = -camera.global_transform.basis.z
+	for hit: Dictionary in hits:
+		var node: Object = hit.get("collider")
+		if node == player or node == null:
+			continue
+		if node is Node and (node as Node).has_meta(&"destructible_glass"):
+			var gp := (node as Node).get_meta(&"destructible_glass") as DestructibleGlassPane
+			if gp != null:
+				hit_any = true
+				gp.damage_glass(float(weapon["damage"]) * melee_mult, (node as Node3D).global_position, aim_fwd)
+				continue
+		if node is Node and (node as Node).has_meta(&"vehicle_tire_idx"):
+			var vds := (node as Node).get_meta(&"vehicle_damage_sys") as VehicleDamageSystem
+			var widx: int = int((node as Node).get_meta(&"vehicle_tire_idx"))
+			if vds != null:
+				hit_any = true
+				vds.damage_tire(widx, float(weapon["damage"]) * melee_mult, (node as Node3D).global_position, aim_fwd)
+				continue
+		if node.has_method("apply_hit"):
+			hit_any = true
+			if node is HumanoidActor:
+				hit_actor = true
+			node.call("apply_hit", {
+				"damage": float(weapon["damage"]) * melee_mult,
+				"position": (node as Node3D).global_position,
+				"direction": aim_fwd,
+				"source": StringName(weapon["id"]),
+				"dismember": randf() < float(weapon["dismember_chance"]),
+				"attacker": player,
+			})
+		elif node is RigidBody3D:
+			hit_any = true
+			(node as RigidBody3D).apply_central_impulse(aim_fwd * 90.0)
+	if hit_any:
+		AudioDirector.play_at(&"melee_hit_flesh" if hit_actor else &"flesh", player.global_position, 0.8, randf_range(0.94, 1.08))
+		if hit_actor and special_ability != null and special_ability.has_method("add_energy"):
+			special_ability.call("add_energy", 10.0)
+		if hit_actor and has_police_witness_nearby(player, 22.0):
+			GameState.report_crime_event(6.0, player.global_position)
+
+
+static func has_police_witness_nearby(player: Node3D, radius: float) -> bool:
+	var tree: SceneTree = player.get_tree() if player != null else null
+	if tree == null:
+		return false
+	for cop: Node in tree.get_nodes_in_group(&"police_officers"):
+		if cop is Node3D and is_instance_valid(cop):
+			if (cop as Node3D).global_position.distance_to(player.global_position) <= radius:
+				return true
+	return false
+
+
+static func repair_vehicle_with_cost(player: Node3D, current_vehicle: Node3D, hud: Node) -> bool:
+	if current_vehicle == null or not (current_vehicle is VehicleController):
+		return false
+	var vc := current_vehicle as VehicleController
+	if vc.vehicle_health >= 99.0 and not vc._is_wrecked and vc.get_blown_tire_count() <= 0:
+		return false
+	var used_scrap: bool = false
+	if GameState.loot_inventory != null and GameState.loot_inventory.count_item("scrap_metal") > 0:
+		used_scrap = GameState.loot_inventory.remove_item_amount("scrap_metal", 1)
+	if not used_scrap and not GameState.try_spend(80):
+		if hud != null and hud.has_method("show_toast"):
+			hud.call("show_toast", "Reparatur kostet 1x Altmetall oder 80 EUR", 2.0)
+		AudioDirector.play_ui(&"ui_error", 0.40)
+		return false
+	vc.repair_vehicle()
+	GameState.record_stat("vehicles_repaired", 1)
+	AudioDirector.play_ui(&"ui_confirm", 0.48)
+	if hud != null and hud.has_method("show_toast"):
+		hud.call("show_toast",
+			"Fahrzeug repariert! (%s)" % ("1x Altmetall" if used_scrap else "80 EUR"), 2.2)
+	return true
+
+
+static func spawn_impact_mark(point: Vector3, normal: Vector3, collider: Object,
+		fire_system: Node, spark_particles: CPUParticles3D) -> void:
+	if fire_system != null and fire_system.has_method("ignite_near_world"):
+		fire_system.call("ignite_near_world", point, 1.45)
+	if collider is Node3D and (collider as Node3D).has_method("apply_hit"):
+		return
+	if normal.length_squared() < 0.01:
+		return
+	GorePool.spawn_decal(point, normal, randf_range(0.09, 0.16),
+		Color(0.62, 0.60, 0.56, 0.55))
+	if spark_particles != null and spark_particles.is_inside_tree():
+		spark_particles.global_position = point + normal.normalized() * 0.04
+		spark_particles.direction = normal.normalized()
+		spark_particles.emitting = true
+		spark_particles.restart()
 

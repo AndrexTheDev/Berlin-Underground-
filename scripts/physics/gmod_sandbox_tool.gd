@@ -437,7 +437,7 @@ func spawn_bear_trap_at(world_pos: Vector3) -> Dictionary:
 	var trap := Area3D.new()
 	trap.name = "BearTrap_%d" % _spawned_nodes.size()
 	trap.collision_layer = 0
-	trap.collision_mask = 1 << 2
+	trap.collision_mask = (1 << 2) | (1 << 4)
 	trap.monitoring = true
 	var cs := CollisionShape3D.new()
 	var bx := BoxShape3D.new()
@@ -480,6 +480,17 @@ func spawn_bear_trap_at(world_pos: Vector3) -> Dictionary:
 			var actor := body as HumanoidActor
 			actor.apply_hit({"damage": 38.0, "position": trap.global_position, "direction": Vector3.UP, "source": &"beartrap", "attacker": player})
 			actor.stun(5.0, Vector3.UP)
+		elif body is VehicleController:
+			var vc := body as VehicleController
+			var best_idx: int = 0
+			var best_d: float = 1e9
+			for wi: int in mini(vc.wheel_points.size(), 4):
+				var wp_w: Vector3 = vc.to_global(vc.wheel_points[wi])
+				var d: float = wp_w.distance_to(trap.global_position)
+				if d < best_d:
+					best_d = d
+					best_idx = wi
+			vc.damage_tire(best_idx, 50.0, trap.global_position, Vector3.UP)
 		elif body == player and player.has_method("apply_hit"):
 			player.call("apply_hit", {"damage": 18.0, "position": trap.global_position, "direction": Vector3.UP, "source": &"beartrap"}))
 	_spawned_nodes.append(trap)

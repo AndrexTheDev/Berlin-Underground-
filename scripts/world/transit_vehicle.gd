@@ -54,6 +54,8 @@ var _door_open_offset: float = 0.85
 var _passengers: Array[Node3D] = []
 var _dest_labels: Array[Label3D] = []
 var _collider_body: StaticBody3D = null
+var _glass_panes: Array[DestructibleGlassPane] = []
+var _interior_root: Node3D = null
 var _rng := RandomNumberGenerator.new()
 var _announce_cooldown: float = 0.0
 
@@ -171,12 +173,12 @@ func _build_vehicle_mesh() -> void:
 	# Front & Heck
 	_add_box("FrontLower", Vector3(w, h * 0.42, 0.34), Vector3(0.0, h * 0.25, -l * 0.5 + 0.17), main_mat)
 	_add_box("BackWall", Vector3(w, h * 0.86, 0.34), Vector3(0.0, h * 0.48, l * 0.5 - 0.17), main_mat)
-	# Seitenwaende unterhalb der Fenster + Panoramafenster
+	# Seitenwaende unterhalb der Fenster + zerstoerbare Panoramascheiben
 	_add_box("LeftWallLow", Vector3(0.14, h * 0.28, l - 0.6), Vector3(-w * 0.5 + 0.07, 1.18, 0.0), main_mat)
 	_add_box("RightWallLow", Vector3(0.14, h * 0.28, l - 2.6), Vector3(w * 0.5 - 0.07, 1.18, -0.6), main_mat)
-	_add_box("GlassLeft", Vector3(0.05, h * 0.44, l - 0.8), Vector3(-w * 0.5 + 0.05, h * 0.62, 0.0), glass_mat)
-	_add_box("GlassRight", Vector3(0.05, h * 0.44, l - 2.8), Vector3(w * 0.5 - 0.05, h * 0.62, -0.6), glass_mat)
-	_add_box("Windshield", Vector3(w * 0.92, h * 0.38, 0.06), Vector3(0.0, h * 0.64, -l * 0.5 + 0.06), glass_mat)
+	_add_transit_glass("GlassLeft", Vector2(l - 0.8, h * 0.44), Vector3(-w * 0.5 + 0.05, h * 0.62, 0.0), Vector3(0, -PI * 0.5, 0))
+	_add_transit_glass("GlassRight", Vector2(l - 2.8, h * 0.44), Vector3(w * 0.5 - 0.05, h * 0.62, -0.6), Vector3(0, PI * 0.5, 0))
+	_add_transit_glass("Windshield", Vector2(w * 0.90, h * 0.38), Vector3(0.0, h * 0.64, -l * 0.5 + 0.08), Vector3.ZERO)
 
 	# Schiebetueren auf Bahnsteig-/Gehwegseite (+X)
 	for di: int in 2:
@@ -187,12 +189,13 @@ func _build_vehicle_mesh() -> void:
 		door.set_meta(&"dir_z", 1.0 if di == 1 else -1.0)
 		_door_nodes.append(door)
 
-	# Innensitze
+	# Innensitze + kompletter Fahrgast-/Fahrerraum (Cockpit, Haltestangen, Beleuchtung)
 	var num_rows: int = clampi(int(l / 2.6), 3, 8)
 	for ri: int in num_rows:
 		var sz: float = -l * 0.36 + float(ri) * (l * 0.68 / float(num_rows))
 		_add_box("SeatL_%d" % ri, Vector3(0.75, 0.56, 0.55), Vector3(-w * 0.27, 0.82, sz), seat_mat)
 		_add_box("SeatR_%d" % ri, Vector3(0.75, 0.56, 0.55), Vector3(w * 0.25, 0.82, sz), seat_mat)
+	_build_transit_interior(w, h, l, seat_mat, stripe_mat, glass_mat)
 
 	# Scheinwerfer + LED-Linienanzeige
 	var head_m: StandardMaterial3D = _mat("tv_headlight", Color(1.0, 0.94, 0.78), 0.2, 0.1, 1.0, true)
@@ -247,6 +250,104 @@ func _add_box(bname: String, sz: Vector3, pos: Vector3, mat: Material) -> MeshIn
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	return mi
+
+
+func _add_box_to(parent: Node3D, bname: String, sz: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = bname
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.position = pos
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
+
+
+func _add_transit_glass(gname: String, size_xy: Vector2, pos: Vector3, rot: Vector3) -> void:
+	var gp := DestructibleGlassPane.new()
+	gp.name = gname
+	gp.position = pos
+	gp.rotation = rot
+	gp.setup_pane(size_xy, true, Color(0.42, 0.62, 0.72, 0.32), 45.0, self)
+	add_child(gp)
+	_glass_panes.append(gp)
+
+
+func _build_transit_interior(w: float, h: float, l: float,
+		seat_mat: Material, dark_mat: Material, glass_mat: Material) -> void:
+	_interior_root = Node3D.new()
+	_interior_root.name = "TransitInterior"
+	add_child(_interior_root)
+	var pole_mat: StandardMaterial3D = _mat("tv_pole", Color(0.96, 0.80, 0.12), 0.35, 0.35)
+	var lamp_mat: StandardMaterial3D = _mat("tv_lamp", Color(0.95, 0.96, 0.88), 0.2, 0.0, 1.0, true)
+	var screen_mat: StandardMaterial3D = _mat("tv_screen", Color(0.18, 0.62, 0.96), 0.2, 0.1, 1.0, true)
+	var front_z: float = -l * 0.5 + 0.65
+
+	# Fahrerkabine / Cockpit-Konsole vorne
+	_add_box_to(_interior_root, "CabDesk", Vector3(w * 0.82, 0.42, 0.58),
+		Vector3(0.0, 1.24, front_z), dark_mat)
+	_add_box_to(_interior_root, "CabDriverSeat", Vector3(0.54, 0.72, 0.50),
+		Vector3(-0.35, 1.28, front_z + 0.72), seat_mat)
+	_add_box_to(_interior_root, "CabPartition", Vector3(w * 0.48, h * 0.42, 0.04),
+		Vector3(-w * 0.22, 1.55, front_z + 1.15), glass_mat)
+
+	if kind == Kind.BUS:
+		# Grosses Bus-Lenkrad + Fahrschein-Drucker
+		var wheel_mi := MeshInstance3D.new()
+		wheel_mi.name = "BusSteeringWheel"
+		var tor := TorusMesh.new()
+		tor.inner_radius = 0.18
+		tor.outer_radius = 0.23
+		wheel_mi.mesh = tor
+		wheel_mi.position = Vector3(-0.35, 1.48, front_z + 0.24)
+		wheel_mi.rotation = Vector3(deg_to_rad(28.0), 0.0, 0.0)
+		wheel_mi.material_override = dark_mat
+		_interior_root.add_child(wheel_mi)
+		_add_box_to(_interior_root, "Farebox", Vector3(0.24, 0.34, 0.24),
+			Vector3(0.22, 1.42, front_z + 0.12), dark_mat)
+	else:
+		# Zug-/Tram-Fahrschalter & Bremshebel
+		var lever := _add_box_to(_interior_root, "TractionMasterLever", Vector3(0.07, 0.26, 0.07),
+			Vector3(-0.46, 1.54, front_z + 0.08), pole_mat)
+		lever.rotation.x = -0.25
+	# Beleuchteter Tacho & Haltestellen-Monitor innen
+	var speedo := MeshInstance3D.new()
+	speedo.name = "CabSpeedoDial"
+	var sq := QuadMesh.new()
+	sq.size = Vector2(0.18, 0.18)
+	speedo.mesh = sq
+	speedo.position = Vector3(-0.35, 1.48, front_z - 0.14)
+	speedo.rotation.x = -0.25
+	var smat := StandardMaterial3D.new()
+	smat.albedo_texture = ProceduralTextures.speedo_dial_tex(128, false)
+	smat.emission_enabled = true
+	smat.emission_texture = smat.albedo_texture
+	smat.emission_energy_multiplier = 0.8
+	speedo.material_override = smat
+	_interior_root.add_child(speedo)
+
+	_add_box_to(_interior_root, "InteriorRouteMonitor", Vector3(0.56, 0.24, 0.04),
+		Vector3(0.0, h - 0.56, front_z + 1.35), screen_mat)
+
+	# Gelbe Haltestangen & Decken-Lichtbaender im Fahrgastraum
+	var pole_count: int = clampi(int(l / 3.5), 2, 6)
+	for pi: int in range(pole_count):
+		var pz: float = -l * 0.30 + float(pi) * (l * 0.58 / float(pole_count))
+		for sx: float in [-w * 0.18, w * 0.18]:
+			_add_box_to(_interior_root, "GrabPole_%d_%d" % [pi, int(signf(sx))],
+				Vector3(0.04, h - 0.72, 0.04), Vector3(sx, h * 0.50, pz), pole_mat)
+	_add_box_to(_interior_root, "CeilingLightStrip", Vector3(0.18, 0.04, l * 0.82),
+		Vector3(0.0, h - 0.26, 0.0), lamp_mat)
+
+
+func get_driver_head_local_pos() -> Vector3:
+	return seat_local_offset + Vector3(0.0, 1.25, 0.0)
+
+
+func set_interior_view(_enabled: bool) -> void:
+	pass
 
 
 func _build_passengers() -> void:

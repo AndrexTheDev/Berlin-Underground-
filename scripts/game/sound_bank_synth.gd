@@ -39,6 +39,14 @@ static func fill_missing_streams(streams: Dictionary, rng: RandomNumberGenerator
 	streams[&"car_skid"] = _synth_tire_skid(rng)
 	streams[&"car_crash"] = _synth_crash(rng)
 	streams[&"car_repair"] = _synth_ratchet(rng)
+	streams[&"tire_blowout"] = _synth_tire_blowout(rng)
+	streams[&"rim_scrape"] = _synth_rim_scrape(rng)
+	streams[&"glass_crack"] = _synth_glass_crack(rng)
+	streams[&"glass_shatter"] = _synth_bottle_smash(rng)
+	streams[&"hood_slide"] = _synth_whoosh(rng, 520.0, 145.0, 0.24, 0.58)
+	streams[&"parkour_vault"] = _synth_thud(rng, 185.0, 0.14, 0.54)
+	streams[&"dive_whoosh"] = _synth_whoosh(rng, 380.0, 95.0, 0.28, 0.60)
+	streams[&"kick_breach"] = _synth_thud(rng, 92.0, 0.18, 0.84)
 	streams[&"skateboard_roll"] = _synth_filtered_noise(rng, 0.28, 0.25, 0.35)
 	streams[&"skateboard_ollie"] = _synth_pop(rng, 320.0, 0.11, 0.62)
 	streams[&"train_horn"] = _synth_train_horn()
@@ -609,5 +617,49 @@ static func _synth_boing() -> AudioStreamWAV:
 		var env: float = exp(-t * 5.2)
 		var f: float = 175.0 + 360.0 * (1.0 - exp(-t * 8.0)) + sin(TAU * 22.0 * t) * 28.0
 		buf[i] = clampf(sin(TAU * f * t) * env * 0.65, -1.0, 1.0)
+	return _make_wav(buf)
+
+
+static func _synth_tire_blowout(rng: RandomNumberGenerator) -> AudioStreamWAV:
+	var dur: float = 0.68
+	var n: int = int(dur * float(RATE))
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for i: int in range(n):
+		var t: float = float(i) / float(RATE)
+		var pop_env: float = exp(-t * 28.0)
+		var hiss_env: float = exp(-t * 4.2) * (1.0 - exp(-t * 95.0))
+		var pop: float = (sin(TAU * lerpf(190.0, 52.0, minf(t * 14.0, 1.0)) * t)
+			+ rng.randf_range(-0.6, 0.6)) * pop_env
+		var hiss: float = rng.randf_range(-0.55, 0.55) * hiss_env
+		buf[i] = clampf((pop * 0.78 + hiss * 0.55), -1.0, 1.0)
+	return _make_wav(buf)
+
+
+static func _synth_rim_scrape(rng: RandomNumberGenerator) -> AudioStreamWAV:
+	var dur: float = 0.32
+	var n: int = int(dur * float(RATE))
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for i: int in range(n):
+		var t: float = float(i) / float(RATE)
+		var env: float = sin((t / dur) * PI)
+		var grind: float = sin(TAU * 720.0 * t) * 0.25 + sin(TAU * 1380.0 * t) * 0.20
+		var sparks: float = rng.randf_range(-0.48, 0.48)
+		buf[i] = clampf((grind + sparks) * env * 0.45, -1.0, 1.0)
+	return _make_wav(buf)
+
+
+static func _synth_glass_crack(rng: RandomNumberGenerator) -> AudioStreamWAV:
+	var dur: float = 0.22
+	var n: int = int(dur * float(RATE))
+	var buf := PackedFloat32Array()
+	buf.resize(n)
+	for i: int in range(n):
+		var t: float = float(i) / float(RATE)
+		var env: float = exp(-t * 16.0)
+		var ring: float = sin(TAU * 3650.0 * t) * 0.42 + sin(TAU * 5240.0 * t) * 0.28
+		var snap: float = rng.randf_range(-0.65, 0.65) * exp(-t * 42.0)
+		buf[i] = clampf((ring + snap) * env * 0.72, -1.0, 1.0)
 	return _make_wav(buf)
 

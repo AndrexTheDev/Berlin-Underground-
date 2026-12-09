@@ -171,6 +171,9 @@ func _spawn_stop_post(veh: TransitVehicle, stop_idx: int, st: Dictionary,
 	# Haltestellen-Stele leicht neben der Fahrspur (+3.4 m seitlich)
 	var post_pos := Vector3(pos.x + 3.4, base_y, pos.z + 1.2)
 
+	if base_y < 2.2:
+		_build_glass_shelter(post_pos, veh.line_id, stop_idx)
+
 	var post := StaticBody3D.new()
 	post.name = "Stop_%s_%d" % [veh.line_id.replace(" ", "_"), stop_idx]
 	post.collision_layer = 1
@@ -228,6 +231,44 @@ func _spawn_stop_post(veh: TransitVehicle, stop_idx: int, st: Dictionary,
 		"stop_idx": stop_idx,
 		"brandenburg": not BerlinGeo.inside_city(pos.x, pos.z),
 	})
+
+
+func _build_glass_shelter(post_pos: Vector3, line_tag: String, stop_idx: int) -> void:
+	var shelter := Node3D.new()
+	shelter.name = "Shelter_%s_%d" % [line_tag.replace(" ", "_"), stop_idx]
+	shelter.position = post_pos + Vector3(1.6, 0.0, 0.0)
+	add_child(shelter)
+	var steel_m: StandardMaterial3D = _mat("pt_shelter_steel", Color(0.18, 0.20, 0.23), 0.52)
+	for sx: float in [-1.45, 0.0, 1.45]:
+		var frame := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.08, 2.45, 0.08)
+		frame.mesh = bm
+		frame.material_override = steel_m
+		frame.position = Vector3(sx, 1.22, -0.65)
+		frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		shelter.add_child(frame)
+	var roof := MeshInstance3D.new()
+	var rm := BoxMesh.new()
+	rm.size = Vector3(3.15, 0.08, 1.35)
+	roof.mesh = rm
+	roof.material_override = steel_m
+	roof.position = Vector3(0.0, 2.48, -0.05)
+	roof.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shelter.add_child(roof)
+
+	var gp_back := DestructibleGlassPane.new()
+	gp_back.name = "ShelterGlassBack"
+	gp_back.position = Vector3(0.0, 1.22, -0.65)
+	gp_back.setup_pane(Vector2(2.82, 2.18), false, Color(0.56, 0.78, 0.88, 0.26), 34.0)
+	shelter.add_child(gp_back)
+
+	var gp_side := DestructibleGlassPane.new()
+	gp_side.name = "ShelterGlassSide"
+	gp_side.position = Vector3(1.45, 1.22, -0.05)
+	gp_side.rotation.y = PI * 0.5
+	gp_side.setup_pane(Vector2(1.12, 2.18), false, Color(0.56, 0.78, 0.88, 0.26), 34.0)
+	shelter.add_child(gp_side)
 
 
 func _on_stop_interacted(player_node: Node3D, veh: TransitVehicle, stop_idx: int) -> void:

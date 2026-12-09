@@ -129,6 +129,9 @@ var _route_speed: float = 9.0
 var _crash_lock: float = 0.0
 var _body_visual: Node3D = null
 var _rad_knoten: Array[Node3D] = []
+var _fallback_wheels: Array[MeshInstance3D] = []
+var interior: VehicleInteriorBuilder = null
+var damage_system: VehicleDamageSystem = null
 var vehicle_health: float = 100.0
 var headlights_on: bool = false
 var siren_on: bool = false
@@ -169,6 +172,14 @@ func _ready() -> void:
 		trunk_id = "%s_%d" % [String(skin), abs(name.hash()) % 100000]
 	_build_chassis()
 	_build_wheels()
+	interior = VehicleInteriorBuilder.new()
+	interior.name = "Interior"
+	add_child(interior)
+	interior.build_for(self, _body_visual, skin)
+	damage_system = VehicleDamageSystem.new()
+	damage_system.name = "DamageSystem"
+	add_child(damage_system)
+	damage_system.setup(self, _rad_knoten, _fallback_wheels, wheel_points)
 	contact_monitor = true
 	max_contacts_reported = 6
 	if not body_entered.is_connected(_on_body_entered):
@@ -488,6 +499,7 @@ func _build_wheels() -> void:
 		wmat.roughness = 0.9
 		wheel.material_override = wmat
 		add_child(wheel)
+		_fallback_wheels.append(wheel)
 
 
 func _skin_material() -> StandardMaterial3D:
@@ -529,6 +541,10 @@ func _physics_process(delta: float) -> void:
 	_tick_drive(delta)
 	current_speed_kmh = linear_velocity.length() * 3.6
 	_tick_raeder(delta)
+	if damage_system != null:
+		damage_system.tick(delta, wheels_grounded, current_speed_kmh, _rad_knoten)
+	if interior != null:
+		interior.tick(delta, _steer, _throttle, _brake, current_speed_kmh, top_speed_kmh)
 	if driver != null and _handbrake and current_speed_kmh > 22.0 and _skid_cooldown <= 0.0:
 		_skid_cooldown = 0.45
 		AudioDirector.play_at(&"car_skid", global_position, clampf(current_speed_kmh / 90.0, 0.25, 0.72), randf_range(0.92, 1.08))
@@ -579,8 +595,9 @@ func _tick_suspension(delta: float) -> void:
 		wheels_grounded[i] = grounded
 		if not grounded:
 			continue
+		var eff_rest: float = rest_length + (damage_system.wheel_rest_offset(i) if damage_system != null else 0.0)
 		var hit_dist: float = ray.global_position.distance_to(ray.get_collision_point())
-		var compression: float = clampf((rest_length + WHEEL_RADIUS - hit_dist) / rest_length, 0.0, 1.5)
+		var compression: float = clampf((eff_rest + WHEEL_RADIUS - hit_dist) / maxf(eff_rest, 0.14), 0.0, 1.5)
 		var contact_point: Vector3 = ray.get_collision_point()
 		var spring_force: float = compression * spring_stiffness * mass * 0.25
 		var vel_at_wheel: Vector3 = linear_velocity + angular_velocity.cross(contact_point - global_position)
@@ -605,6 +622,9 @@ func _tick_drive(_delta: float) -> void:
 		var wn: Node = get_tree().get_first_node_in_group(&"weather_system")
 		if wn != null and wn.has_method("grip_multiplier"):
 			weather_grip = float(wn.call("grip_multiplier"))
+	var drive_mult: float = damage_system.drive_force_multiplier() if damage_system != null else 1.0
+	var spd_mult: float = damage_system.top_speed_multiplier() if damage_system != null else 1.0
+	var pull_steer: float = damage_system.steer_pull_offset() if damage_system != null else 0.0
 	for i in _rays.size():
 		if not wheels_grounded[i]:
 			continue
@@ -614,20 +634,22 @@ func _tick_drive(_delta: float) -> void:
 		var forward_speed: float = point_vel.dot(forward)
 		# Antrieb (Hinterachse 2,3 + Allrad bei starkem Gas)
 		if i >= 2 or _throttle > 0.8:
-			var drive: float = _throttle * engine_force * lerpf(0.85, 1.0, weather_grip)
-			if forward_speed * signf(_throttle) < top_speed_kmh / 3.6:
+			var drive: float = _throttle * engine_force * lerpf(0.85, 1.0, weather_grip) * drive_mult
+			if forward_speed * signf(_throttle) < (top_speed_kmh * spd_mult) / 3.6:
 				apply_force(forward * drive, offset)
 		# Bremsen
 		if _brake > 0.01 or _handbrake:
 			var brake: float = -forward_speed * (brake_force if _handbrake else brake_force * _brake) * weather_grip
 			apply_force(forward * clampf(brake, -brake_force, brake_force), offset)
-		# Seitenfuehrung (Reibung quer — sinkt bei Regen/Schnee fuer realistisches Driften)
+		# Seitenfuehrung (Reibung quer — sinkt bei Regen/Schnee & Reifenplatzer)
 		var lateral: Vector3 = right * point_vel.dot(right)
-		var grip: float = (1.6 if i < 2 else 2.4) * weather_grip
+		var tire_grip: float = damage_system.lateral_grip_multiplier(i) if damage_system != null else 1.0
+		var grip: float = (1.6 if i < 2 else 2.4) * weather_grip * tire_grip
 		apply_force(-lateral * mass * grip * 0.1, offset)
-		# Lenkkraft an Vorderraedern
+		# Lenkkraft an Vorderraedern (inkl. Ziehen bei plattem Vorderreifen)
 		if i < 2:
-			var steer: float = _steer * deg_to_rad(max_steer_deg)
+			var eff_steer: float = clampf(_steer + pull_steer * clampf(absf(forward_speed) / 8.0, 0.0, 1.0), -1.25, 1.25)
+			var steer: float = eff_steer * deg_to_rad(max_steer_deg)
 			var rotated: Vector3 = forward.rotated(up_axis(), steer)
 			var steer_force: float = (rotated - forward).dot(right) * absf(forward_speed) * mass * 2.2
 			apply_force(right * steer_force, offset)
@@ -653,6 +675,10 @@ func _on_body_entered(other: Node) -> void:
 		global_position, clampf(speed / 22.0, 0.3, 1.0), randf_range(0.86, 1.08))
 	if not kinematic_mode and speed >= 13.0:
 		take_vehicle_damage((speed - 11.0) * 2.4)
+		if interior != null and speed >= 15.0:
+			interior.call_deferred(&"shatter_windshield", speed)
+		if damage_system != null:
+			damage_system.call_deferred(&"check_crash_tire_damage", speed)
 	# Schneller Aufprall zerlegt Fussgaenger (Postal-Regel).
 	if other != null and other.has_method("apply_hit"):
 		var dir: Vector3 = linear_velocity.normalized()
@@ -883,14 +909,48 @@ func take_vehicle_damage(amount: float) -> void:
 
 
 func repair_vehicle() -> bool:
-	if vehicle_health >= 99.9 and not _is_wrecked:
+	var has_damage: bool = vehicle_health < 99.9 or _is_wrecked
+	if damage_system != null and damage_system.blown_count() > 0:
+		has_damage = true
+	if interior != null:
+		for gp: DestructibleGlassPane in interior.get_glass_panes():
+			if is_instance_valid(gp) and (gp.is_broken() or gp.is_cracked()):
+				has_damage = true
+				break
+	if not has_damage:
 		return false
 	vehicle_health = 100.0
 	_is_wrecked = false
 	if _smoke_particles != null and is_instance_valid(_smoke_particles):
 		_smoke_particles.emitting = false
+	if damage_system != null:
+		damage_system.repair_all()
+	if interior != null:
+		interior.repair_all_glass()
 	AudioDirector.play_at(&"car_repair", global_position, 0.78, randf_range(0.95, 1.06))
 	return true
+
+
+func set_interior_view(enabled: bool) -> void:
+	if interior != null:
+		interior.set_interior_view(enabled)
+
+
+func get_driver_head_local_pos() -> Vector3:
+	if interior != null:
+		return interior.driver_head_local
+	return Vector3(-0.34, 0.74, 0.08)
+
+
+func damage_tire(wheel_idx: int, amount: float = 35.0, hit_pos: Vector3 = Vector3.ZERO,
+		hit_dir: Vector3 = Vector3.ZERO) -> bool:
+	if damage_system != null:
+		return damage_system.damage_tire(wheel_idx, amount, hit_pos, hit_dir)
+	return false
+
+
+func get_blown_tire_count() -> int:
+	return damage_system.blown_count() if damage_system != null else 0
 
 
 func ensure_trunk() -> VehicleTrunk:

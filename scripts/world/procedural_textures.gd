@@ -359,6 +359,71 @@ static func panel_normal(size: int = 64) -> Texture2D:
 	return _store(key, _to_texture(img))
 
 
+static func glass_crack_tex(size: int = 128) -> Texture2D:
+	var key: String = "glass_crack_%d" % size
+	var vorhanden: Texture2D = _cached(key)
+	if vorhanden != null:
+		return vorhanden
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.75, 0.88, 0.96, 0.26))
+	var cx: float = float(size) * 0.5
+	var cy: float = float(size) * 0.5
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0x61A55
+	var rays: int = 14
+	for r_idx: int in range(rays):
+		var ang: float = TAU * float(r_idx) / float(rays) + rng.randf_range(-0.15, 0.15)
+		var max_rad: float = float(size) * rng.randf_range(0.32, 0.48)
+		var steps: int = int(max_rad)
+		var wobble: float = 0.0
+		for s: int in range(steps):
+			wobble += rng.randf_range(-0.04, 0.04)
+			var px: int = clampi(int(cx + cos(ang + wobble) * float(s)), 0, size - 1)
+			var py: int = clampi(int(cy + sin(ang + wobble) * float(s)), 0, size - 1)
+			img.set_pixel(px, py, Color(0.95, 0.98, 1.0, 0.90))
+			if px + 1 < size:
+				img.set_pixel(px + 1, py, Color(0.85, 0.92, 0.98, 0.65))
+	for ring: float in [0.14, 0.26, 0.38]:
+		var rad: float = float(size) * ring
+		for seg: int in range(64):
+			var a: float = TAU * float(seg) / 64.0
+			var j: float = rad + sin(a * 7.0) * 2.5
+			var px: int = clampi(int(cx + cos(a) * j), 0, size - 1)
+			var py: int = clampi(int(cy + sin(a) * j), 0, size - 1)
+			img.set_pixel(px, py, Color(0.96, 0.98, 1.0, 0.85))
+	return _store(key, _to_texture(img))
+
+
+static func speedo_dial_tex(size: int = 128, redline: bool = false) -> Texture2D:
+	var key: String = "speedo_dial_%d_%s" % [size, str(redline)]
+	var vorhanden: Texture2D = _cached(key)
+	if vorhanden != null:
+		return vorhanden
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.05, 0.06, 0.08, 1.0))
+	var cx: float = float(size) * 0.5
+	var cy: float = float(size) * 0.5
+	var r_outer: float = float(size) * 0.46
+	for y: int in range(size):
+		for x: int in range(size):
+			var d: float = Vector2(float(x) - cx, float(y) - cy).length()
+			if d <= r_outer and d >= r_outer - 3.5:
+				img.set_pixel(x, y, Color(0.55, 0.60, 0.66, 1.0))
+			elif d < r_outer - 3.5:
+				img.set_pixel(x, y, Color(0.07, 0.09, 0.12, 1.0))
+	for t_idx: int in range(13):
+		var frac: float = float(t_idx) / 12.0
+		var ang: float = lerpf(deg_to_rad(135.0), deg_to_rad(405.0), frac)
+		var col: Color = Color(0.96, 0.26, 0.20, 1.0) if (redline and frac >= 0.72) else Color(0.88, 0.94, 1.0, 1.0)
+		for dist_k: int in range(int(r_outer * 0.68), int(r_outer * 0.90)):
+			var px: int = clampi(int(cx + cos(ang) * float(dist_k)), 0, size - 1)
+			var py: int = clampi(int(cy + sin(ang) * float(dist_k)), 0, size - 1)
+			img.set_pixel(px, py, col)
+			if px + 1 < size:
+				img.set_pixel(px + 1, py, col)
+	return _store(key, _to_texture(img))
+
+
 # ------------------------------------------------------------------- Nachweis
 ## Fuer Tests und Budget-Doku: wie viele Texturen und wie viel Videospeicher
 ## hat der Cache belegt? Rohdaten = Breite*Hoehe*4 Byte.

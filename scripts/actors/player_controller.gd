@@ -75,6 +75,9 @@ var melee_combat: MeleeCombatSystem = null
 var hostage_system: HostageSystem = null
 var special_ability: SpecialAbilitySystem = null
 var swear_system: SwearSystem = null
+var camera_rig: PlayerCameraRig = null
+var fp_body: FirstPersonBodyView = null
+var parkour: PlayerParkourSystem = null
 var _swear_hold_t: float = 0.0
 var _swear_wheel_opened: bool = false
 var train_surf: Node = null
@@ -112,6 +115,10 @@ func _ready() -> void:
 	swear_system.name = "SwearSystem"
 	add_child(swear_system)
 	swear_system.setup(self)
+	parkour = PlayerParkourSystem.new()
+	parkour.name = "PlayerParkour"
+	add_child(parkour)
+	parkour.setup(self)
 	_player_speech = NpcSpeechBubble.new()
 	_player_speech.name = "SimlishBubble"
 	add_child(_player_speech)
@@ -142,6 +149,8 @@ func refresh_wardrobe_visuals() -> void:
 	GameState.ensure_rpg_systems()
 	if GameState.wardrobe != null:
 		GameState.wardrobe.apply_visual_accessories(_modell_root)
+	if fp_body != null:
+		fp_body.sync_wardrobe_colors()
 
 
 func _build_body() -> void:
@@ -210,6 +219,14 @@ func _build_camera() -> void:
 	weapon_holder = Node3D.new()
 	weapon_holder.name = "WeaponHolder"
 	camera.add_child(weapon_holder)
+	camera_rig = PlayerCameraRig.new()
+	camera_rig.name = "CameraRig"
+	add_child(camera_rig)
+	camera_rig.setup(self, camera_pivot, spring_arm, camera)
+	fp_body = FirstPersonBodyView.new()
+	fp_body.name = "FirstPersonBodyView"
+	add_child(fp_body)
+	fp_body.setup(self, camera)
 	_build_muzzle_flash()
 	AudioDirector.set_listener(camera)
 
@@ -332,7 +349,7 @@ func _build_rays() -> void:
 	_shoot_ray = RayCast3D.new()
 	_shoot_ray.enabled = false
 	_shoot_ray.target_position = Vector3(0, 0, -120)
-	_shoot_ray.collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 5)
+	_shoot_ray.collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5)
 	_shoot_ray.collide_with_areas = true
 	_shoot_ray.add_exception(self)
 	camera.add_child(_shoot_ray)
@@ -373,10 +390,12 @@ func _tick_buzz(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if current_vehicle != null and not (current_vehicle is TransitVehicle):
-		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var motion: InputEventMouseMotion = event
+		if current_vehicle != null and not (current_vehicle is TransitVehicle):
+			if camera_rig != null:
+				camera_rig.handle_vehicle_mouse_motion(motion.relative, mouse_sensitivity)
+			return
 		if current_vehicle is TransitVehicle:
 			camera_pivot.rotate_y(-motion.relative.x * mouse_sensitivity)
 		else:
@@ -421,6 +440,7 @@ func _physics_process(delta: float) -> void:
 	# angeheitert, wenn man direkt danach einsteigt.
 	_tick_buzz(delta)
 	if current_vehicle != null:
+		_apply_vehicle_physics_inputs()
 		return
 	if not is_on_floor():
 		velocity.y -= _gravity * delta
@@ -486,11 +506,15 @@ func _physics_process(delta: float) -> void:
 	if skateboard != null and skateboard.is_towed():
 		_update_player_visual(delta)
 		return
+	if parkour != null:
+		parkour.tick(delta)
 	var jump_keys: Array[StringName] = [&"jump", &"jump_b", &"jump_c"]
 	if is_on_floor() and Input.is_action_just_pressed("jump"):
-		velocity.y = jump_velocity
-		AudioDirector.play_at(jump_keys[randi() % jump_keys.size()],
-			global_position, 0.45, randf_range(0.95, 1.08))
+		var did_parkour: bool = parkour != null and parkour.try_contextual_jump_parkour(direction, wants_sprint)
+		if not did_parkour:
+			velocity.y = jump_velocity
+			AudioDirector.play_at(jump_keys[randi() % jump_keys.size()],
+				global_position, 0.45, randf_range(0.95, 1.08))
 	if not is_on_floor():
 		_last_air_vy = velocity.y
 	_update_footstep_sound(delta)
@@ -578,16 +602,25 @@ func _process(delta: float) -> void:
 			_muzzle_mesh.visible = _muzzle_timer > 0.0
 			_muzzle_mesh.rotation.z += delta * 24.0
 	_weapon_cooldown = maxf(_weapon_cooldown - delta, 0.0)
-	if special_ability != null:
-		if Input.is_action_just_pressed("special_ability"):
-			special_ability.toggle()
-		if camera != null and current_vehicle == null:
-			var sub_fov: float = 0.0
-			if GameState.body_status != null:
-				sub_fov = GameState.body_status.stim_level * 6.5 \
-					+ GameState.body_status.ecstasy_level * 4.5 \
-					- GameState.body_status.weed_level * 3.0
-			camera.fov = lerpf(camera.fov, 74.0 + special_ability.fov_offset() + sub_fov, 0.25)
+	var sub_fov: float = 0.0
+	if GameState.body_status != null:
+		sub_fov = GameState.body_status.stim_level * 6.5 \
+			+ GameState.body_status.ecstasy_level * 4.5 \
+			- GameState.body_status.weed_level * 3.0
+	if special_ability != null and Input.is_action_just_pressed("special_ability"):
+		special_ability.toggle()
+	if Input.is_action_just_pressed("toggle_view"):
+		cycle_camera_mode()
+	if camera_rig != null:
+		var sa_fov: float = special_ability.fov_offset() if special_ability != null else 0.0
+		var act_k: float = clampf(_player_action_t / maxf(_player_action_dur, 0.05), 0.0, 1.0) if _player_action_dur > 0.0 else 0.0
+		camera_rig.tick(delta, current_vehicle, _player_action, act_k, sa_fov, sub_fov)
+	elif special_ability != null and camera != null and current_vehicle == null:
+		camera.fov = lerpf(camera.fov, 74.0 + special_ability.fov_offset() + sub_fov, 0.25)
+	if fp_body != null:
+		var wid_cur: String = String(GameState.current_weapon().get("id", "fists"))
+		var spd_cur: float = Vector2(velocity.x, velocity.z).length()
+		fp_body.tick(delta, first_person, current_vehicle, _player_action, _player_action_t, _player_action_dur, wid_cur, spd_cur, _pitch)
 	if sandbox_tool != null and InputMap.has_action(&"sandbox_activate") and Input.is_action_just_pressed("sandbox_activate"):
 		var thr_on: bool = sandbox_tool.toggle_thrusters()
 		if _hud != null and _hud.has_method("show_toast"):
@@ -616,14 +649,17 @@ func _process(delta: float) -> void:
 		_fire()
 	if Input.is_action_just_pressed("reload"):
 		if GameState.reload():
-			play_action("reload_weapon", 1.1)
+			var rw_id: String = String(GameState.current_weapon().get("id", ""))
+			play_action("rifle_reload" if rw_id in ["rifle", "shotgun", "smg", "sniper"] else "reload_weapon", 1.2)
 			AudioDirector.play_at(&"reload", global_position, 0.55, randf_range(0.96, 1.04))
 	if Input.is_action_just_pressed("weapon_next"):
 		GameState.cycle_weapon(1)
 	if Input.is_action_just_pressed("weapon_prev"):
 		GameState.cycle_weapon(-1)
-	if Input.is_action_just_pressed("toggle_view"):
-		set_first_person(not first_person)
+	if InputMap.has_action(&"inspect_emote") and Input.is_action_just_pressed("inspect_emote") and parkour != null:
+		parkour.trigger_inspect_or_emote(String(GameState.current_weapon().get("id", "fists")))
+	if InputMap.has_action(&"breach_kick") and Input.is_action_just_pressed("breach_kick") and parkour != null:
+		parkour.trigger_breach_kick_or_smash(camera)
 	if Input.is_action_just_pressed("toggle_debug") and _hud != null:
 		if _hud.has_method("toggle_debug"):
 			_hud.call("toggle_debug")
@@ -653,7 +689,11 @@ func _process(delta: float) -> void:
 		if Input.is_action_just_pressed("dodge"):
 			var sx: float = Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
 			var sz: float = Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")
-			melee_combat.try_dodge(transform.basis.x * sx + transform.basis.z * sz)
+			var wants_sp: bool = Input.is_action_pressed("sprint") and sz < -0.2
+			if wants_sp and parkour != null:
+				parkour.trigger_dive_or_roll(Vector2(sx, sz), true)
+			else:
+				melee_combat.try_dodge(transform.basis.x * sx + transform.basis.z * sz)
 	if hostage_system != null:
 		if Input.is_action_just_pressed("take_hostage"):
 			hostage_system.try_toggle_hostage()
@@ -673,6 +713,8 @@ func _process(delta: float) -> void:
 			if _skate_tow_was_pressed:
 				skateboard.detach()
 				_skate_tow_was_pressed = false
+		elif not skateboard.is_riding() and not skateboard.is_towed() and Input.is_action_just_pressed("skate_tow") and parkour != null:
+			parkour.trigger_breach_kick_or_smash(camera)
 		if Input.is_action_pressed("skate_tow"):
 			_skate_tow_was_pressed = true
 
@@ -813,6 +855,8 @@ func enter_vehicle(vehicle: Node3D) -> void:
 	collision_mask = 0
 	if vehicle.has_method("enter_driver"):
 		vehicle.call("enter_driver", self)
+	if camera_rig != null:
+		camera_rig.on_entered_vehicle(vehicle)
 	entered_vehicle.emit(vehicle)
 
 
@@ -829,7 +873,9 @@ func exit_vehicle() -> void:
 		global_position = exit_pos + Vector3(1.4, 0.6, 0.0)
 	else:
 		global_position = vehicle.global_position + Vector3(2.2, 1.0, 0.0)
-	if camera_pivot != null:
+	if camera_rig != null:
+		camera_rig.on_exited_vehicle(vehicle)
+	elif camera_pivot != null:
 		camera_pivot.rotation.y = 0.0
 	velocity = Vector3.ZERO
 	exited_vehicle.emit(vehicle)
@@ -845,16 +891,11 @@ func exit_vehicle() -> void:
 ## kinematisch gesteuert), und der Spieler weiss, dass er gerade faehrt.
 ## `move_forward`/`move_back` sind dieselben Actions wie zu Fuss — im
 ## Fahrzeug bedeuten sie Gas und Bremse.
-func _drive_vehicle() -> void:
+func _apply_vehicle_physics_inputs() -> void:
 	var vehicle: Node3D = current_vehicle
 	if vehicle == null or not vehicle.has_method("set_inputs"):
 		return
-	if not vehicle.has_method("enter_driver"):
-		return
-	# Nur fahren, solange ICH der Fahrer bin. Ein KI-Fahrzeug, das der Spieler
-	# als Beifahrer betritt, darf nicht auf Tastendruck reagieren.
-	var driver: Variant = vehicle.get("driver")
-	if driver != self:
+	if vehicle.get("driver") != self:
 		return
 	var throttle: float = 0.0
 	if Input.is_action_pressed("move_forward"):
@@ -866,13 +907,24 @@ func _drive_vehicle() -> void:
 		steer -= 1.0
 	if Input.is_action_pressed("move_left"):
 		steer += 1.0
-	# Rueckwaerts ist kein Bremsen: `brake` wirkt nur, wenn nicht beschleunigt
-	# wird. Sonst blockierte die Bremse das Gas aus derselben Achse.
 	var brake: float = 1.0 if Input.is_action_pressed("jump") and is_zero_approx(throttle) else 0.0
 	if special_ability != null:
 		steer *= special_ability.driving_steer_multiplier()
 	vehicle.call("set_inputs", throttle, steer, brake,
 		Input.is_action_pressed("handbrake"))
+
+
+func _drive_vehicle() -> void:
+	var vehicle: Node3D = current_vehicle
+	if vehicle == null or not vehicle.has_method("set_inputs"):
+		return
+	if not vehicle.has_method("enter_driver"):
+		return
+	# Nur fahren, solange ICH der Fahrer bin. Ein KI-Fahrzeug, das der Spieler
+	# als Beifahrer betritt, darf nicht auf Tastendruck reagieren.
+	if vehicle.get("driver") != self:
+		return
+	_apply_vehicle_physics_inputs()
 	if Input.is_action_just_pressed("vehicle_lights") and vehicle.has_method("toggle_headlights"):
 		vehicle.call("toggle_headlights")
 	if (Input.is_action_just_pressed("urinate") or Input.is_action_just_pressed("ignite_fuel")) \
@@ -894,46 +946,55 @@ func _drive_vehicle() -> void:
 
 
 func repair_current_vehicle() -> bool:
-	if current_vehicle == null or not (current_vehicle is VehicleController):
-		return false
-	var vc := current_vehicle as VehicleController
-	if vc.vehicle_health >= 99.0 and not vc._is_wrecked:
-		return false
-	var used_scrap: bool = false
-	if GameState.loot_inventory != null and GameState.loot_inventory.count_item("scrap_metal") > 0:
-		used_scrap = GameState.loot_inventory.remove_item_amount("scrap_metal", 1)
-	if not used_scrap and not GameState.try_spend(80):
-		if _hud != null and _hud.has_method("show_toast"):
-			_hud.call("show_toast", "Reparatur kostet 1x Altmetall oder 80 EUR", 2.0)
-		AudioDirector.play_ui(&"ui_error", 0.40)
-		return false
-	vc.repair_vehicle()
-	GameState.record_stat("vehicles_repaired", 1)
-	AudioDirector.play_ui(&"ui_confirm", 0.48)
-	if _hud != null and _hud.has_method("show_toast"):
-		_hud.call("show_toast",
-			"Fahrzeug repariert! (%s)" % ("1x Altmetall" if used_scrap else "80 EUR"), 2.2)
-	return true
+	return PlayerCombatHelper.repair_vehicle_with_cost(self, current_vehicle, _hud)
 
 
 func get_camera() -> Camera3D:
 	return camera
 
 
-## Umschalten zwischen dritter Person und Ego-Ansicht.
+## Umschalten zwischen GTA-5-Kameramodi (Nah -> Mittel -> Fern -> Ego-Perspektive).
+func cycle_camera_mode() -> int:
+	if camera_rig == null:
+		set_first_person(not first_person)
+		return 3 if first_person else 1
+	var next_mode: PlayerCameraRig.CameraMode = camera_rig.cycle_mode()
+	set_camera_mode(int(next_mode))
+	return int(next_mode)
+
+
+func set_camera_mode(mode_idx: int) -> void:
+	var mode: PlayerCameraRig.CameraMode = clampi(mode_idx, 0, 3) as PlayerCameraRig.CameraMode
+	if camera_rig != null:
+		camera_rig.set_mode(mode)
+	first_person = (mode == PlayerCameraRig.CameraMode.FIRST_PERSON)
+	_apply_first_person_visibility(first_person)
+	if _hud != null and _hud.has_method("show_toast") and camera_rig != null:
+		_hud.call("show_toast", "Kamera: %s" % camera_rig.get_mode_label(), 1.4)
+
+
 func set_first_person(enabled: bool) -> void:
 	first_person = enabled
-	if spring_arm != null:
-		spring_arm.spring_length = FIRST_PERSON_SPRING if enabled else THIRD_PERSON_SPRING
-		spring_arm.collision_mask = 0 if enabled else ((1 << 0) | (1 << 1) | (1 << 5))
-	if camera != null:
-		camera.near = FIRST_PERSON_NEAR if enabled else THIRD_PERSON_NEAR
+	if camera_rig != null:
+		camera_rig.set_first_person(enabled)
+	else:
+		if spring_arm != null:
+			spring_arm.spring_length = FIRST_PERSON_SPRING if enabled else THIRD_PERSON_SPRING
+			spring_arm.collision_mask = 0 if enabled else ((1 << 0) | (1 << 1) | (1 << 5))
+		if camera != null:
+			camera.near = FIRST_PERSON_NEAR if enabled else THIRD_PERSON_NEAR
+	_apply_first_person_visibility(enabled)
+
+
+func _apply_first_person_visibility(enabled: bool) -> void:
 	if _body_mesh != null:
 		_body_mesh.visible = not enabled
 	if _modell_root != null:
 		_modell_root.visible = not enabled
 	if carry != null:
 		carry.carry_distance = FIRST_PERSON_CARRY_DISTANCE if enabled else THIRD_PERSON_CARRY_DISTANCE
+	if fp_body != null:
+		fp_body.set_ego_visible(enabled)
 
 
 func is_first_person() -> bool:
@@ -1098,9 +1159,29 @@ func _execute_firearm_shot(weapon: Dictionary) -> void:
 			randf_range(-aim_err, aim_err),
 			randf_range(-aim_err, aim_err),
 			randf_range(-aim_err, aim_err))).normalized()
-	_spawn_impact_mark(point, _shoot_ray.get_collision_normal(), collider)
+	var damage: float = float(weapon["damage"]) * (special_ability.damage_multiplier(false) if special_ability != null else 1.0)
+	if collider != null and collider.has_meta(&"destructible_glass"):
+		var gp := collider.get_meta(&"destructible_glass") as DestructibleGlassPane
+		if gp != null:
+			gp.damage_glass(damage, point, dir)
+			if gp.state == DestructibleGlassPane.State.SHATTERED:
+				_shoot_ray.force_raycast_update()
+				if not _shoot_ray.is_colliding():
+					return
+				point = _shoot_ray.get_collision_point()
+				collider = _shoot_ray.get_collider()
+			else:
+				return
+	if collider != null and collider.has_meta(&"vehicle_tire_idx"):
+		var vds := collider.get_meta(&"vehicle_damage_sys") as VehicleDamageSystem
+		var widx: int = int(collider.get_meta(&"vehicle_tire_idx"))
+		if vds != null:
+			vds.damage_tire(widx, damage, point, dir)
+			GameState.report_crime_event(6.0, point)
+			return
+	if not (collider is Area3D):
+		_spawn_impact_mark(point, _shoot_ray.get_collision_normal(), collider)
 	if collider != null and collider.has_method("apply_hit"):
-		var damage: float = float(weapon["damage"]) * (special_ability.damage_multiplier(false) if special_ability != null else 1.0)
 		var shots: int = 6 if weapon_id == "shotgun" else 1
 		if special_ability != null:
 			special_ability.add_energy(10.0)
@@ -1141,72 +1222,15 @@ func _trigger_muzzle_flash() -> void:
 
 
 func _spawn_impact_mark(point: Vector3, normal: Vector3, collider: Object) -> void:
-	if fire_system != null:
-		fire_system.ignite_near_world(point, 1.45)
-	if collider is Node3D and (collider as Node3D).has_method("apply_hit"):
-		return
-	if normal.length_squared() < 0.01:
-		return
-	GorePool.spawn_decal(point, normal, randf_range(0.09, 0.16),
-		Color(0.62, 0.60, 0.56, 0.55))
-	if _spark_particles != null and _spark_particles.is_inside_tree():
-		_spark_particles.global_position = point + normal.normalized() * 0.04
-		_spark_particles.direction = normal.normalized()
-		_spark_particles.emitting = true
-		_spark_particles.restart()
+	PlayerCombatHelper.spawn_impact_mark(point, normal, collider, fire_system, _spark_particles)
 
 
 func _melee_hit(weapon: Dictionary) -> void:
-	var space := get_world_3d().direct_space_state
-	var params := PhysicsShapeQueryParameters3D.new()
-	var sphere := SphereShape3D.new()
-	sphere.radius = float(weapon.get("reach", 1.6)) + 0.20
-	params.shape = sphere
-	params.transform = Transform3D(Basis.IDENTITY, camera.global_position - camera.global_transform.basis.z * 1.2)
-	params.collision_mask = (1 << 2) | (1 << 5) | (1 << 1) | (1 << 3)
-	params.collide_with_bodies = true
-	var hits: Array[Dictionary] = space.intersect_shape(params, 6)
-	var hit_any: bool = false
-	var hit_actor: bool = false
-	var melee_mult: float = GameState.body_status.melee_damage_multiplier() if GameState.body_status != null else 1.0
-	if special_ability != null:
-		melee_mult *= special_ability.damage_multiplier(true)
-	for hit: Dictionary in hits:
-		var node: Object = hit.get("collider")
-		if node == self or node == null:
-			continue
-		if node.has_method("apply_hit"):
-			hit_any = true
-			if node is HumanoidActor:
-				hit_actor = true
-			node.call("apply_hit", {
-				"damage": float(weapon["damage"]) * melee_mult,
-				"position": (node as Node3D).global_position,
-				"direction": -camera.global_transform.basis.z,
-				"source": StringName(weapon["id"]),
-				"dismember": randf() < float(weapon["dismember_chance"]),
-				"attacker": self,
-			})
-		elif node is RigidBody3D:
-			hit_any = true
-			(node as RigidBody3D).apply_central_impulse(-camera.global_transform.basis.z * 90.0)
-	if hit_any:
-		AudioDirector.play_at(&"melee_hit_flesh" if hit_actor else &"flesh", global_position, 0.8, randf_range(0.94, 1.08))
-		if hit_actor and special_ability != null:
-			special_ability.add_energy(10.0)
-		if hit_actor and _has_witness_nearby(22.0):
-			GameState.report_crime_event(6.0, global_position)
+	PlayerCombatHelper.execute_melee_hit(self, camera, weapon, special_ability)
 
 
 func _has_witness_nearby(radius: float) -> bool:
-	var tree: SceneTree = get_tree()
-	if tree == null:
-		return false
-	for cop: Node in tree.get_nodes_in_group(&"police_officers"):
-		if cop is Node3D and is_instance_valid(cop):
-			if (cop as Node3D).global_position.distance_to(global_position) <= radius:
-				return true
-	return false
+	return PlayerCombatHelper.has_police_witness_nearby(self, radius)
 
 
 func pickup_canister() -> bool:

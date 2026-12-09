@@ -182,7 +182,8 @@ func _execute_melee_sphere(weapon: Dictionary, dmg_mult: float,
 	params.transform = Transform3D(Basis.IDENTITY, aim_pos + aim_fwd * 1.15)
 	params.collision_mask = (1 << 2) | (1 << 5) | (1 << 1) | (1 << 3)
 	params.collide_with_bodies = true
-	var hits: Array[Dictionary] = space.intersect_shape(params, 6)
+	params.collide_with_areas = true
+	var hits: Array[Dictionary] = space.intersect_shape(params, 8)
 	var hit_any: bool = false
 	var hit_actor: bool = false
 	var dmg: float = float(weapon.get("damage", 12.0)) * dmg_mult
@@ -193,6 +194,19 @@ func _execute_melee_sphere(weapon: Dictionary, dmg_mult: float,
 		var node: Object = hit.get("collider")
 		if node == player or node == null:
 			continue
+		if node is Node and (node as Node).has_meta(&"destructible_glass"):
+			var gp := (node as Node).get_meta(&"destructible_glass") as DestructibleGlassPane
+			if gp != null:
+				hit_any = true
+				gp.damage_glass(dmg, (node as Node3D).global_position, aim_fwd)
+				continue
+		if node is Node and (node as Node).has_meta(&"vehicle_tire_idx"):
+			var vds := (node as Node).get_meta(&"vehicle_damage_sys") as VehicleDamageSystem
+			var widx: int = int((node as Node).get_meta(&"vehicle_tire_idx"))
+			if vds != null:
+				hit_any = true
+				vds.damage_tire(widx, dmg, (node as Node3D).global_position, aim_fwd)
+				continue
 		if node.has_method("apply_hit"):
 			hit_any = true
 			if node is HumanoidActor:

@@ -246,4 +246,181 @@ static func evaluate(action_id: String, k: float, tau_k: float,
 			b[&"forearm_l"] = Vector3(-1.75, 0.0, 0.45)
 			b[&"upperarm_r"] = Vector3(-1.85, -0.35, 0.25)
 			b[&"forearm_r"] = Vector3(-1.75, 0.0, -0.45)
+		"hood_slide":
+			var arc: float = sin(k * PI)
+			hip_y = 0.08 + 0.14 * arc
+			# Linke Hand stuetzt auf der Motorhaube auf, Huefte & Beine schwingen seitlich darueber!
+			b[&"pelvis"] = Vector3(-0.35 * arc, 0.88 * arc, 0.62 * arc)
+			b[&"spine"] = Vector3(0.18, -0.45 * arc, -0.48 * arc)
+			b[&"head"] = Vector3(-0.18, 0.35 * arc, 0.22 * arc)
+			b[&"upperarm_l"] = Vector3(-1.25 * arc - 0.3, 0.25, -0.65)
+			b[&"forearm_l"] = Vector3(-0.22, 0.0, 0.0)
+			b[&"upperarm_r"] = Vector3(-0.65, -0.35, 0.78 * arc + 0.2)
+			b[&"forearm_r"] = Vector3(-0.95, 0.0, 0.0)
+			b[&"thigh_l"] = Vector3(-1.35 * arc, 0.22, -0.25)
+			b[&"thigh_r"] = Vector3(-0.95 * arc, -0.18, 0.22)
+			b[&"shin_l"] = Vector3(0.42 * arc, 0.0, 0.0)
+			b[&"shin_r"] = Vector3(0.88 * arc, 0.0, 0.0)
+		"dive_forward":
+			var flight: float = sin(k * PI)
+			hip_y = -0.38 + 0.22 * flight
+			b[&"pelvis"] = Vector3(1.18 * flight + 0.2, 0.0, 0.0)
+			b[&"spine"] = Vector3(-0.25 * flight, 0.0, 0.0)
+			b[&"head"] = Vector3(-0.55 * flight, 0.0, 0.0)
+			b[&"upperarm_l"] = Vector3(-2.35 * flight - 0.3, 0.12, -0.22)
+			b[&"upperarm_r"] = Vector3(-2.35 * flight - 0.3, -0.12, 0.22)
+			b[&"thigh_l"] = Vector3(0.32 * flight, 0.0, -0.08)
+			b[&"thigh_r"] = Vector3(0.24 * flight, 0.0, 0.08)
+			b[&"shin_l"] = Vector3(0.25, 0.0, 0.0)
+			b[&"shin_r"] = Vector3(0.35, 0.0, 0.0)
+		"belly_crawl":
+			hip_y = -0.58
+			var sw: float = sin(tau_k)
+			b[&"pelvis"] = Vector3(1.38, sw * 0.14, 0.0)
+			b[&"head"] = Vector3(-0.65, -sw * 0.10, 0.0)
+			b[&"upperarm_l"] = Vector3(-1.85 + sw * 0.55, 0.25, -0.35)
+			b[&"forearm_l"] = Vector3(-1.25, 0.0, 0.42)
+			b[&"upperarm_r"] = Vector3(-1.85 - sw * 0.55, -0.25, 0.35)
+			b[&"forearm_r"] = Vector3(-1.25, 0.0, -0.42)
+			b[&"thigh_l"] = Vector3(-0.35 - sw * 0.42, 0.0, -0.22)
+			b[&"thigh_r"] = Vector3(-0.35 + sw * 0.42, 0.0, 0.22)
+			b[&"shin_l"] = Vector3(0.95, 0.0, 0.0)
+			b[&"shin_r"] = Vector3(0.95, 0.0, 0.0)
+		"sprint_vault_low":
+			var v_arc: float = sin(k * PI)
+			hip_y = 0.24 * v_arc
+			b[&"spine"] = Vector3(0.55 * v_arc, 0.15 * v_arc, 0.0)
+			b[&"upperarm_r"] = Vector3(-1.55 * v_arc, 0.0, 0.25)
+			b[&"upperarm_l"] = Vector3(-0.85 * v_arc, 0.0, -0.45)
+			b[&"thigh_l"] = Vector3(-1.42 * v_arc, 0.0, -0.15)
+			b[&"thigh_r"] = Vector3(-0.75 * v_arc, 0.0, 0.15)
+			b[&"shin_l"] = Vector3(1.45 * v_arc, 0.0, 0.0)
+		"car_exit_roll", "backflip_stunt":
+			var flip_sgn: float = -1.0 if action_id == "backflip_stunt" else 1.0
+			hip_y = -0.28 + 0.38 * sin(k * PI)
+			b[&"pelvis"] = Vector3(flip_sgn * TAU * k, 0.0, 0.35 * sin(k * PI) if action_id == "car_exit_roll" else 0.0)
+			b[&"spine"] = Vector3(0.65, 0.0, 0.0)
+			b[&"thigh_l"] = Vector3(-1.35, 0.0, -0.12)
+			b[&"thigh_r"] = Vector3(-1.35, 0.0, 0.12)
+			b[&"shin_l"] = Vector3(1.55, 0.0, 0.0)
+			b[&"shin_r"] = Vector3(1.55, 0.0, 0.0)
+			b[&"upperarm_l"] = Vector3(-1.45, 0.25, -0.25)
+			b[&"upperarm_r"] = Vector3(-1.45, -0.25, 0.25)
+		"wall_climb_mantle":
+			var lift: float = clampf(k, 0.0, 1.0)
+			hip_y = lerpf(-0.15, 0.35, lift)
+			b[&"spine"] = Vector3(0.45 * (1.0 - lift), 0.0, 0.0)
+			b[&"upperarm_l"] = Vector3(lerpf(-2.45, -0.55, lift), 0.15, -0.22)
+			b[&"upperarm_r"] = Vector3(lerpf(-2.45, -0.55, lift), -0.15, 0.22)
+			b[&"forearm_l"] = Vector3(-1.25, 0.0, 0.18)
+			b[&"forearm_r"] = Vector3(-1.25, 0.0, -0.18)
+			b[&"thigh_l"] = Vector3(-1.15 * sin(lift * PI), 0.0, -0.12)
+			b[&"shin_l"] = Vector3(1.35 * sin(lift * PI), 0.0, 0.0)
+		"peek_corner_left", "peek_corner_right":
+			var ps: float = -1.0 if action_id == "peek_corner_left" else 1.0
+			hip_y = -0.22
+			b[&"spine"] = Vector3(0.18, ps * 0.25, ps * 0.34)
+			b[&"head"] = Vector3(-0.08, -ps * 0.22, -ps * 0.15)
+			b[&"thigh_l"] = Vector3(-0.62, 0.0, -0.12)
+			b[&"thigh_r"] = Vector3(-0.58, 0.0, 0.12)
+			b[&"shin_l"] = Vector3(0.92, 0.0, 0.0)
+			b[&"shin_r"] = Vector3(0.88, 0.0, 0.0)
+			b[&"upperarm_r"] = Vector3(-1.48, 0.18, 0.08)
+			b[&"forearm_r"] = Vector3(-0.22, 0.0, 0.0)
+		"weapon_inspect", "check_mags":
+			var tw: float = sin(k * PI)
+			b[&"head"] = Vector3(0.24 * tw, -0.18 * tw, 0.10 * tw)
+			b[&"upperarm_r"] = Vector3(-1.05 - 0.28 * tw, 0.36 * tw, 0.22)
+			b[&"forearm_r"] = Vector3(-1.25, 0.45 * sin(tau_k), -0.35)
+			b[&"upperarm_l"] = Vector3(-0.95 - 0.25 * tw, -0.25 * tw, -0.18)
+			b[&"forearm_l"] = Vector3(-1.15, 0.0, 0.32)
+		"kick_door":
+			var kick: float = sin(clampf(k * 1.3, 0.0, 1.0) * PI)
+			b[&"spine"] = Vector3(-0.34 * kick, -0.22 * kick, 0.0)
+			b[&"thigh_r"] = Vector3(-1.72 * kick, 0.0, 0.08)
+			b[&"shin_r"] = Vector3(0.18 * (1.0 - kick), 0.0, 0.0)
+			b[&"thigh_l"] = Vector3(0.18 * kick, 0.0, -0.06)
+			b[&"upperarm_l"] = Vector3(-0.65, 0.0, -0.38)
+			b[&"upperarm_r"] = Vector3(0.45 * kick, 0.0, 0.28)
+		"window_smash_elbow":
+			var smash: float = sin(k * PI)
+			b[&"spine"] = Vector3(0.22 * smash, lerpf(0.45, -0.68, k), 0.0)
+			b[&"upperarm_r"] = Vector3(-1.42 * smash - 0.25, -0.45 * smash, 0.55)
+			b[&"forearm_r"] = Vector3(-1.75, 0.0, -0.52)
+		"tire_slash_crouch":
+			var slash: float = sin(k * PI)
+			hip_y = -0.34
+			b[&"spine"] = Vector3(0.42, 0.25 * slash, 0.0)
+			b[&"thigh_l"] = Vector3(-1.12, 0.0, -0.12)
+			b[&"thigh_r"] = Vector3(-0.85, 0.0, 0.12)
+			b[&"shin_l"] = Vector3(1.55, 0.0, 0.0)
+			b[&"shin_r"] = Vector3(1.42, 0.0, 0.0)
+			b[&"upperarm_r"] = Vector3(-1.35 * slash - 0.3, -0.35 * slash, 0.25)
+			b[&"forearm_r"] = Vector3(-0.85, 0.0, 0.0)
+		"driver_steer_left", "driver_steer_right":
+			var ls: float = -1.0 if action_id == "driver_steer_left" else 1.0
+			hip_y = -0.42
+			b[&"thigh_l"] = Vector3(-1.25, 0.0, -0.10)
+			b[&"thigh_r"] = Vector3(-1.25, 0.0, 0.10)
+			b[&"shin_l"] = Vector3(1.20, 0.0, 0.0)
+			b[&"shin_r"] = Vector3(1.20, 0.0, 0.0)
+			b[&"upperarm_l"] = Vector3(-1.05 + ls * 0.28, 0.14 * ls, -0.18)
+			b[&"upperarm_r"] = Vector3(-1.05 - ls * 0.28, 0.14 * ls, 0.18)
+			b[&"forearm_l"] = Vector3(-0.58, 0.0, 0.15)
+			b[&"forearm_r"] = Vector3(-0.58, 0.0, -0.15)
+		"driver_reverse_look":
+			hip_y = -0.42
+			b[&"spine"] = Vector3(-0.08, -0.58, 0.0)
+			b[&"head"] = Vector3(0.0, -0.82, 0.0)
+			b[&"upperarm_l"] = Vector3(-1.05, 0.12, -0.14)
+			b[&"upperarm_r"] = Vector3(-0.85, -0.65, 0.45)
+		"passenger_hang_out":
+			hip_y = -0.34
+			b[&"spine"] = Vector3(0.14, 0.0, -0.42)
+			b[&"upperarm_r"] = Vector3(-1.48, 0.25, 0.20)
+			b[&"upperarm_l"] = Vector3(-0.85, 0.0, -0.45)
+		"wall_lean_smoke":
+			b[&"spine"] = Vector3(-0.16, 0.0, 0.12)
+			b[&"head"] = Vector3(0.06, -0.22, 0.0)
+			b[&"thigh_r"] = Vector3(-0.28, 0.0, 0.10)
+			b[&"shin_r"] = Vector3(0.62, 0.0, 0.0)
+			b[&"upperarm_r"] = Vector3(-1.12, 0.22, 0.18)
+			b[&"forearm_r"] = Vector3(-1.45, 0.0, -0.25)
+		"arms_crossed_wait":
+			b[&"upperarm_l"] = Vector3(-0.62, 0.45, -0.18)
+			b[&"forearm_l"] = Vector3(-1.45, 0.0, 0.72)
+			b[&"upperarm_r"] = Vector3(-0.62, -0.45, 0.18)
+			b[&"forearm_r"] = Vector3(-1.45, 0.0, -0.72)
+		"hands_on_hips":
+			b[&"upperarm_l"] = Vector3(-0.22, 0.0, -0.65)
+			b[&"forearm_l"] = Vector3(-1.25, 0.0, 0.78)
+			b[&"upperarm_r"] = Vector3(-0.22, 0.0, 0.65)
+			b[&"forearm_r"] = Vector3(-1.25, 0.0, -0.78)
+		"stretch_neck":
+			b[&"head"] = Vector3(0.18 * sin(tau_k), 0.35 * sin(tau_k), 0.32 * cos(tau_k))
+			b[&"upperarm_r"] = Vector3(-0.85, 0.0, 0.24)
+			b[&"forearm_r"] = Vector3(-1.35, 0.0, -0.25)
+		"wipe_brow":
+			var wp: float = sin(k * PI)
+			b[&"head"] = Vector3(-0.14 * wp, 0.18 * sin(tau_k), 0.0)
+			b[&"upperarm_r"] = Vector3(-1.75 * wp - 0.2, 0.25, 0.25)
+			b[&"forearm_r"] = Vector3(-1.45 * wp, 0.0, -0.35)
+		"salute_kiez":
+			var sal: float = sin(k * PI)
+			b[&"head"] = Vector3(-0.12 * sal, 0.0, 0.0)
+			b[&"upperarm_r"] = Vector3(-1.75 * sal - 0.15, 0.22, 0.38)
+			b[&"forearm_r"] = Vector3(-1.62 * sal, 0.0, -0.38)
+		"gang_sign_flash":
+			var fl: float = sin(tau_k * 2.0) * 0.18
+			b[&"spine"] = Vector3(-0.08, 0.14, 0.0)
+			b[&"upperarm_r"] = Vector3(-1.35 + fl, 0.24, 0.28)
+			b[&"forearm_r"] = Vector3(-1.12, 0.25, -0.22)
+			b[&"upperarm_l"] = Vector3(-1.18 - fl, -0.18, -0.26)
+			b[&"forearm_l"] = Vector3(-0.98, 0.0, 0.22)
+		"celebrate_pump":
+			var pmp: float = absf(sin(tau_k * 2.0))
+			b[&"spine"] = Vector3(-0.12, 0.0, 0.0)
+			b[&"upperarm_r"] = Vector3(-2.35 - 0.35 * pmp, 0.12, 0.22)
+			b[&"forearm_r"] = Vector3(-0.75 + 0.35 * pmp, 0.0, 0.0)
+			b[&"upperarm_l"] = Vector3(-2.15 - 0.25 * pmp, -0.12, -0.22)
 	return hip_y

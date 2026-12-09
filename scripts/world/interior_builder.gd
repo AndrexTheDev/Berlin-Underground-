@@ -300,6 +300,14 @@ func _add_facade_sign(body: Node3D, entry: Dictionary, height: float) -> void:
 	body.add_child(sign_mesh)
 	PoiFacadeBuilder.decorate_facade(body, entry, height,
 		float((entry.get("size", [8.0]) as Array)[0]))
+	var front_w: float = float((entry.get("size", [8.0]) as Array)[0])
+	if front_w >= 6.4:
+		for side: float in [-1.0, 1.0]:
+			var win := DestructibleGlassPane.new()
+			win.name = "ShopWindow_%s" % ("L" if side < 0.0 else "R")
+			win.position = Vector3(side * maxf(front_w * 0.29, 2.0), 1.48, 0.14)
+			win.setup_pane(Vector2(1.55, 1.45), false, Color(0.52, 0.76, 0.88, 0.28), 38.0)
+			body.add_child(win)
 
 
 func _furnish_interior(root: Node3D, body: StaticBody3D, entry: Dictionary,

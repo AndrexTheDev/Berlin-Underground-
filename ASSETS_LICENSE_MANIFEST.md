@@ -588,4 +588,12 @@ in Abschnitt 2b bereits so festgehalten.
 
 Alle 12 GLBs liegen optional im lokalen Asset-Pfad; ohne Asset-Ordner fallen `PlaygroundBuilder` und `GmodSandboxTool` vollstaendig auf eigene prozedurale Mesh-Geometrie zurueck.
 
+---
 
+## 8. Zerbrechliches Glas & Fahrzeug-Schadens-Assets (2026-12-01)
+
+| Komponente | Pfad | Quelle | Lizenz |
+|---|---|---|---|
+| `BreakableGlassCustom` (`breakable_glass_custom.gd`, `plugin.gd`, `plugin.cfg`, `icon.svg`) | `addons/BreakableGlassCustom/` (14 KB, Code + Icon) | `Stand43/godot_breakable_glass_custom` | **MIT** (`addons/BreakableGlassCustom/LICENSE`) |
+| Kenney Car Kit 3.1 Debris & Stahlfelgen (`debris-tire.glb`, `debris-door-window.glb`, `debris-door.glb`, `wheel-dark.glb`) | `assets/vehicles/models/` (< 42 KB je Datei) | `Arslan12216775/kenney_car-kit` | **CC0-1.0** (`assets/vehicles/models/LICENSE-CC0.txt`) |
+| Ratenunabhaengige Exponential-Kameraglaettung (`damp` / `damp_vec3` / `damp_angle`) | `scripts/actors/player_camera_rig.gd` | `gamespice-platform/camera` (`gs_camera_smoothing.gd`) | **MIT** |

@@ -427,6 +427,9 @@ func _show_viewmodel_gesture(style_id: String) -> void:
 	if bird_node != null:
 		bird_node.visible = style_id in ["middle_finger", "cop_bait"]
 	_vm_timer = _vm_dur
+	var fp_body: Variant = player.get("fp_body")
+	if fp_body != null and fp_body.has_method("trigger_swear_gesture"):
+		fp_body.call("trigger_swear_gesture", style_id, _vm_dur)
 
 
 func _tick_viewmodel(delta: float) -> void:
@@ -440,7 +443,18 @@ func _tick_viewmodel(delta: float) -> void:
 	var raise: float = sin(clampf(k * 1.15, 0.0, 1.0) * PI)
 	var is_fp: bool = player != null and is_instance_valid(player) and player.get("first_person") == true
 	var in_veh: bool = player != null and is_instance_valid(player) and player.get("current_vehicle") != null
-	if is_fp or in_veh:
+	var fp_body: Variant = player.get("fp_body") if player != null and is_instance_valid(player) else null
+	var using_fp_rig: bool = is_fp and fp_body != null and fp_body.has_method("is_ego_arms_visible") and bool(fp_body.call("is_ego_arms_visible"))
+	if using_fp_rig:
+		# FirstPersonBodyView zeigt den artikulierten 5-Finger-Arm in Ego; legacy Mesh-Kinder ausblenden
+		for ch: Node in _vm_root.get_children():
+			if ch is Node3D:
+				(ch as Node3D).visible = false
+		_vm_root.visible = true
+	elif is_fp or in_veh:
+		for ch: Node in _vm_root.get_children():
+			if ch is Node3D:
+				(ch as Node3D).visible = true
 		var side_x: float = -0.30 if in_veh else -0.18
 		var dist_z: float = -0.58 if in_veh else -0.44
 		_vm_root.position = Vector3(side_x, -0.32 + raise * 0.24, dist_z)
