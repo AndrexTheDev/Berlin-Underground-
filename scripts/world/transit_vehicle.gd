@@ -194,6 +194,7 @@ func _build_vehicle_mesh() -> void:
 		var side_z: float = 1.65 + (0.62 if di == 1 else -0.62)
 		var door := _add_box("Door_%d" % di, Vector3(0.10, h * 0.62, 1.15),
 			Vector3(w * 0.5 - 0.04, h * 0.40, side_z), stripe_mat)
+		door.visibility_range_end = 220.0
 		door.set_meta(&"base_z", side_z)
 		door.set_meta(&"dir_z", 1.0 if di == 1 else -1.0)
 		_door_nodes.append(door)
@@ -217,10 +218,12 @@ func _build_vehicle_mesh() -> void:
 	_taillight_mat.emission = Color(1.0, 0.12, 0.10)
 	_taillight_mat.emission_energy_multiplier = 2.6
 	for sx: float in [-w * 0.34, w * 0.34]:
-		_add_box("HeadL_%d" % int(signf(sx)), Vector3(0.32, 0.18, 0.08),
+		var hl := _add_box("HeadL_%d" % int(signf(sx)), Vector3(0.32, 0.18, 0.08),
 			Vector3(sx, 0.82, -l * 0.5 - 0.01), _headlight_mat)
-		_add_box("TailL_%d" % int(signf(sx)), Vector3(0.32, 0.18, 0.08),
+		hl.visibility_range_end = 180.0
+		var tl := _add_box("TailL_%d" % int(signf(sx)), Vector3(0.32, 0.18, 0.08),
 			Vector3(sx, 0.82, l * 0.5 + 0.01), _taillight_mat)
+		tl.visibility_range_end = 180.0
 	var dest := Label3D.new()
 	dest.name = "DestSignFront"
 	dest.text = "%s  %s" % [line_id, direction_label]

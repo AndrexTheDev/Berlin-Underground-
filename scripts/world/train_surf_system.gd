@@ -274,7 +274,7 @@ func _spawn_train(line_name: String, pts: PackedVector3Array, car_count: int,
 			if vis != null:
 				vis.scale = Vector3.ONE * scale_f
 				vis.position.y = 0.36 * scale_f
-				_tint_train_model(vis, accent)
+				_tint_train_model(vis, accent, elevated)
 				AssetStyleHarmonizer.harmonize_tree(vis, 0.65)
 				car.add_child(vis)
 		else:
@@ -283,6 +283,7 @@ func _spawn_train(line_name: String, pts: PackedVector3Array, car_count: int,
 				"res://assets/models/generated/vehicles/train_car_fallback.glb",
 				"", Vector3.ONE, false, true, true)
 			box.scale = Vector3.ONE * scale_f
+			box.visibility_range_end = 260.0 if elevated else 210.0
 			car.add_child(box)
 
 		# Begehbare Dach-Kollision (`StaticBody3D` ohne sync_to_physics overhead).
@@ -318,8 +319,13 @@ func _spawn_train(line_name: String, pts: PackedVector3Array, car_count: int,
 	_place_train_initial(train_data)
 
 
-func _tint_train_model(vis: Node3D, accent: Color) -> void:
+func _tint_train_model(vis: Node3D, accent: Color, elevated: bool = false) -> void:
 	for mi: MeshInstance3D in vis.find_children("*", "MeshInstance3D", true, false):
+		mi.visibility_range_end = 260.0 if elevated else 210.0
+		mi.visibility_range_end_margin = 12.0
+		var mname: String = String(mi.name).to_lower()
+		if mname.contains("wheel") or mname.contains("collector"):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if mi.mesh == null:
 			continue
 		for s: int in mi.mesh.get_surface_count():

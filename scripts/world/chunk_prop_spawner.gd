@@ -163,6 +163,9 @@ static func spawn_prop(kind: Dictionary, pos: Vector3, parent: Node3D,
 	var mi := MeshInstance3D.new()
 	mi.mesh = prop_mesh(kind)
 	mi.material_override = prop_material(kind)
+	mi.visibility_range_end = 115.0
+	mi.visibility_range_end_margin = 8.0
+	mi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	prop.add_child(mi)
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()

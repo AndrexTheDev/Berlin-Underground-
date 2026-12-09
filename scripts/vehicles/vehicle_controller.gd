@@ -224,6 +224,7 @@ func _build_taillights() -> void:
 			tl.mesh = tl_mesh
 		tl.position = Vector3(sx, 0.24, z_back)
 		tl.material_override = _taillight_mat
+		tl.visibility_range_end = 110.0
 		tl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(tl)
 		_taillights.append(tl)
@@ -239,6 +240,7 @@ func _build_taillights() -> void:
 			lamp.mesh = bar_mesh
 			lamp.position = Vector3(float(side) * 0.28, 0.56, -0.08)
 			lamp.material_override = _siren_mat_l if side < 0 else _siren_mat_r
+			lamp.visibility_range_end = 150.0
 			lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_body_visual.add_child(lamp)
 
@@ -267,16 +269,25 @@ func _build_chassis() -> void:
 	var modell: Node3D = _modell_instanz()
 	if modell != null:
 		AssetStyleHarmonizer.harmonize_tree(modell, float(GraphicsSettings.current().get("style_strength", 0.75)))
+		for mi: MeshInstance3D in modell.find_children("*", "MeshInstance3D", true, false):
+			if String(mi.name).to_lower().contains("wheel"):
+				mi.visibility_range_end = 150.0
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			else:
+				mi.visibility_range_end = 240.0
 		_body_visual.add_child(modell)
 		_rad_knoten = _rad_knoten_sammeln(modell)
 	else:
 		var body_mesh := MeshInstance3D.new()
 		body_mesh.mesh = _body_mesh()
 		body_mesh.material_override = _skin_material()
+		body_mesh.visibility_range_end = 240.0
 		_body_visual.add_child(body_mesh)
 		var cabin := MeshInstance3D.new()
 		cabin.mesh = _glass_mesh()
 		cabin.material_override = _glass_material()
+		cabin.visibility_range_end = 190.0
+		cabin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_body_visual.add_child(cabin)
 		_build_skin_decals()
 	_build_driver_door_pivot()
@@ -476,6 +487,10 @@ func _build_wheels() -> void:
 		wmat.albedo_color = Color(0.08, 0.08, 0.09)
 		wmat.roughness = 0.9
 		wheel.material_override = wmat
+		wheel.visibility_range_end = 150.0
+		wheel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if not _rad_knoten.is_empty():
+			wheel.visible = false
 		add_child(wheel)
 		_fallback_wheels.append(wheel)
 
@@ -581,6 +596,7 @@ func _build_driver_door_pivot() -> void:
 	panel.mesh = _door_panel_mesh
 	panel.position = Vector3(0.0, 0.0, 0.43)
 	panel.material_override = _skin_material()
+	panel.visibility_range_end = 95.0
 	panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	pivot.add_child(panel)
 	var handle := MeshInstance3D.new()
@@ -588,6 +604,7 @@ func _build_driver_door_pivot() -> void:
 	handle.mesh = _door_handle_mesh
 	handle.position = Vector3(-0.03, 0.09, 0.72)
 	handle.material_override = SharedMaterials.get_material("mat_metal_props")
+	handle.visibility_range_end = 65.0
 	handle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	pivot.add_child(handle)
 

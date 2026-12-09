@@ -545,6 +545,9 @@ class ActorStub extends CharacterBody3D:
 			return
 		figur = fid
 		_mesh.add_child(inst)
+		for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+			mi.visibility_range_end = 65.0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_face = FacialAnimator.attach(inst, seed_wert)
 		if _face != null:
 			_face.trigger_happy(60.0)
@@ -575,7 +578,10 @@ class ActorStub extends CharacterBody3D:
 			"res://assets/models/generated/props/club_guest_fallback.glb")
 		if inst != null:
 			for c in inst.find_children("*", "MeshInstance3D", true, false):
-				(c as MeshInstance3D).material_override = mat
+				var mi := c as MeshInstance3D
+				mi.material_override = mat
+				mi.visibility_range_end = 65.0
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_mesh.add_child(inst)
 
 	func _refresh_stub_lod(delta: float) -> void:

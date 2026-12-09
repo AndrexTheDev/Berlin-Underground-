@@ -378,6 +378,9 @@ func _create_batch(key: StringName, source: MeshInstance3D) -> Dictionary:
 	# Material, genau wie vorher alle Props einer Art dasselbe Material teilten.
 	node.material_override = source.material_override
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	node.visibility_range_end = 120.0
+	node.visibility_range_end_margin = 10.0
+	node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 	add_child(node)
 	return {
 		"node": node,

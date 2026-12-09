@@ -132,6 +132,8 @@ func _create_angler_at(idx: int, bank_pos: Vector3, rz: float) -> void:
 		"", Vector3.ONE, false, false, true)
 	rod.position = Vector3(0.32, 1.35, 1.15)
 	rod.rotation = Vector3(-0.95, 0.0, 0.0)
+	rod.visibility_range_end = 90.0
+	rod.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	angler.add_child(rod)
 	angler.play_action("fishing_idle", -1.0, true)
 	_anglers.append(angler)
@@ -186,6 +188,13 @@ func _spawn_animal(kind: String, pos: Vector3) -> Node3D:
 	if kind == "cat":
 		_tint_white_cat(vis)
 	AssetStyleHarmonizer.harmonize_tree(vis, 0.7)
+	var critter_vis_end: float = 140.0 if kind in ["boar", "deer", "stag"] else (
+		80.0 if kind in ["rat", "bird", "squirrel", "butterfly", "bee", "wasp"] else 105.0)
+	var no_animal_shadow: bool = kind in ["rat", "bird", "squirrel", "butterfly", "bee", "wasp", "cat"]
+	for mi: MeshInstance3D in vis.find_children("*", "MeshInstance3D", true, false):
+		mi.visibility_range_end = critter_vis_end
+		if no_animal_shadow:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.set_meta(&"target_height", target_h)
 	root.add_child(vis)
 	if kind == "husky" or kind == "shiba" or kind == "cat":

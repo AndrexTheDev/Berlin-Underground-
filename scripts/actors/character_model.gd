@@ -339,6 +339,10 @@ func _anhaengen(parent: Node3D) -> void:
 			attached_via_bone = true
 	if not attached_via_bone:
 		parent.add_child(_root)
+	if _spiel_skelett != null:
+		for mi: MeshInstance3D in _root.find_children("*", "MeshInstance3D", true, false):
+			mi.visibility_range_end = 135.0
+			mi.visibility_range_end_margin = 10.0
 
 	if _modell_skelett != null:
 		_modifier = ScitiziaBoneModifier.new()

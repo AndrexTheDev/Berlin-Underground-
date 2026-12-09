@@ -436,10 +436,16 @@ static func build_workbench() -> Node3D:
 		"res://assets/models/generated/props/workbench_station_prop.glb")
 	if inst != null:
 		inst.name = "Workbench"
+		for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+			mi.visibility_range_end = 65.0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		return inst
 	var root := Node3D.new()
 	root.name = "Workbench"
 	_box(root, Vector3(1.60, 0.08, 0.80), Vector3(0.0, 0.92, 0.0), "bench")
+	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		mi.visibility_range_end = 65.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return root
 
 

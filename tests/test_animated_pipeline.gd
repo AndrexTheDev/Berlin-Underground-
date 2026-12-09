@@ -442,6 +442,47 @@ func test_batch10_full_world_culling_audit() -> void:
 		"InteriorBuilder-Label3D-Pool nutzt Distanz-Culling")
 
 
+func test_batch11_prop_train_actor_vehicle_culling() -> void:
+	var holder := Node3D.new()
+	add_child_autofree(holder)
+	var prop := ChunkPropSpawner.spawn_prop(ChunkPropSpawner.PROP_KINDS[0], Vector3.ZERO, holder)
+	var prop_mis := prop.find_children("*", "MeshInstance3D", true, false)
+	assert_gt(prop_mis.size(), 0, "ChunkPropSpawner erzeugt MeshInstance3D")
+	assert_gt((prop_mis[0] as MeshInstance3D).visibility_range_end, 20.0, "Chunk-Props nutzen Distanz-Culling")
+
+	var wb := WeaponBuilder.build_workbench()
+	add_child_autofree(wb)
+	var wb_mis := wb.find_children("*", "MeshInstance3D", true, false)
+	assert_gt(wb_mis.size(), 0, "Workbench besitzt MeshInstance3D")
+	for mi: MeshInstance3D in wb_mis:
+		assert_gt(mi.visibility_range_end, 10.0, "Workbench-Meshes nutzen Distanz-Culling")
+
+	var actor := HumanoidActor.new()
+	add_child_autofree(actor)
+	if actor.modell != null and actor.modell.get_root_node() != null:
+		var actor_mis := (actor.modell.get_root_node() as Node3D).find_children("*", "MeshInstance3D", true, false)
+		assert_gt(actor_mis.size(), 0, "HumanoidActor-Modell besitzt Meshes")
+		for mi: MeshInstance3D in actor_mis:
+			assert_gt(mi.visibility_range_end, 40.0, "NPC-Meshes nutzen Distanz-Culling")
+
+	var veh := VehicleController.new()
+	veh.skin = &"police"
+	add_child_autofree(veh)
+	var veh_mis := veh.find_children("*", "MeshInstance3D", true, false)
+	assert_gt(veh_mis.size(), 0, "VehicleController besitzt Meshes")
+	for mi: MeshInstance3D in veh_mis:
+		assert_gt(mi.visibility_range_end, 40.0, "Fahrzeug-Meshes nutzen Distanz-Culling")
+
+	var tss := TrainSurfSystem.new()
+	add_child_autofree(tss)
+	tss.setup(null)
+	var tss_mis := tss.find_children("*", "MeshInstance3D", true, false)
+	assert_gt(tss_mis.size(), 0, "TrainSurfSystem besitzt Zug-Meshes")
+	for mi: MeshInstance3D in tss_mis:
+		assert_gt(mi.visibility_range_end, 50.0, "TrainSurfSystem-Meshes nutzen Distanz-Culling")
+
+
+
 
 
 
