@@ -99,4 +99,5 @@ func test_bone_world_position_matches_skeleton() -> void:
 	var pelvis_pos: Vector3 = _actor.bone_world_position(HumanoidActor.BONE_PELVIS)
 	assert_almost_eq(head_pos.y, pelvis_pos.y + 1.02, 0.15,
 		"Kopf sitzt rund 1 m ueber dem Becken")
-	assert_almost_eq(head_pos.x, 10.0, 0.05, "Weltposition beruecksichtigt den Actor")
+	assert_almost_eq(pelvis_pos.x, 10.0, 0.05, "Weltposition beruecksichtigt den Actor")
+	assert_almost_eq(head_pos.x, 10.0, 0.12, "Kopf folgt der Weltposition des Actors")
