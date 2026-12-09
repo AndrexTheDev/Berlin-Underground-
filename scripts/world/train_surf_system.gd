@@ -85,14 +85,11 @@ func _build_routes() -> void:
 
 
 func _spawn_track_visuals(pts: PackedVector3Array, elevated: bool) -> void:
-	var rail_mat := StandardMaterial3D.new()
-	rail_mat.albedo_color = Color(0.28, 0.30, 0.34)
-	rail_mat.roughness = 0.72
-	rail_mat.metallic = 0.45
 	var pillar_mat := StandardMaterial3D.new()
 	pillar_mat.albedo_color = Color(0.36, 0.37, 0.39)
 	pillar_mat.roughness = 0.88
-
+	var track_xforms: Array[Transform3D] = []
+	var pillar_xforms: Array[Transform3D] = []
 	for i: int in pts.size():
 		var a: Vector3 = pts[i]
 		var b: Vector3 = pts[(i + 1) % pts.size()]
@@ -108,8 +105,11 @@ func _spawn_track_visuals(pts: PackedVector3Array, elevated: bool) -> void:
 				else "res://assets/models/generated/roads/tram_track_bed.glb",
 			"", Vector3.ONE, false, true, true)
 		deck.position = mid - Vector3(0.0, 0.35 if elevated else 0.02, 0.0)
-		deck.look_at_from_position(deck.position, b - Vector3(0.0, 0.35 if elevated else 0.02, 0.0), Vector3.UP)
-		deck.scale = deck_size
+		var look_b: Vector3 = b - Vector3(0.0, 0.35 if elevated else 0.02, 0.0)
+		var deck_basis := Basis.looking_at(look_b - deck.position, Vector3.UP)
+		deck.transform = Transform3D(deck_basis.scaled(deck_size), deck.position)
+		deck.visibility_range_end = 340.0
+		deck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(deck)
 		if elevated:
 			var body := StaticBody3D.new()
@@ -120,43 +120,65 @@ func _spawn_track_visuals(pts: PackedVector3Array, elevated: bool) -> void:
 			bshape.size = deck_size
 			cs.shape = bshape
 			body.add_child(cs)
-			body.transform = Transform3D(deck.transform.basis.orthonormalized(), deck.position)
+			body.transform = Transform3D(deck_basis.orthonormalized(), deck.position)
 			add_child(body)
 			var steps: int = maxi(int(len_m / 28.0), 1)
 			for s: int in steps:
 				var pt: Vector3 = a.lerp(b, float(s) / float(steps))
-				if _pillar_scene != null:
-					var pil_inst: Node3D = _pillar_scene.instantiate() as Node3D
-					if pil_inst != null:
-						pil_inst.position = Vector3(pt.x, 0.0, pt.z)
-						pil_inst.scale = Vector3(8.5, maxf((pt.y - 0.55) / 0.5, 1.0), 8.5)
-						for pmi: MeshInstance3D in pil_inst.find_children("*", "MeshInstance3D", true, false):
-							pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-						add_child(pil_inst)
-						continue
-				var pil := MeshInstance3D.new()
-				pil.mesh = SharedMaterials.load_glb_array_mesh(
-					"res://assets/models/generated/buildings/unit_box_beveled.glb",
-					"", Vector3.ONE, false, true, true)
-				pil.material_override = pillar_mat
-				pil.position = Vector3(pt.x, pt.y * 0.5 - 0.3, pt.z)
-				pil.scale = Vector3(1.4, pt.y, 1.4)
-				add_child(pil)
+				var pscl := Vector3(8.5, maxf((pt.y - 0.55) / 0.5, 1.0), 8.5) if _pillar_scene != null else Vector3(1.4, pt.y, 1.4)
+				var ppos := Vector3(pt.x, 0.0 if _pillar_scene != null else pt.y * 0.5 - 0.3, pt.z)
+				pillar_xforms.append(Transform3D(Basis.IDENTITY.scaled(pscl), ppos))
 		if _track_scene != null:
 			var t_steps: int = maxi(int(len_m / 12.0), 1)
-			var seg_step: float = len_m / float(t_steps)
 			var dir_seg: Vector3 = span.normalized()
 			var look_dir: Vector3 = dir_seg if absf(dir_seg.dot(Vector3.UP)) < 0.98 else Vector3.FORWARD
+			var t_basis := Basis.looking_at(-look_dir, Vector3.UP).scaled(
+				Vector3(2.2 if elevated else 1.85, 1.0, (len_m / float(t_steps)) / 4.0))
 			for ts: int in t_steps:
-				var t_inst: Node3D = _track_scene.instantiate() as Node3D
-				if t_inst != null:
-					var tp: Vector3 = a.lerp(b, float(ts) / float(t_steps))
-					var t_pos: Vector3 = tp + Vector3(0.0, -0.05 if elevated else 0.01, 0.0)
-					t_inst.look_at_from_position(t_pos, t_pos - look_dir, Vector3.UP)
-					t_inst.scale = Vector3(2.2 if elevated else 1.85, 1.0, seg_step / 4.0)
-					for tmi: MeshInstance3D in t_inst.find_children("*", "MeshInstance3D", true, false):
-						tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-					add_child(t_inst)
+				var t_pos: Vector3 = a.lerp(b, float(ts) / float(t_steps)) + Vector3(0.0, -0.05 if elevated else 0.01, 0.0)
+				track_xforms.append(Transform3D(t_basis, t_pos))
+	_emit_track_multimesh("ViaductPillarsMultiMesh" if elevated else "GroundPillars",
+		_pillar_scene, pillar_xforms, pillar_mat, 300.0)
+	_emit_track_multimesh("TrackSegmentsMultiMesh_%s" % ("S" if elevated else "T"),
+		_track_scene, track_xforms, null, 260.0)
+
+
+func _emit_track_multimesh(node_name: String, scene: PackedScene, xforms: Array[Transform3D],
+		fb_mat: Material, vis_end: float) -> void:
+	if xforms.is_empty():
+		return
+	var mesh: Mesh = null
+	var mat: Material = fb_mat
+	var sub_xf := Transform3D.IDENTITY
+	if scene != null:
+		var inst := scene.instantiate() as Node3D
+		if inst != null:
+			var mis := inst.find_children("*", "MeshInstance3D", true, false)
+			if not mis.is_empty():
+				var src := mis[0] as MeshInstance3D
+				mesh = src.mesh
+				sub_xf = src.transform
+				if src.get_active_material(0) != null:
+					mat = src.get_active_material(0)
+			inst.free()
+	if mesh == null:
+		mesh = SharedMaterials.load_glb_array_mesh(
+			"res://assets/models/generated/buildings/unit_box_beveled.glb",
+			"", Vector3.ONE, false, true, true)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xforms.size()
+	for idx: int in xforms.size():
+		mm.set_instance_transform(idx, xforms[idx] * sub_xf)
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = node_name
+	mmi.multimesh = mm
+	if mat != null:
+		mmi.material_override = mat
+	mmi.visibility_range_end = vis_end
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
 
 
 func _spawn_boarding_platform(pos: Vector3, title: String) -> void:
@@ -177,16 +199,22 @@ func _spawn_boarding_platform(pos: Vector3, title: String) -> void:
 		"res://assets/models/generated/roads/tram_boarding_platform.glb",
 		"", Vector3.ONE, false, true, true)
 	mi.position = cs.position
+	mi.visibility_range_end = 220.0
 	body.add_child(mi)
-	var lbl := Label3D.new()
-	lbl.text = title + "\n(Springe / [E] aufs Tram-Dach!)"
-	lbl.position = Vector3(0.0, 2.4, 0.0)
-	lbl.font_size = 24
-	lbl.pixel_size = 0.007
-	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.modulate = Color(1.0, 0.88, 0.28)
-	body.add_child(lbl)
+	body.add_child(_surf_label(title + "\n(Springe / [E] aufs Tram-Dach!)", Vector3(0.0, 2.4, 0.0), 24, 0.007, Color(1.0, 0.88, 0.28)))
 	add_child(body)
+
+
+func _surf_label(txt: String, pos: Vector3, sz: int, px: float, col: Color) -> Label3D:
+	var lbl := Label3D.new()
+	lbl.text = txt
+	lbl.position = pos
+	lbl.font_size = sz
+	lbl.pixel_size = px
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.visibility_range_end = 28.0
+	lbl.modulate = col
+	return lbl
 
 
 func _spawn_viaduct_station(pos: Vector3, title: String) -> void:
@@ -207,6 +235,7 @@ func _spawn_viaduct_station(pos: Vector3, title: String) -> void:
 		"res://assets/models/generated/roads/sbahn_viaduct_station.glb",
 		"", Vector3.ONE, false, true, true)
 	plat_mi.position = plat_cs.position
+	plat_mi.visibility_range_end = 240.0
 	root.add_child(plat_mi)
 
 	var ramp_cs := CollisionShape3D.new()
@@ -221,16 +250,9 @@ func _spawn_viaduct_station(pos: Vector3, title: String) -> void:
 		"res://assets/models/generated/roads/sbahn_access_ramp.glb",
 		"", Vector3.ONE, false, true, true)
 	ramp_mi.transform = ramp_cs.transform
+	ramp_mi.visibility_range_end = 220.0
 	root.add_child(ramp_mi)
-
-	var lbl := Label3D.new()
-	lbl.text = title + "\n[E] / Sprung auf S-Bahn-Dach"
-	lbl.position = Vector3(0.0, 7.6, 0.0)
-	lbl.font_size = 26
-	lbl.pixel_size = 0.008
-	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lbl.modulate = Color(0.32, 0.92, 0.45)
-	root.add_child(lbl)
+	root.add_child(_surf_label(title + "\n[E] / Sprung auf S-Bahn-Dach", Vector3(0.0, 7.6, 0.0), 26, 0.008, Color(0.32, 0.92, 0.45)))
 	add_child(root)
 
 

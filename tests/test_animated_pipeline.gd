@@ -342,6 +342,41 @@ func test_batch7_weather_precip_club_neon_and_bullet_tracer() -> void:
 	assert_almost_eq(tracer.scale.z, 24.0, 0.1, "Tracer-Laenge entspricht Schussdistanz")
 
 
+func test_batch8_world_culling_and_track_batching() -> void:
+	var surf := TrainSurfSystem.new()
+	add_child_autofree(surf)
+	surf.setup(null)
+	var mms := surf.find_children("*", "MultiMeshInstance3D", true, false)
+	assert_gte(mms.size(), 3, "Gleise und Viaduktpfeiler laufen ueber MultiMeshInstance3D")
+	var single_meshes := 0
+	for c in surf.get_children():
+		if c is MeshInstance3D:
+			single_meshes += 1
+	assert_lte(single_meshes, 10,
+		"TrainSurfSystem bleibt kompakt statt 300+ Einzel-MeshInstance3Ds (hat %d)" % single_meshes)
+
+	var nl := NightlifeBuilder.new()
+	add_child_autofree(nl)
+	nl.build()
+	var bar_signs := nl.find_children("BarNeonSign", "MeshInstance3D", true, false)
+	assert_gt(bar_signs.size(), 0, "BarNeonSign existiert")
+	assert_gt((bar_signs[0] as MeshInstance3D).visibility_range_end, 10.0,
+		"BarNeonSign nutzt GPU-Distanz-Culling")
+	var nl_lights := nl.find_children("*", "OmniLight3D", true, false)
+	assert_gt(nl_lights.size(), 0, "Nightlife-Lichter vorhanden")
+	assert_true((nl_lights[0] as OmniLight3D).distance_fade_enabled,
+		"Nightlife-OmniLight3Ds nutzen distance_fade fuer iGPU-Lichtcluster")
+
+	var pts := PublicTransitSystem.new()
+	add_child_autofree(pts)
+	pts.setup(null)
+	var discs := pts.find_children("BvgStopDisc", "MeshInstance3D", true, false)
+	assert_gt(discs.size(), 0, "BVG-Haltestellenschilder vorhanden")
+	assert_gt((discs[0] as MeshInstance3D).visibility_range_end, 10.0,
+		"Haltestellenschilder nutzen Distanz-Culling")
+
+
+
 
 
 

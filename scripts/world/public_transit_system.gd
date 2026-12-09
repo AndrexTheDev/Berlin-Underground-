@@ -198,6 +198,7 @@ func _spawn_stop_post(veh: TransitVehicle, stop_idx: int, st: Dictionary,
 			if pinst != null:
 				for mi: MeshInstance3D in pinst.find_children("*", "MeshInstance3D", true, false):
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mi.visibility_range_end = 130.0
 				post.add_child(pinst)
 				placed_pole = true
 	if not placed_pole:
@@ -206,6 +207,7 @@ func _spawn_stop_post(veh: TransitVehicle, stop_idx: int, st: Dictionary,
 		if fb_pole != null:
 			for mi: MeshInstance3D in fb_pole.find_children("*", "MeshInstance3D", true, false):
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.visibility_range_end = 130.0
 			post.add_child(fb_pole)
 
 	var h_tex_path: String = "res://assets/textures/shared/signs/bvg_stop_sign.png"
@@ -228,6 +230,7 @@ func _spawn_stop_post(veh: TransitVehicle, stop_idx: int, st: Dictionary,
 			h_mat.roughness = 0.38
 			_shared_mats["bvg_h_disc"] = h_mat
 		h_sign.material_override = h_mat
+		h_sign.visibility_range_end = 130.0
 		h_sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		post.add_child(h_sign)
 
@@ -267,12 +270,15 @@ func _build_glass_shelter(post_pos: Vector3, line_tag: String, stop_idx: int) ->
 		frame_inst.name = "ShelterFrame"
 		for mi: MeshInstance3D in frame_inst.find_children("*", "MeshInstance3D", true, false):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_end = 115.0
 		shelter.add_child(frame_inst)
 
 	var gp_back := DestructibleGlassPane.new()
 	gp_back.name = "ShelterGlassBack"
 	gp_back.position = Vector3(0.0, 1.22, -0.65)
 	gp_back.setup_pane(Vector2(2.82, 2.18), false, Color(0.56, 0.78, 0.88, 0.26), 34.0)
+	for mi: MeshInstance3D in gp_back.find_children("*", "MeshInstance3D", true, false):
+		mi.visibility_range_end = 115.0
 	shelter.add_child(gp_back)
 
 	var gp_side := DestructibleGlassPane.new()
@@ -280,6 +286,8 @@ func _build_glass_shelter(post_pos: Vector3, line_tag: String, stop_idx: int) ->
 	gp_side.position = Vector3(1.45, 1.22, -0.05)
 	gp_side.rotation.y = PI * 0.5
 	gp_side.setup_pane(Vector2(1.12, 2.18), false, Color(0.56, 0.78, 0.88, 0.26), 34.0)
+	for mi: MeshInstance3D in gp_side.find_children("*", "MeshInstance3D", true, false):
+		mi.visibility_range_end = 115.0
 	shelter.add_child(gp_side)
 
 	const DAISY_PATH: String = "res://assets/textures/shared/signs/bvg_daisy_display.png"
@@ -304,6 +312,7 @@ func _build_glass_shelter(post_pos: Vector3, line_tag: String, stop_idx: int) ->
 			d_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 			_shared_mats["bvg_daisy_mat"] = d_mat
 		daisy.material_override = d_mat
+		daisy.visibility_range_end = 115.0
 		daisy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		shelter.add_child(daisy)
 
@@ -317,6 +326,7 @@ func _build_glass_shelter(post_pos: Vector3, line_tag: String, stop_idx: int) ->
 				bench.scale = Vector3.ONE * 1.45
 				for mi: MeshInstance3D in bench.find_children("*", "MeshInstance3D", true, false):
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mi.visibility_range_end = 75.0
 				shelter.add_child(bench)
 
 

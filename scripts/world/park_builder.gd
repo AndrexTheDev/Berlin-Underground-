@@ -133,6 +133,9 @@ func _build_park(park: Dictionary) -> void:
 			var pg_y: float = BerlinGeo.elevation(center.x - spot_x, center.z + 14.0)
 			PlaygroundBuilder.build_playground_into(
 				root, Vector3(-spot_x, pg_y, 14.0), _rng.randf_range(-0.6, 0.6), pid)
+		for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+			if mi.visibility_range_end <= 0.0 and mi.name != "Ground" and mi.name != "Water":
+				mi.visibility_range_end = 140.0
 
 
 ## Terrain aus dem Parkumriss. Bewusst mit Hoehen: der Viktoriapark hat 66 m
@@ -328,6 +331,7 @@ func _build_water(root: Node3D, park: Dictionary) -> void:
 		"", Vector3(radius, 0.12, radius), false, false, true)
 	mi.position = Vector3(0.0, 0.04, 0.0)
 	mi.material_override = _water_material()
+	mi.visibility_range_end = 320.0
 	root.add_child(mi)
 	var lily_mesh: Mesh = BrandenburgBuilder.veg_mesh("park_lilypad", "Lilypad.glb", 0.22)
 	if lily_mesh != null:
@@ -403,6 +407,7 @@ func _build_lighting(root: Node3D, park: Dictionary) -> void:
 			var fmi := MeshInstance3D.new()
 			fmi.mesh = fmesh
 			fmi.material_override = _vertex_metal_material()
+			fmi.visibility_range_end = 160.0
 			fbody.add_child(fmi)
 			var fcs := CollisionShape3D.new()
 			var fcyl := CylinderShape3D.new()
@@ -418,6 +423,9 @@ func _build_lighting(root: Node3D, park: Dictionary) -> void:
 	light.name = "ParkLight"
 	light.light_energy = 1.4
 	light.omni_range = maxf(w, d) * 0.55
+	light.distance_fade_enabled = true
+	light.distance_fade_begin = 110.0
+	light.distance_fade_length = 35.0
 	light.light_color = Color(1.0, 0.86, 0.62)
 	light.position = Vector3(0, 6.0, 0)
 	root.add_child(light)

@@ -118,6 +118,8 @@ func _build_counter(pos: Vector3, length: float) -> StaticBody3D:
 		"", Vector3(length, BAR_HEIGHT, 0.68), false, false, true)
 	mesh.position = Vector3(0.0, BAR_HEIGHT * 0.5, 0.0)
 	mesh.material_override = _counter_material()
+	mesh.visibility_range_end = 70.0
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(mesh)
 	# Arbeitsplatte: heller Streifen, damit der Tresen im Dunkeln lesbar ist.
 	var top := MeshInstance3D.new()
@@ -126,6 +128,8 @@ func _build_counter(pos: Vector3, length: float) -> StaticBody3D:
 		"", Vector3(length, 0.06, 0.74), false, false, true)
 	top.position = Vector3(0.0, BAR_HEIGHT + 0.03, 0.0)
 	top.material_override = _plate_material()
+	top.visibility_range_end = 70.0
+	top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(top)
 	# Zapfhahn + Späti-/Clubflaschen auf dem Tresen
 	var tap_m: Mesh = StreetFurniture.bake_glb(
@@ -139,6 +143,8 @@ func _build_counter(pos: Vector3, length: float) -> StaticBody3D:
 		tmat.roughness = 0.35
 		tmat.metallic = 0.55
 		tap_mi.material_override = tmat
+		tap_mi.visibility_range_end = 55.0
+		tap_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		body.add_child(tap_mi)
 	var b_paths: Array[String] = [
 		"res://assets/props/hand/beer_bottle.glb",
@@ -152,6 +158,8 @@ func _build_counter(pos: Vector3, length: float) -> StaticBody3D:
 			b_mi.mesh = bm_glb
 			b_mi.position = Vector3(-length * 0.3 + float(i) * 0.5, BAR_HEIGHT, -0.1)
 			b_mi.material_override = _bottle_material()
+			b_mi.visibility_range_end = 55.0
+			b_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			body.add_child(b_mi)
 		else:
 			var bottle := MeshInstance3D.new()
@@ -161,6 +169,8 @@ func _build_counter(pos: Vector3, length: float) -> StaticBody3D:
 			bottle.position = Vector3(-length * 0.3 + float(i) * 0.5,
 				BAR_HEIGHT + 0.03, -0.1)
 			bottle.material_override = _bottle_material()
+			bottle.visibility_range_end = 55.0
+			bottle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			body.add_child(bottle)
 	body.set_meta(&"interactive", true)
 	return body
@@ -310,6 +320,8 @@ func _add_club_prop(path: String, target_h: float, world_pos: Vector3,
 	mi.mesh = mesh
 	mi.material_override = mat
 	mi.position = world_pos
+	mi.visibility_range_end = 70.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_props_root.add_child(mi)
 	var aabb: AABB = mesh.get_aabb()
 	if aabb.size.y >= 0.15 and aabb.size.x >= 0.12:

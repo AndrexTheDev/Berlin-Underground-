@@ -286,6 +286,9 @@ func _spawn_interior(entry: Dictionary, world_pos: Vector3) -> Node3D:
 		omni.light_color = Color(1.0, 0.88, 0.68)
 		omni.light_energy = 1.6
 		omni.omni_range = maxf(sx, sz) * 1.1
+		omni.distance_fade_enabled = true
+		omni.distance_fade_begin = 50.0
+		omni.distance_fade_length = 20.0
 		omni.shadow_enabled = false
 		body.add_child(omni)
 
@@ -307,11 +310,15 @@ func _add_entrance_doors(body: Node3D, iid: String) -> void:
 	left.name = "EntranceDoorLeft"
 	left.position = Vector3(-0.88, 0.0, 0.02)
 	left.scale = Vector3(0.95, 1.0, 1.0)
+	for mi: MeshInstance3D in left.find_children("*", "MeshInstance3D", true, false):
+		mi.visibility_range_end = 95.0
 	body.add_child(left)
 	right.name = "EntranceDoorRight"
 	right.position = Vector3(0.88, 0.0, 0.02)
 	right.scale = Vector3(0.95, 1.0, 1.0)
 	right.rotation.y = PI
+	for mi: MeshInstance3D in right.find_children("*", "MeshInstance3D", true, false):
+		mi.visibility_range_end = 95.0
 	body.add_child(right)
 	_door_pivots[iid] = {"left": left, "right": right, "open": false, "tween": null}
 
@@ -329,6 +336,9 @@ func _add_box(parent: Node3D, bmin: Vector3, bmax: Vector3, mat: Material,
 		"", size, false, false, true)
 	mi.material_override = mat
 	mi.position = center
+	mi.visibility_range_end = 145.0
+	if label == "Floor" or label == "Ceiling":
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 
 	var col := CollisionShape3D.new()
@@ -357,6 +367,8 @@ func _add_facade_sign(body: Node3D, entry: Dictionary, height: float) -> void:
 	sm.emission_energy_multiplier = 2.2
 	sign_mesh.material_override = sm
 	sign_mesh.position = Vector3(0.0, minf(height - 0.35, 2.75), 0.18)
+	sign_mesh.visibility_range_end = 155.0
+	sign_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(sign_mesh)
 	PoiFacadeBuilder.decorate_facade(body, entry, height,
 		float((entry.get("size", [8.0]) as Array)[0]))
@@ -367,6 +379,8 @@ func _add_facade_sign(body: Node3D, entry: Dictionary, height: float) -> void:
 			win.name = "ShopWindow_%s" % ("L" if side < 0.0 else "R")
 			win.position = Vector3(side * maxf(front_w * 0.29, 2.0), 1.48, 0.14)
 			win.setup_pane(Vector2(1.55, 1.45), false, Color(0.52, 0.76, 0.88, 0.28), 38.0)
+			for mi: MeshInstance3D in win.find_children("*", "MeshInstance3D", true, false):
+				mi.visibility_range_end = 115.0
 			body.add_child(win)
 
 
@@ -568,6 +582,8 @@ func _place_prop(body: StaticBody3D, path: String, pos: Vector3,
 	mi.mesh = m
 	mi.material_override = _vc_mat
 	mi.position = pos
+	mi.visibility_range_end = 85.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(mi)
 	var aabb: AABB = m.get_aabb()
 	if aabb.size.y >= 0.14 and aabb.size.x >= 0.10 and aabb.size.z >= 0.10:

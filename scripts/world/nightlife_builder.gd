@@ -295,6 +295,8 @@ func _build_sign(body: StaticBody3D, venue: Dictionary, size: Vector3,
 		"", Vector3(minf(size.x * 0.8, 9.0), 1.1, 0.18), false, false, true)
 	sign_mesh.position = Vector3(0, _door_height() + 1.1, size.z * 0.5 + 0.1)
 	sign_mesh.material_override = _club_neon_mat(color, color.h * TAU)
+	sign_mesh.visibility_range_end = 240.0
+	sign_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(sign_mesh)
 
 
@@ -335,6 +337,9 @@ func _build_entrance_light(body: StaticBody3D, size: Vector3,
 		light.light_color = color
 		light.light_energy = 2.4
 		light.omni_range = 9.0
+		light.distance_fade_enabled = true
+		light.distance_fade_begin = 55.0
+		light.distance_fade_length = 20.0
 		light.position = Vector3(side * half, 2.6, size.z * 0.5 + 0.8)
 		body.add_child(light)
 
@@ -354,7 +359,7 @@ func _build_interior(body: StaticBody3D, space: InteriorSpace,
 		if dims.x <= 0.01 or dims.y <= 0.01 or dims.z <= 0.01:
 			continue
 		_box(body, dims, center + origin, wall_mat,
-			String(entry.get("kind", "wall")))
+			String(entry.get("kind", "wall")), 105.0, false)
 	for entry: Dictionary in space.lights:
 		if not build_lights:
 			break
@@ -363,6 +368,9 @@ func _build_interior(body: StaticBody3D, space: InteriorSpace,
 		light.light_color = entry.get("color", Color.WHITE)
 		light.light_energy = float(entry.get("energy", 1.5))
 		light.omni_range = float(entry.get("range", 8.0))
+		light.distance_fade_enabled = true
+		light.distance_fade_begin = 50.0
+		light.distance_fade_length = 18.0
 		light.position = pos
 		# Innenlicht wirft keine Schatten: Schatten-Autolights in einem
 		# geschlossenen Raum kosten mehr, als sie zeigen.
@@ -405,15 +413,15 @@ func _build_party_area(venue: Dictionary) -> void:
 		var size := Vector3(7.0, 4.2, 8.0)
 		var mat := _facade_material(String(venue.get("district", "")))
 		# Kleiner Kasten mit offener Front zum Gehweg (−Z).
-		_box(bar, Vector3(size.x, size.y, 0.3), Vector3(0, size.y * 0.5, -size.z * 0.5), mat, "Front")
-		_box(bar, Vector3(0.3, size.y, size.z), Vector3(-size.x * 0.5, size.y * 0.5, 0), mat, "West")
-		_box(bar, Vector3(0.3, size.y, size.z), Vector3(size.x * 0.5, size.y * 0.5, 0), mat, "Ost")
-		_box(bar, Vector3(size.x, size.y, 0.3), Vector3(0, size.y * 0.5, size.z * 0.5), mat, "Rueck")
-		_box(bar, Vector3(size.x + 0.4, 0.3, size.z + 0.4), Vector3(0, size.y, 0), mat, "Dach")
+		_box(bar, Vector3(size.x, size.y, 0.3), Vector3(0, size.y * 0.5, -size.z * 0.5), mat, "Front", 145.0, false)
+		_box(bar, Vector3(0.3, size.y, size.z), Vector3(-size.x * 0.5, size.y * 0.5, 0), mat, "West", 145.0, false)
+		_box(bar, Vector3(0.3, size.y, size.z), Vector3(size.x * 0.5, size.y * 0.5, 0), mat, "Ost", 145.0, false)
+		_box(bar, Vector3(size.x, size.y, 0.3), Vector3(0, size.y * 0.5, size.z * 0.5), mat, "Rueck", 145.0, false)
+		_box(bar, Vector3(size.x + 0.4, 0.3, size.z + 0.4), Vector3(0, size.y, 0), mat, "Dach", 145.0, false)
 		# Boden im Lokal (begehbar, auch wenn die Front zu ist — man kommt
 		# später durch die Tür; hier zählt zuerst, dass es ihn gibt).
 		_box(bar, Vector3(size.x - 0.6, 0.2, size.z - 0.6), Vector3(0, 0.1, 0),
-			_interior_material(), "Boden")
+			_interior_material(), "Boden", 95.0, false)
 		_add_nightlife_glb(bar,
 			"res://assets/props/berlin_city/retro_urban/detail-bench.glb",
 			Vector3(-1.9, 0.0, -size.z * 0.5 - 0.85), Vector3.ZERO, Vector3.ONE * 2.1)
@@ -429,12 +437,16 @@ func _build_party_area(venue: Dictionary) -> void:
 				"", Vector3(2.8, 0.44, 0.14), false, false, true)
 			bar_sign.position = Vector3(0.0, size.y - 0.65, -size.z * 0.5 - 0.16)
 			bar_sign.material_override = _club_neon_mat(neon_col, float(i) * 0.85)
+			bar_sign.visibility_range_end = 140.0
 			bar_sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			bar.add_child(bar_sign)
 			var neon := OmniLight3D.new()
 			neon.light_color = neon_col
 			neon.light_energy = 1.8
 			neon.omni_range = 7.0
+			neon.distance_fade_enabled = true
+			neon.distance_fade_begin = 55.0
+			neon.distance_fade_length = 20.0
 			neon.position = Vector3(0, 2.8, -size.z * 0.5 + 0.5)
 			bar.add_child(neon)
 		bars += 1
@@ -733,12 +745,12 @@ func _add_nightlife_glb(parent: Node3D, path: String, pos: Vector3,
 	inst.scale = scl
 	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = 85.0
+		mi.visibility_range_end = 75.0
 	parent.add_child(inst)
 
 
 func _box(parent: Node3D, size: Vector3, offset: Vector3, mat: Material,
-		kind: String) -> void:
+		kind: String, vis_end: float = 240.0, cast_shadows: bool = true) -> void:
 	var mesh := MeshInstance3D.new()
 	mesh.name = kind
 	mesh.mesh = SharedMaterials.load_glb_array_mesh(
@@ -746,6 +758,10 @@ func _box(parent: Node3D, size: Vector3, offset: Vector3, mat: Material,
 		"", size, false, false, true)
 	mesh.position = offset
 	mesh.material_override = mat
+	if vis_end > 0.0:
+		mesh.visibility_range_end = vis_end
+	if not cast_shadows:
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mesh)
 	var shape := CollisionShape3D.new()
 	var box_shape := BoxShape3D.new()
