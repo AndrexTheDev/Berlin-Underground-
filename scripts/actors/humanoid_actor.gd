@@ -3,6 +3,7 @@ extends CharacterBody3D
 ## Humanoid-NPC mit Ragdoll, Health, Scitizia-Gesichtsanimation und Dismemberment.
 
 const CHARACTER_MODEL_SCRIPT := preload("res://scripts/actors/character_model.gd")
+const HumanoidGoreHelper := preload("res://scripts/actors/humanoid_gore_helper.gd")
 
 signal died(actor: HumanoidActor)
 signal damaged(amount: float, source: StringName)
@@ -21,11 +22,7 @@ const BONE_THIGH_L := &"thigh_l"
 const BONE_THIGH_R := &"thigh_r"
 const BONE_SHIN_L := &"shin_l"
 const BONE_SHIN_R := &"shin_r"
-## Fuss und Zeh: das Projektskelett endete beim Schienbein, damit war die
-## Fussposition nicht messbar (Grundlage fuer eine spaetere Fuss-IK). Beide sind
-## **nicht abtrennbar** und bekommen **keine** Physik: Postal-2-Dismemberment
-## endet am Knie, und eigene Hitboxen/PhysicalBones je Figur sprengten in der
-## Missionsszene Jolts Limit von 10 240 Koerpern (gemessen).
+## Fuss und Zeh (nicht abtrennbar, keine Physik wegen Jolt-Körperlimit).
 const BONE_FOOT_L := &"foot_l"
 const BONE_FOOT_R := &"foot_r"
 const BONE_TOE_L := &"toe_l"
@@ -64,35 +61,22 @@ const BONE_LAYOUT := {
 var health: float = 100.0
 var dead: bool = false
 var ragdoll_active: bool = false
-## Aktives Ragdoll (Treffer statt Tod): Die Figur knickt weg, steht nach
-## `RAGDOLL_KNOCKDOWN_TIME` wieder auf. `_getup_t` 0..1 ist der Fortschritt der
-## prozeduralen Aufsteh-Pose.
+## Aktives Ragdoll (Treffer statt Tod): knickt weg, steht nach RAGDOLL_KNOCKDOWN_TIME auf.
 var knocked_down: bool = false
 var _getup_t: float = 0.0
 var _stun_t: float = 0.0
 const RAGDOLL_KNOCKDOWN_TIME: float = 1.6
 const GETUP_TIME: float = 0.9
-## Ab diesem Anteil der Maximal-HP wird ein Treffer zum Sturz statt zum Schaden.
 const KNOCKDOWN_HEALTH_SHARE: float = 0.45
 
-## Geteilter Animationskatalog: EIN Satz Clip-Namen fuer alle Figuren. Ein
-## zweiter Katalog pro NPC waere auf 8 GB Verschwendung — die Figuren
-## unterscheiden sich nur in der Gangart (`variant`), nicht in den Daten.
+## Geteilter Animationskatalog fuer alle Figuren.
 static var _catalog: AnimationLibrarySet = null
-## Gangart dieses NPC (idle/walk-Clip-Auswahl), z. B. "drunk" oder "hurried".
 var walk_variant: String = "citizen"
-## Zustandsmaschine: aus Geschwindigkeit/Boden wird der Animationszustand.
 var loco: LocomotionState = null
-## Laufende Phase der prozeduralen Bewegung (pro Figur versetzt, damit 18
-## Buerger nicht im Gleichschritt laufen).
 var _anim_phase: float = 0.0
-## Schwimmt/Hockt die Figur gerade? Setzt die Bewegung, gelesen von der
-## Zustandsmaschine.
 var _swimming: bool = false
 var _crouching: bool = false
 var _speed_ratio: float = 0.0
-## Ruhepose je Knochen, einmal gemerkt: die prozedurale Animation rechnet
-## additiv darauf, statt die Pose jeden Frame neu zu setzen.
 var _rest_pose: Dictionary = {}
 
 var skeleton: Skeleton3D = null
@@ -133,11 +117,15 @@ var _limbs: LimbBatcher = null
 var _last_attacker: Node = null
 var _wander_target: Vector3 = Vector3.ZERO
 var _wander_timer: float = 0.0
-## Von aussen gesetzte Laufrichtung (Polizei-Verfolgung). Solange gesetzt,
-## laeuft der NPC dorthin statt zu wandern.
 var _nav_dir: Vector3 = Vector3.ZERO
 var _nav_active: bool = false
 var _nav_speed_scale: float = 1.0
+var behavior: NpcBehaviorController = null
+var active_action: String = ""
+var is_panicked: bool = false
+var is_hostile: bool = false
+var is_surrendering: bool = false
+var has_gun: bool = false
 
 
 static func catalog() -> AnimationLibrarySet:
@@ -160,6 +148,22 @@ func _ready() -> void:
 	_build_physical_bones()
 	_setup_animation()
 	_setup_clips()
+	behavior = NpcBehaviorController.new()
+	var rname: String = "police" if is_police else String(get_meta(&"mission_role", "civilian"))
+	behavior.setup(self, get_instance_id(), rname)
+
+
+func play_action(action_id: String, duration: float = -1.0, lock_ai: bool = false) -> void:
+	if behavior != null:
+		behavior.play_action(action_id, duration, lock_ai)
+
+
+func speak_simlish(mood: String = "chat", duration: float = -1.0) -> Dictionary:
+	return behavior.speak_simlish(mood, duration) if behavior != null else {}
+
+
+func interact_talk(interactor: Node3D = null) -> void:
+	NpcDialogueHelper.perform_talk(self, interactor)
 
 
 # ------------------------------------------------------------------ Aufbau
@@ -293,6 +297,10 @@ func _build_modell() -> void:
 ## MeshInstance3D des Knochens (das es beim gebuendelten MultiMesh nicht mehr
 ## gibt) und funktioniert fuer Decals, Gibs und Blutung gleich.
 func bone_world_position(bone: StringName) -> Vector3:
+	if ragdoll_active and bone_bones.has(bone):
+		var pb: PhysicalBone3D = bone_bones[bone] as PhysicalBone3D
+		if pb != null and is_instance_valid(pb):
+			return pb.global_position
 	if skeleton != null and is_instance_valid(skeleton):
 		var idx: int = skeleton.find_bone(String(bone))
 		if idx >= 0:
@@ -368,28 +376,7 @@ func _build_physical_bones() -> void:
 
 
 func _configure_joint(pb: PhysicalBone3D, bone: StringName) -> void:
-	var name_str: String = String(bone)
-	var is_limb: bool = name_str.begins_with("upperarm") or name_str.begins_with("thigh")
-	var is_elbow: bool = name_str.begins_with("forearm") or name_str.begins_with("shin")
-	pb.set("joint_offset", Transform3D(Basis.IDENTITY, BONE_LAYOUT[bone]["offset"] as Vector3))
-	if is_elbow:
-		pb.joint_type = PhysicalBone3D.JOINT_TYPE_HINGE
-		pb.set("joint_rotation", Vector3(0.0, 0.0, PI * 0.5))
-		pb.set("joint_constraints/angular_limit_enabled", true)
-		pb.set("joint_constraints/angular_limit_lower", -110.0)
-		pb.set("joint_constraints/angular_limit_upper", 5.0)
-	elif is_limb:
-		pb.joint_type = PhysicalBone3D.JOINT_TYPE_CONE
-		pb.set("joint_rotation", Vector3(0.0, 0.0, PI * 0.5))
-		pb.set("joint_constraints/swing_span", 80.0)
-		pb.set("joint_constraints/twist_span", 60.0)
-	else:
-		pb.joint_type = PhysicalBone3D.JOINT_TYPE_CONE
-		pb.set("joint_constraints/swing_span", 32.0)
-		pb.set("joint_constraints/twist_span", 30.0)
-	pb.can_sleep = true
-	pb.linear_damp = 0.6
-	pb.angular_damp = 1.2
+	HumanoidGoreHelper.configure_joint(pb, bone, BONE_LAYOUT[bone] as Dictionary)
 
 
 # ------------------------------------------------------------------ Animation
@@ -498,6 +485,8 @@ func _figur_nachziehen() -> void:
 		return
 	if _limbs != null and _limbs.instance != null:
 		_limbs.instance.visible = false
+	if behavior != null:
+		behavior.reattach_props()
 
 
 func _sync_modell() -> void:
@@ -505,11 +494,9 @@ func _sync_modell() -> void:
 		_figur_nachziehen()
 	if modell == null:
 		return
-	# Bei aktiver Sterbe-Choreografie oder Ragdoll muss der Clip aus sein,
-	# damit `knochen_uebernehmen()` die Posen vom Spielskelett uebernimmt.
 	if _death_anim_active or ragdoll_active or dead:
 		modell.stoppe_clip()
-	elif anim_state != "":
+	elif anim_state != "" and active_action.is_empty():
 		modell.spiele_zustand(anim_state)
 	if modell.braucht_knochen_sync():
 		modell.knochen_uebernehmen()
@@ -529,24 +516,27 @@ func _update_face(delta: float, is_actor_dead: bool) -> void:
 
 
 func _update_animation(delta: float) -> void:
+	var speed: float = Vector2(velocity.x, velocity.z).length()
+	if behavior != null and not dead and not ragdoll_active:
+		active_action = behavior.tick(delta, speed > 0.25, is_panicked,
+			is_hostile, is_surrendering, has_gun, health / maxf(max_health, 1.0))
+	else:
+		active_action = ""
 	_sync_modell()
 	_update_face(delta, dead)
 	if loco == null or dead or ragdoll_active:
 		return
-	var speed: float = Vector2(velocity.x, velocity.z).length()
 	var state_id: String = loco.update(delta, speed, is_on_floor(),
 		_swimming, _crouching)
 	_speed_ratio = loco.speed_ratio(speed)
-	# Echte Clips haben Vorrang. Sie liefern dieselbe Schnittstelle
-	# ({knochen: Vector3}), deshalb aendert sich am Rest nichts.
-	if _update_clip_animation(state_id, delta):
-		return
-	var pose: Dictionary = AnimProcedural.pose(String(loco.current_role()),
-		_anim_phase, maxf(_speed_ratio, 0.25))
-	_anim_phase += AnimProcedural.phase_step(String(loco.current_role()), delta,
-		maxf(_speed_ratio, 0.25))
+	var pose: Dictionary = retarget.pose() if _update_clip_animation(state_id, delta) else AnimProcedural.pose(String(loco.current_role()), _anim_phase, maxf(_speed_ratio, 0.25))
+	if _clip_id.is_empty():
+		_anim_phase += AnimProcedural.phase_step(String(loco.current_role()), delta, maxf(_speed_ratio, 0.25))
+	if behavior != null:
+		pose = behavior.apply_visual(delta, active_action, _anim_phase, modell, pose)
+	if is_hostile and has_gun:
+		pose = AnimProcedural.apply_aim_and_look(pose, -0.05, 0.0)
 	_apply_pose(pose)
-	# Zustand fuer HUD/Tests sichtbar.
 	anim_state = state_id
 
 
@@ -580,9 +570,7 @@ func _update_clip_animation(state_id: String, delta: float) -> bool:
 	return true
 
 
-## Additive Pose auf die gemerkte Ruhepose. `Space.SKELETON` nicht noetig: die
-## Drehung wird direkt gesetzt, die Position bleibt die Ruhepose (das Skelett
-## haengt nicht an einer Animation, die sie ueberschreiben koennte).
+## Additive Pose auf die gemerkte Ruhepose.
 func _apply_pose(pose: Dictionary) -> void:
 	for bone: Variant in pose.keys():
 		var bone_name: StringName = bone
@@ -612,38 +600,22 @@ var anim_state: String = "idle"
 
 
 # ------------------------------------------------------------- KI & Bewegung
-## Rollen aus den Missionsdaten. `mission_scene_builder` setzt sie als Meta
-## (`mission_role`); vorher wurde der Wert gesetzt und **nie gelesen** —
-## gemessen wanderten die fuenf Wachen aus `kotti_prophet`/`fernsehturm_heist`
-## wie Touristen durch die Gegend und hatten 100 HP wie jeder Buerger.
-##
-##   * `guard`   — steht Posten, dreht sich hoechstens ein Stueck, sieht weiter.
-##   * `contact` — steht still und wartet (der Kontaktmann einer Mission).
-##   * alles andere — Passant, laeuft umher.
+## Rollen aus den Missionsdaten (`guard`, `contact`, `civilian`).
 enum Role { CIVILIAN, GUARD, CONTACT }
 
-## Sichtweite je Rolle (m). Eine Wache sieht weiter als ein Buerger — das ist
-## der ganze Unterschied im Verhalten, ohne eine eigene Kampf-KI.
 const SIGHT_RADIUS := {Role.CIVILIAN: 12.0, Role.GUARD: 24.0, Role.CONTACT: 14.0}
-## Postenradius: so weit darf eine Wache von ihrem Posten weg.
 const POST_RADIUS: float = 3.0
 
 var role: Role = Role.CIVILIAN
 var _post: Vector3 = Vector3.ZERO
 var _post_set: bool = false
 
-## Echte Clips: `retarget` haengt am Quaternius-Rig, `_clip_id` ist der Clip,
-## der gerade laeuft. Fehlt `assets/animations/`, bleiben beide leer und die
-## Figur laeuft prozedural — derselbe Zustandsapparat, nur eine andere
-## Pose-Quelle.
+## Echte Clips (`AnimRetarget` auf Quaternius-Rig, faellt prozedural zurueck).
 var retarget: AnimRetarget = null
 var _clip_id: String = ""
-## Welche Clip-ID gehoert zu welchem Zustand (aus `data/animations.json`).
 var _clip_for_state: Dictionary = {}
 
 
-## Rolle aus dem Meta lesen und Verhalten anpassen. Wird vom Szenenbauer direkt
-## nach dem Setzen des Metas aufgerufen; `_physics_process` liest sie dann.
 func apply_mission_role(name_string: String, health_override: float = 0.0) -> void:
 	match name_string:
 		"guard":
@@ -656,9 +628,6 @@ func apply_mission_role(name_string: String, health_override: float = 0.0) -> vo
 	_post_set = global_position.length_squared() > 0.01
 	set_meta(&"mission_role", name_string)
 	set_meta(&"sight_radius", sight_radius())
-	# Wachen stecken mehr weg als Buerger. Der Wert kommt aus den Missionsdaten
-	# (`health`), sonst gilt der Wachen-Standard — sonst waere eine Wache nach
-	# einem Pistolenschuss tot wie jeder Passant.
 	if health_override > 0.0:
 		max_health = health_override
 		health = health_override
@@ -666,35 +635,36 @@ func apply_mission_role(name_string: String, health_override: float = 0.0) -> vo
 		max_health = 140.0
 		health = max_health
 	if role != Role.CIVILIAN:
-		# Wachen und Kontaktleute stehen: kein Wandern, kein Ziel.
 		_wander_target = global_position
+	if behavior != null:
+		behavior.setup(self, get_instance_id(), "police" if is_police else name_string)
 
 
 func sight_radius() -> float:
 	return float(SIGHT_RADIUS.get(role, 12.0))
 
 
-## Steht diese Figur auf Posten (und bewegt sich deshalb nicht)?
+var lassoed: bool = false
+var hogtied: bool = false
+
+
 func is_on_post() -> bool:
 	return role == Role.GUARD or role == Role.CONTACT
 
 
-## Ist diese Figur ein Zeuge? Eine Wache sieht Verdaechtiges und meldet es —
-## ein Passant nicht. Kaeuflich (Wanted-Level) ist das der ganze Unterschied.
 func is_witness() -> bool:
 	return role == Role.GUARD
 
 
-## Sieht diese Figur, was an `pos` passiert? Nur die Entfernung, keine
-## Sichtlinie: die Wachen stehen im Freien auf Posten, eine Strafe fuer eine
-## Wand dazwischen waere teurer als sie wert ist.
 func can_witness(pos: Vector3) -> bool:
 	return is_witness() and global_position.distance_to(pos) <= sight_radius()
 
 
+func set_hogtied(tied: bool) -> void:
+	NpcStatusHelper.apply_hogtie(self, tied)
+
+
 func _physics_process(delta: float) -> void:
-	# Nach dem Tod treibt der PhysicalBoneSimulator die Knochen; das MultiMesh
-	# muss dem trotzdem jeden Frame folgen, sonst bleibt die Leiche stehen.
 	if _limbs != null:
 		_limbs.sync()
 	if dead:
@@ -703,8 +673,10 @@ func _physics_process(delta: float) -> void:
 		_update_face(delta, true)
 		_tick_bleeding(delta)
 		return
-	# Aktives Ragdoll: erst liegen, dann aufstehen. Waehrend des Liegens treibt
-	# der PhysicalBoneSimulator die Gliedmassen — die Wurzel bleibt stehen.
+	if hogtied:
+		_sync_modell()
+		_update_face(delta, false)
+		return
 	if knocked_down:
 		_tick_knockdown(delta)
 		return
@@ -730,6 +702,16 @@ func _physics_process(delta: float) -> void:
 		velocity.z = _nav_dir.z * walk_speed * _nav_speed_scale
 		if _nav_dir.length_squared() > 0.01:
 			look_at(global_position + Vector3(_nav_dir.x, 0, _nav_dir.z), Vector3.UP)
+		if not is_on_floor():
+			velocity.y -= 24.0 * delta
+		move_and_slide()
+		_update_animation(delta)
+		_guard_void()
+		_tick_bleeding(delta)
+		return
+	if not _nav_active and behavior != null and (behavior.cutscene_locked or behavior.is_conversing() or behavior.is_pausing()):
+		velocity.x = 0.0
+		velocity.z = 0.0
 		if not is_on_floor():
 			velocity.y -= 24.0 * delta
 		move_and_slide()
@@ -769,6 +751,9 @@ func _physics_process(delta: float) -> void:
 		velocity.z = 0.0
 	if not is_on_floor():
 		velocity.y -= 24.0 * delta
+	_swimming = WorldBuilder.is_river_only(global_position.x, global_position.z) and global_position.y <= -0.15
+	if _swimming:
+		velocity.y = clampf((-0.55 - global_position.y) * 8.0, -4.0, 4.0)
 	move_and_slide()
 	_update_animation(delta)
 	_guard_void()
@@ -788,6 +773,9 @@ func _tick_knockdown(delta: float) -> void:
 			get_up()
 			return
 	_stun_t = maxf(_stun_t - delta, 0.0)
+	if ragdoll_tether_count > 0:
+		_stun_t = maxf(_stun_t, 0.35)
+		return
 	if _stun_t > 0.0:
 		return
 	if ragdoll_active:
@@ -838,15 +826,8 @@ func has_nav_direction() -> bool:
 	return _nav_active
 
 
-## Steht der NPC auf seinem Ziel (oder hat es ueberlaufen)?
-## Sicherheitsnetz: faellt der Actor unter die Welt (z. B. weil er aus dem
-## geladenen Chunk-Grid gewandert ist), wird er auf den Boden darueber gesetzt.
-## Ohne das verschwindet ein Buerger still ins Nichts — gemessen: y = -17,5 m
-## und weiter fallend, ohne Fehlermeldung.
+## Sicherheitsnetz unter der Welt (`VOID_Y`).
 const VOID_Y: float = -12.0
-## Anteil der Wanderziele auf dem Gehweg (Rest: ueber die Fahrbahn).
-## Berliner Fussgaenger laufen am Bordstein, aber nicht ausschliesslich — 0,7
-## ist der Wert, bei dem die Stadt belebt statt gestellt wirkt.
 const SIDEWALK_WANDER_SHARE: float = 0.7
 
 
@@ -866,79 +847,27 @@ func _reached_target() -> bool:
 
 
 func _tick_bleeding(delta: float) -> void:
-	for bone: StringName in _bleed_timers.keys():
-		var remaining: float = float(_bleed_timers[bone]) - delta
-		_bleed_timers[bone] = remaining
-		if remaining <= 0.0:
-			_bleed_timers.erase(bone)
-			continue
-		if randf() < 0.34:
-			var world_pos: Vector3 = bone_world_position(bone)
-			GorePool.spawn_decal(world_pos, Vector3.UP, randf_range(0.45, 0.90))
-			if randf() < 0.35:
-				var jet_dir := Vector3(randf_range(-0.35, 0.35), 1.0, randf_range(-0.35, 0.35)).normalized()
-				GorePool.spawn_blood_burst(world_pos, jet_dir, 0.85)
-		if dead and not _blood_pool_spawned and remaining < 12.0:
-			_blood_pool_spawned = true
-			GorePool.spawn_blood_pool(bone_world_position(BONE_PELVIS), randf_range(1.4, 2.2))
+	_blood_pool_spawned = HumanoidGoreHelper.tick_bleeding(
+		self, delta, _bleed_timers, _blood_pool_spawned, BONE_PELVIS)
 
 
 func _ensure_bone_attachment(bone_name: StringName) -> BoneAttachment3D:
-	var bone_idx: int = skeleton.find_bone(String(bone_name))
-	if bone_idx < 0:
-		return null
-	for c in skeleton.get_children():
-		if c is BoneAttachment3D and (c as BoneAttachment3D).bone_idx == bone_idx:
-			return c as BoneAttachment3D
-	var attach := BoneAttachment3D.new()
-	attach.name = "Attach_%s" % String(bone_name)
-	attach.bone_idx = bone_idx
-	skeleton.add_child(attach)
-	return attach
+	return HumanoidGoreHelper.ensure_bone_attachment(skeleton, bone_name)
 
 
-## Baut die anatomische Stumpf-Kappe eines Knochens beim ersten Bedarf.
 func _ensure_stump_mesh(parent_bone: StringName) -> MeshInstance3D:
-	var existing: MeshInstance3D = _stump_meshes.get(parent_bone, null)
-	if existing != null and is_instance_valid(existing):
-		return existing
-	var layout: Dictionary = BONE_LAYOUT.get(parent_bone, {})
-	if layout.is_empty():
-		return null
-	var size: Vector3 = layout["size"]
-	var stump: MeshInstance3D = GoreAnatomy.create_stump_node(parent_bone, size)
-	var attach: BoneAttachment3D = _ensure_bone_attachment(parent_bone)
-	if attach == null:
-		stump.free()
-		return null
-	attach.add_child(stump)
-	_stump_meshes[parent_bone] = stump
-	return stump
+	return HumanoidGoreHelper.ensure_stump_mesh(
+		skeleton, _stump_meshes, BONE_LAYOUT, parent_bone)
 
 
 func _ensure_torso_wound(bone: StringName = BONE_CHEST) -> void:
-	if _torso_wound != null and is_instance_valid(_torso_wound):
-		_torso_wound.visible = true
-		return
-	var target_bone: StringName = BONE_CHEST if bone != BONE_SPINE else BONE_SPINE
-	var attach: BoneAttachment3D = _ensure_bone_attachment(target_bone)
-	if attach == null:
-		return
-	_torso_wound = GoreAnatomy.create_torso_wound()
-	attach.add_child(_torso_wound)
+	_torso_wound = HumanoidGoreHelper.ensure_torso_wound(
+		skeleton, _torso_wound, bone, BONE_CHEST, BONE_SPINE)
 
 
 func _ensure_head_wound() -> void:
-	if detached.has(BONE_HEAD):
-		return
-	if _head_wound != null and is_instance_valid(_head_wound):
-		_head_wound.visible = true
-		return
-	var attach: BoneAttachment3D = _ensure_bone_attachment(BONE_HEAD)
-	if attach == null:
-		return
-	_head_wound = GoreAnatomy.create_head_wound()
-	attach.add_child(_head_wound)
+	_head_wound = HumanoidGoreHelper.ensure_head_wound(
+		skeleton, _head_wound, detached, BONE_HEAD)
 
 
 # ------------------------------------------------------------------ Schaden
@@ -983,6 +912,11 @@ func apply_hit(info: Dictionary) -> void:
 		if bool(info.get("dismember", false)):
 			dismember(bone, dir)
 		return
+	if damage >= 5.0:
+		AudioDirector.play_at(&"npc_hurt", hit_pos, 0.58, randf_range(0.9, 1.12))
+		if role == Role.CIVILIAN:
+			is_panicked = true
+		speak_simlish("pain", 1.8)
 	if damage >= 12.0:
 		knock_down(dir, info)
 	var wants_dismember: bool = bool(info.get("dismember", false))
@@ -998,26 +932,18 @@ func apply_hit(info: Dictionary) -> void:
 ##
 ## Gibt `false` zurueck, wenn der Treffer nicht umwirft (zu wenig Schaden,
 ## schon am Boden oder tot). Der Aufrufer kann dann normal weiterrechnen.
-func knock_down(direction: Vector3 = Vector3.UP, info: Dictionary = {}) -> bool:
-	if dead or knocked_down or health <= 0.0:
+func knock_down(direction: Vector3 = Vector3.UP, info: Dictionary = {},
+		force: bool = false, stun_sec: float = RAGDOLL_KNOCKDOWN_TIME) -> bool:
+	if dead or (knocked_down and not force) or health <= 0.0:
 		return false
 	var health_share: float = health / maxf(max_health, 1.0)
-	# Nur wer schon angeschlagen ist, geht zu Boden. Ein Streifschuss bei
-	# vollen HP soll die Figur nicht jedes Mal umwerfen.
-	if health_share > KNOCKDOWN_HEALTH_SHARE:
+	if not force and health_share > KNOCKDOWN_HEALTH_SHARE:
 		return false
 	knocked_down = true
-	_stun_t = RAGDOLL_KNOCKDOWN_TIME
+	_stun_t = maxf(_stun_t, stun_sec) if force else stun_sec
 	_getup_t = 0.0
-	# Kapsel aus, Ragdoll an — aber `dead` bleibt false, damit die Figur
-	# hinterher weiterlaeuft (und nicht als Leiche liegen bleibt).
 	if capsule != null:
 		capsule.disabled = true
-	# Die Kapsel-Hitboxen der Knochen bleiben AN: der Ragdoll lebt von ihnen.
-	# `_set_collision_disabled_recursive()` hier NICHT aufrufen — im `die()`-Pfad
-	# schaltet die Funktion die Ragdoll-Formen nachweislich ab (gemessen: alle 13
-	# Knochen fielen durch den Boden; hier wurde der Sturz dadurch gar nicht erst
-	# ein Sturz, `ragdoll_active` blieb false).
 	velocity = Vector3.ZERO
 	if simulator != null:
 		simulator.physical_bones_start_simulation()
@@ -1026,6 +952,78 @@ func knock_down(direction: Vector3 = Vector3.UP, info: Dictionary = {}) -> bool:
 	if loco != null:
 		loco.trigger("hit", 0.4)
 	return true
+
+
+func stun(duration: float = 3.2, direction: Vector3 = Vector3.UP) -> bool:
+	return knock_down(direction, {"impulse": 16.0}, true, duration)
+
+
+var ragdoll_tether_count: int = 0
+var _tether_scrape_cd: float = 0.0
+
+
+func nearest_bone_name(world_pos: Vector3) -> StringName:
+	return _nearest_bone_to_position(world_pos)
+
+
+func get_physical_bone(bone: StringName = BONE_PELVIS) -> PhysicalBone3D:
+	if bone_bones.has(bone):
+		var pb: PhysicalBone3D = bone_bones[bone] as PhysicalBone3D
+		if pb != null and is_instance_valid(pb):
+			return pb
+	if bone_bones.has(BONE_PELVIS):
+		return bone_bones[BONE_PELVIS] as PhysicalBone3D
+	return null
+
+
+func enter_ragdoll_tether(bone: StringName = BONE_PELVIS,
+		impulse: Vector3 = Vector3.ZERO) -> PhysicalBone3D:
+	ragdoll_tether_count += 1
+	if not dead and not ragdoll_active:
+		knocked_down = true
+		_stun_t = maxf(_stun_t, 2.2)
+		_getup_t = 0.0
+		if capsule != null:
+			capsule.disabled = true
+		velocity = Vector3.ZERO
+		if simulator != null:
+			simulator.physical_bones_start_simulation()
+		ragdoll_active = true
+	var pb: PhysicalBone3D = get_physical_bone(bone)
+	if pb != null and impulse.length_squared() > 0.001:
+		pb.apply_central_impulse(impulse)
+	return pb
+
+
+func release_ragdoll_tether() -> void:
+	ragdoll_tether_count = maxi(0, ragdoll_tether_count - 1)
+
+
+func apply_tether_drag_force(bone: StringName, pull_vec: Vector3,
+		anchor_world: Vector3, max_len: float, delta: float) -> void:
+	if not dead and not ragdoll_active:
+		enter_ragdoll_tether(bone, Vector3.ZERO)
+	_stun_t = maxf(_stun_t, 1.1)
+	var pb: PhysicalBone3D = get_physical_bone(bone)
+	if pb != null:
+		pb.apply_central_impulse(pull_vec * delta)
+		var bpos: Vector3 = pb.global_position
+		var diff: Vector3 = bpos - anchor_world
+		var dist: float = diff.length()
+		if dist > max_len + 0.45:
+			var pull_dir: Vector3 = -diff / maxf(dist, 0.001)
+			var over: float = minf(dist - max_len, 8.0)
+			pb.apply_central_impulse(pull_dir * over * pb.mass * minf(delta * 26.0, 0.75))
+		_tether_scrape_cd = maxf(_tether_scrape_cd - delta, 0.0)
+		if pull_vec.length() > 180.0 and _tether_scrape_cd <= 0.0:
+			_tether_scrape_cd = 0.55
+			GorePool.spawn_hit_splatter(bpos, Vector3.UP, 0.7)
+			if not dead:
+				speak_simlish("pain", 1.5)
+				health = maxf(health - 3.5, 1.0)
+	else:
+		var step: Vector3 = pull_vec.normalized() * minf(pull_vec.length() * 0.04 * delta, 12.0 * delta)
+		global_position += step
 
 
 ## Steht die Figur gerade wieder auf (oder liegt sie noch)?
@@ -1116,6 +1114,8 @@ func die(direction: Vector3 = Vector3.UP, info: Dictionary = {}) -> void:
 		if modell.face != null:
 			modell.face.trigger_pain(0.5, direction)
 			modell.face.set_dead(true)
+	if behavior != null:
+		behavior.on_actor_dead()
 
 	# Schwere Brust-/Rueckentreffer bei Explosion/Schrotflinte legen Rippen & Eingeweide frei
 	if src in [&"shotgun", &"grenade", &"explosion"] and not detached.has(BONE_CHEST):
@@ -1136,6 +1136,10 @@ func die(direction: Vector3 = Vector3.UP, info: Dictionary = {}) -> void:
 		_death_anim_kind = DeathAnimations.pick_for_hit(bone, _death_hit_dir, fwd)
 		_death_anim_spin = -1.0 if randf() < 0.5 else 1.0
 
+	if not instant_blast:
+		AudioDirector.play_at(&"npc_die", global_position, 0.52, randf_range(0.92, 1.08))
+	if _last_attacker != null and is_instance_valid(_last_attacker) and _last_attacker.is_in_group(&"player"):
+		GameState.record_stat("enemies_defeated", 1)
 	if is_police:
 		GameState.escalate_wanted(2)
 	else:
@@ -1195,14 +1199,8 @@ func _impulse_bone(bone: StringName, direction: Vector3, strength: float, extra_
 		pb.apply_impulse(dir * strength * 0.45 * pb.mass, offset)
 
 
-## Deaktiviert die Kapsel-Hitboxen (CombatHitboxes) nach dem Tod — aber NICHT
-## die Formen der Ragdoll-Knochen.
 func _set_collision_disabled_recursive(node: Node) -> void:
-	for child in node.get_children():
-		if child is CollisionShape3D and child != capsule:
-			if not (child.get_parent() is PhysicalBone3D):
-				(child as CollisionShape3D).disabled = true
-		_set_collision_disabled_recursive(child)
+	HumanoidGoreHelper.set_collision_disabled_recursive(node, capsule)
 
 
 # -------------------------------------------------------------- Dismemberment
@@ -1257,52 +1255,12 @@ func dismember(bone: StringName, direction: Vector3 = Vector3.UP) -> bool:
 
 
 func _spawn_gib(bone: StringName, direction: Vector3) -> void:
-	var layout: Dictionary = BONE_LAYOUT[bone]
-	var size: Vector3 = layout["size"]
-	var gib := RigidBody3D.new()
-	gib.name = "Gib_%s" % String(bone)
-	gib.collision_layer = 1 << 1
-	gib.collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 5)
-	var cs := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = size * 1.8
-	cs.shape = box
-	gib.add_child(cs)
-	var visual: Node3D = GoreAnatomy.create_gib_visual(bone, size)
-	gib.add_child(visual)
-	var spawn_pos: Vector3 = bone_world_position(bone)
-	gib.mass = 1.4
-	gib.linear_damp = 0.32
-	if not GorePool.register_gib(gib):
-		gib.free()
-		return
-	gib.global_position = spawn_pos
-	var dir: Vector3 = direction.normalized() if direction.length_squared() > 0.001 else Vector3.UP
-	gib.apply_central_impulse(dir * 16.0 + Vector3.UP * 7.5 + Vector3(randf_range(-3.0, 3.0), 0.0, randf_range(-3.0, 3.0)))
-	gib.angular_velocity = Vector3(randf_range(-10.0, 10.0), randf_range(-10.0, 10.0), randf_range(-10.0, 10.0))
-	GorePool.spawn_decal(spawn_pos, Vector3.UP, randf_range(0.6, 1.2))
+	var size: Vector3 = BONE_LAYOUT[bone]["size"] as Vector3
+	HumanoidGoreHelper.spawn_gib(bone, bone_world_position(bone), size, direction)
 
 
 func _spawn_extra_gib(kind: StringName, spawn_pos: Vector3, direction: Vector3) -> void:
-	var gib := RigidBody3D.new()
-	gib.name = "Gib_%s" % String(kind)
-	gib.collision_layer = 1 << 1
-	gib.collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 5)
-	var cs := CollisionShape3D.new()
-	var sphere := SphereShape3D.new()
-	sphere.radius = 0.11
-	cs.shape = sphere
-	gib.add_child(cs)
-	gib.add_child(GoreAnatomy.create_gib_visual(kind, Vector3(0.09, 0.09, 0.09)))
-	gib.mass = 0.85
-	gib.linear_damp = 0.35
-	if not GorePool.register_gib(gib):
-		gib.free()
-		return
-	gib.global_position = spawn_pos
-	var dir: Vector3 = direction.normalized() if direction.length_squared() > 0.001 else Vector3.UP
-	gib.apply_central_impulse(dir * 11.0 + Vector3.UP * 6.5 + Vector3(randf_range(-4.0, 4.0), 0.0, randf_range(-4.0, 4.0)))
-	gib.angular_velocity = Vector3(randf_range(-9.0, 9.0), randf_range(-9.0, 9.0), randf_range(-9.0, 9.0))
+	HumanoidGoreHelper.spawn_extra_gib(kind, spawn_pos, direction)
 
 
 func is_dismembered(bone: StringName) -> bool:

@@ -1,11 +1,11 @@
 {
-  "version": 1,
-  "setting": "Berlin, Massstab 1:1 (43,4 km x 38,4 km), Ursprung Alexanderplatz",
+  "version": 2,
+  "setting": "Berlin Ab-18 Unterwelt, Massstab 1:1 (43,4 km x 38,4 km), Ursprung Alexanderplatz",
   "missions": [
     {
       "id": "alex_first_look",
-      "title": "Willkommen am Alex",
-      "briefing": "Der Brunnen am Alexanderplatz. Geh hin und sieh dich um, bevor die Bullen dich sehen.",
+      "title": "Dreckige Luft am Alex",
+      "briefing": "Kein Ausweis, klamme Taschen, Bullen-Streifen auf Schritt und Tritt. Geh zum Weltzeituhr-Brunnen, schnapp dir die Übergabe vom Informanten und lass dich nicht hochnehmen.",
       "objective": "reach",
       "objective_value": 1,
       "target_pos": [
@@ -17,7 +17,7 @@
       "reward_eur": 320,
       "requires": [],
       "scene": {
-        "note": "Ankunft am Alex: Touristen, Marktstand, Absperrung. Die Figur am Rand der Zielzone ist der Kontaktmann.",
+        "note": "Ankunft am Alex: nervöse Kiezgänger, Dealer-Kontakt am Rand und verdeckte Absperrung.",
         "actors": [
           {
             "id": "Tourist",
@@ -50,8 +50,8 @@
     },
     {
       "id": "kotti_prophet",
-      "title": "Kotti-Propheten",
-      "briefing": "Ein Kurier wartet an der Bruecke. Bring ihn zum Schweigen — Machete, nicht Pistole.",
+      "title": "Abrechnung am Kotti",
+      "briefing": "Ein gestreckter Koka-Kurier hat am Kottbusser Tor drei Leute abgezogen. Setz ein blutiges Exempel mit blanker Klinge — Machete statt Knarre.",
       "objective": "dismember_count",
       "objective_value": 1,
       "target_pos": [
@@ -65,7 +65,7 @@
         "alex_first_look"
       ],
       "scene": {
-        "note": "Kottbusser Tor: Betrunkene, Dealer-Ecke, Container. Hier passt die Zombie-Gangart (torkeln).",
+        "note": "Kottbusser Tor: Junkies, zugedröhnte Kiezer, Dealer-Ecke und bewaffnete Türsteher.",
         "actors": [
           {
             "id": "Betrunkener",
@@ -106,8 +106,8 @@
     },
     {
       "id": "taxi_wars",
-      "title": "Taxikrieg",
-      "briefing": "Ein Taxi am Alex, Schluessel stecken. Nimm es, bevor der Fahrer zurueckkommt.",
+      "title": "Schmutzige Droschke",
+      "briefing": "Im Kofferraum einer geparkten Taxe am Alex liegt ungeschnittenes Zeug samt Bargeld. Zieh den Fahrer raus und klau den Wagen vor seiner Nase.",
       "objective": "steal_vehicle",
       "objective_value": 1,
       "target_pos": [
@@ -121,7 +121,7 @@
         "alex_first_look"
       ],
       "scene": {
-        "note": "Taxi-Stand: Fahrzeuge im Halbkreis, hektische Fahrgast-Anwaerter.",
+        "note": "Taxistand unter Druck: schmierige Kurierfahrer und nervöse Nachtschwärmer.",
         "actors": [
           {
             "id": "Fahrgast",
@@ -154,11 +154,11 @@
     },
     {
       "id": "fernsehturm_heist",
-      "title": "Turmwache",
-      "briefing": "Die Sicherheit am Fernsehturm wird nervoes. Raeume vier von ihnen aus dem Weg.",
+      "title": "Blutbad am Turm",
+      "briefing": "Ein privates Sicherheitskommando bunkert Waffen und Schwarzgeld am Fernsehturm. Leg vier Mann um und häng die Sirenen ab.",
       "stages": [
         {
-          "title": "Zum Turm",
+          "title": "Zugriff am Turm",
           "objective": "reach",
           "objective_value": 1,
           "target_pos": [
@@ -167,19 +167,19 @@
             78.7
           ],
           "target_radius": 40.0,
-          "hint": "Geh zum Fernsehturm, bevor der Sicherheitsdienst Alarm ausloest."
+          "hint": "Rück zum Fernsehturm vor und bereite den Überfall vor."
         },
         {
-          "title": "Wachen raeumen",
+          "title": "Söldner ausschalten",
           "objective": "kill_count",
           "objective_value": 4,
-          "hint": "Vier Wachen am Eingang. Danach ist der Weg ins Innere frei."
+          "hint": "Vier bewaffnete Wachen umlegen — keine Zeugen am Eingang."
         },
         {
-          "title": "Rauskommen",
+          "title": "Bullen abschütteln",
           "objective": "survive_wanted",
           "objective_value": 1,
-          "hint": "Der Alarm haengt an dir. Verliere die Fahndung, bevor du abhaust."
+          "hint": "Nimm notfalls eine Geisel als Schutzschild oder tauch im Kiez ab, bis die Fahndung fällt."
         }
       ],
       "target_pos": [
@@ -193,7 +193,7 @@
         "kotti_prophet"
       ],
       "scene": {
-        "note": "Fernsehturm: Wachen am Eingang, wenig Zivilisten (spaet abends), viele Absperrungen. Figur mit 150 HP als harter Gegner.",
+        "note": "Fernsehturm bei Nacht: schwer bewaffnete Türsteher, verdeckte Wachen und kalter Beton.",
         "actors": [
           {
             "id": "Wache",
@@ -240,8 +240,8 @@
     },
     {
       "id": "u2_mitfahrer",
-      "title": "U2, letzter Wagen",
-      "briefing": "Der Kontakt steigt am Alex in die U2. Fahr drei Stationen mit — er redet nur, wenn der Zug faehrt.",
+      "title": "Stoff in der U2",
+      "briefing": "Ein abgesprungener Paketbote steigt am Alex in den letzten Tunnelzug. Fahr drei Stationen mit und übernimm die Schmuggel-Infos unter Tage.",
       "objective": "ride_transit",
       "objective_value": 3,
       "target_pos": [
@@ -255,7 +255,7 @@
         "alex_first_look"
       ],
       "scene": {
-        "note": "Alexanderplatz, Bahnsteig U2: Pendler und ein Kontaktmann. Wer einsteigt, merkt erst unter der Erde, dass er beobachtet wird.",
+        "note": "Alexanderplatz U2-Tunnel: schwitzende Kuriere und stille Mitwisser auf dem Bahnsteig.",
         "actors": [
           {
             "id": "Kontakt",
@@ -300,8 +300,8 @@
     },
     {
       "id": "gang_koepfe",
-      "title": "Drei, die bleiben",
-      "briefing": "Eine Gang ohne Leute ist ein Wort. Rekrutiere drei Mitglieder (Taste G, 700 EUR je Kopf) und halt sie bei Laune, indem du nicht stirbst.",
+      "title": "Blutsbrüder auf der Straße",
+      "briefing": "Ohne eigene Crew wirst du am Ende geschlachtet. Kauf dir drei loyale Straßenschläger (Taste G, 700 EUR pro Kopf) und halt den Haufen am Leben.",
       "objective": "recruit_gang",
       "objective_value": 3,
       "target_pos": [
@@ -315,7 +315,7 @@
         "kotti_prophet"
       ],
       "scene": {
-        "note": "Kiez-Ecke: drei Figuren mit eigener Farbe als Anwerbbare. Sie stehen nicht im Weg, sie warten.",
+        "note": "Kiez-Hinterhof: abgebrühte Schläger und Schattenfiguren, die für Bares alles machen.",
         "actors": [
           {
             "id": "Anwerbbar",
@@ -360,8 +360,8 @@
     },
     {
       "id": "kontrolle_ueberlebt",
-      "title": "Lasst die Sterne kalt",
-      "briefing": "Zwei Sterne und kein Ausgang. Bring sie zum Verlassen, ohne dich erwischen zu lassen — Berlin vergisst schneller, als man denkt.",
+      "title": "Hetzjagd durch Mitte",
+      "briefing": "Schießerei, blaue Lichter, kein sauberer Fluchtweg. Übersteh eine Fahndung und tauch im Schatten der Seitenstraßen oder in einem Versteck ab.",
       "objective": "survive_wanted",
       "objective_value": 1,
       "target_pos": [
@@ -375,7 +375,7 @@
         "taxi_wars"
       ],
       "scene": {
-        "note": "Innenstadt bei Fahndung: Polizeifahrzeuge, Strassensperren. Wer hier stehen bleibt, wird eingekreist.",
+        "note": "Innenstadt-Razzia: Streifenwagen, Absperrungen und Zeugen in Deckung.",
         "actors": [
           {
             "id": "Beamter",
@@ -414,8 +414,8 @@
     },
     {
       "id": "kohle_zaehlt",
-      "title": "Drei Riesen in Tagen",
-      "briefing": "Der Geldwäscher nimmt nur Bares. Verdien 2500 EUR schwarz — und gib nichts davon aus, bis es gewaschen ist.",
+      "title": "Dreckige Scheine",
+      "briefing": "Der Hehler lacht über Kleingeld. Scheffel 2.500 EUR durch Raub, Schwarzhandel und Drogen-Pakete — sauber oder blutig, Hauptsache die Kasse stimmt.",
       "objective": "earn_money",
       "objective_value": 2500,
       "target_pos": [
@@ -429,7 +429,7 @@
         "u2_mitfahrer"
       ],
       "scene": {
-        "note": "Waschsalon-Hinterhof: der Mittelsmann zwischen Buegeln und Bilanzen. Ein Muellcontainer, viel Pappe, wenig Zeugen.",
+        "note": "Hinterhof-Geldwäsche: schmierige Hehler, Schwarzgeld-Bündel und dunkle Mülltonnen.",
         "actors": [
           {
             "id": "Mittelsmann",
@@ -464,7 +464,287 @@
           }
         ]
       }
+    },
+    {
+      "id": "kotti_blockade",
+      "title": "Blutige Skalitzer",
+      "briefing": "Ein fremder Trupp kassiert an der Skalitzer Straße den Stoff-Zoll ab. Brich fünf Schädel im Nahkampf oder mit Blei und hol dir das Pflaster zurück.",
+      "objective": "kill_count",
+      "objective_value": 5,
+      "target_pos": [
+        -160.0,
+        1.0,
+        1560.0
+      ],
+      "target_radius": 36.0,
+      "reward_eur": 1150,
+      "requires": [
+        "kotti_prophet"
+      ],
+      "scene": {
+        "note": "Kreuzberg Skalitzer Straße: gewaltbereite Gang-Posten unter der U-Bahn-Trasse.",
+        "actors": [
+          {
+            "id": "Schläger",
+            "role": "guard",
+            "count": 2,
+            "radius": 12.0,
+            "walk_variant": "formal",
+            "health": 135.0
+          },
+          {
+            "id": "Autonomer",
+            "role": "civilian",
+            "count": 5,
+            "radius": 18.0,
+            "walk_variant": "punk"
+          },
+          {
+            "id": "Kiezgast",
+            "role": "civilian",
+            "count": 3,
+            "radius": 20.0,
+            "walk_variant": "drunk"
+          }
+        ],
+        "props": [
+          {
+            "kind": "barrier",
+            "count": 5,
+            "radius": 14.0
+          },
+          {
+            "kind": "dumpster",
+            "count": 3,
+            "radius": 12.0
+          },
+          {
+            "kind": "crate",
+            "count": 3,
+            "radius": 10.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "warschauer_konvoi",
+      "title": "Syndikat-Konvoi Warschauer",
+      "briefing": "An der Revaler steht ein Lieferwagen randvoll mit MDMA, Ziegel-Koks und scharfer Munition. Kaper den Karren mitten vor den Aufpassern.",
+      "objective": "steal_vehicle",
+      "objective_value": 1,
+      "target_pos": [
+        1180.0,
+        1.0,
+        620.0
+      ],
+      "target_radius": 26.0,
+      "reward_eur": 950,
+      "requires": [
+        "taxi_wars",
+        "u2_mitfahrer"
+      ],
+      "scene": {
+        "note": "Friedrichshain Revaler Straße: gepanzerte Drogenlieferung zwischen Party-Leichen.",
+        "actors": [
+          {
+            "id": "Aufpasser",
+            "role": "guard",
+            "count": 3,
+            "radius": 11.0,
+            "walk_variant": "formal",
+            "health": 130.0
+          },
+          {
+            "id": "Clubgast",
+            "role": "civilian",
+            "count": 4,
+            "radius": 16.0,
+            "walk_variant": "hurried"
+          },
+          {
+            "id": "Sprayer",
+            "role": "civilian",
+            "count": 2,
+            "radius": 14.0,
+            "walk_variant": "punk"
+          }
+        ],
+        "props": [
+          {
+            "kind": "car",
+            "count": 4,
+            "radius": 15.0
+          },
+          {
+            "kind": "barrier",
+            "count": 4,
+            "radius": 12.0
+          },
+          {
+            "kind": "bin",
+            "count": 3,
+            "radius": 10.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "sonnenallee_deal",
+      "title": "Kartell von Neukölln",
+      "briefing": "Der Clan an der Sonnenallee verhandelt nur mit Schwergewichten. Leg 3.500 EUR hartes Bargeld auf den Tisch und beweis, dass du in der Liga mitspielst.",
+      "objective": "earn_money",
+      "objective_value": 3500,
+      "target_pos": [
+        1100.0,
+        1.0,
+        3260.0
+      ],
+      "target_radius": 42.0,
+      "reward_eur": 1850,
+      "requires": [
+        "kohle_zaehlt",
+        "kotti_blockade"
+      ],
+      "scene": {
+        "note": "Neukölln Sonnenallee: bewachte Hintertür, Kartell-Leibwächter und Geldübergabe.",
+        "actors": [
+          {
+            "id": "Kiez-Boss",
+            "role": "contact",
+            "count": 1,
+            "radius": 8.0,
+            "walk_variant": "formal"
+          },
+          {
+            "id": "Bodyguard",
+            "role": "guard",
+            "count": 3,
+            "radius": 12.0,
+            "walk_variant": "formal",
+            "health": 140.0
+          },
+          {
+            "id": "Passant",
+            "role": "civilian",
+            "count": 4,
+            "radius": 19.0,
+            "walk_variant": "citizen"
+          },
+          {
+            "id": "Lieferant",
+            "role": "civilian",
+            "count": 3,
+            "radius": 16.0,
+            "walk_variant": "hurried"
+          }
+        ],
+        "props": [
+          {
+            "kind": "car",
+            "count": 3,
+            "radius": 18.0
+          },
+          {
+            "kind": "crate",
+            "count": 5,
+            "radius": 12.0
+          },
+          {
+            "kind": "sign",
+            "count": 2,
+            "radius": 10.0
+          }
+        ]
+      }
+    },
+    {
+      "id": "unter_den_linden_finale",
+      "title": "Sturm auf Unter den Linden",
+      "briefing": "Alles auf eine Karte: Durchbrich die Polizeisperre an der Wilhelmstraße, erledige das SEK-Kommando und entkomm lebend aus dem Belagerungsring.",
+      "stages": [
+        {
+          "title": "Durchbruch Regierungsviertel",
+          "objective": "reach",
+          "objective_value": 1,
+          "target_pos": [
+            -1180.0,
+            1.0,
+            -1620.0
+          ],
+          "target_radius": 38.0,
+          "hint": "Fahr oder kämpf dich bis zur Kreuzung Unter den Linden / Wilhelmstraße."
+        },
+        {
+          "title": "SEK-Kommando zerschlagen",
+          "objective": "kill_count",
+          "objective_value": 6,
+          "hint": "Sechs gepanzerte Einsatzkräfte aus dem Weg räumen — keine Gnade."
+        },
+        {
+          "title": "Abtauchen im Untergrund",
+          "objective": "survive_wanted",
+          "objective_value": 1,
+          "hint": "Schüttle jede Verfolgung ab, um Berlin als unangefochtener Untergrund-Boss zu verlassen."
+        }
+      ],
+      "target_pos": [
+        -1180.0,
+        1.0,
+        -1620.0
+      ],
+      "target_radius": 38.0,
+      "reward_eur": 3500,
+      "requires": [
+        "fernsehturm_heist",
+        "gang_koepfe",
+        "sonnenallee_deal"
+      ],
+      "scene": {
+        "note": "Unter den Linden / Wilhelmstraße: schwerer SEK-Belagerungsring und Schusswechsel.",
+        "actors": [
+          {
+            "id": "SEK-Posten",
+            "role": "guard",
+            "count": 5,
+            "radius": 16.0,
+            "walk_variant": "formal",
+            "health": 160.0
+          },
+          {
+            "id": "Zivilfahnder",
+            "role": "guard",
+            "count": 2,
+            "radius": 14.0,
+            "walk_variant": "hurried",
+            "health": 140.0
+          },
+          {
+            "id": "Tourist",
+            "role": "civilian",
+            "count": 4,
+            "radius": 22.0,
+            "walk_variant": "citizen"
+          }
+        ],
+        "props": [
+          {
+            "kind": "barrier",
+            "count": 8,
+            "radius": 18.0
+          },
+          {
+            "kind": "car",
+            "count": 4,
+            "radius": 20.0
+          },
+          {
+            "kind": "dumpster",
+            "count": 3,
+            "radius": 14.0
+          }
+        ]
+      }
     }
   ],
-  "note": "Missionen mit Zielpunkt und einer `scene`: Figuren (HumanoidActor mit Gangart aus data/animations.json), Requisiten und Zielmarkierung. MissionSceneBuilder baut sie procedural, MissionScene haelt sie am Leben."
+  "note": "12 Ab-18 Berliner Hauptmissionen mit kompromisslosen Unterwelt-Briefings, `scene`-Aufbauten und erhaltenen Ziel-IDs."
 }

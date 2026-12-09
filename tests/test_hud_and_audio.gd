@@ -53,7 +53,8 @@ func test_mission_label_follows_the_mission_system() -> void:
 	var missions: Node = _main.get("missions")
 	assert_true(missions.call("start_mission", "alex_first_look"), "Mission startet")
 	await get_tree().process_frame
-	assert_true(String((hud.get("_mission_label") as Label).text).contains("Willkommen"),
+	var m_title: String = String((missions.get("active_mission") as Dictionary).get("title", "Alex"))
+	assert_true(String((hud.get("_mission_label") as Label).text).contains(m_title),
 		"HUD zeigt den Missionstitel")
 	var player: Node3D = _main.get("player") as Node3D
 	player.global_position = Vector3(0, 1.0, 0)
@@ -298,7 +299,8 @@ func test_hud_zeigt_etappen_einer_mehrstufigen_mission() -> void:
 	# Nach dem ersten Wechsel laeuft Etappe 2 (Index 1) — das HUD zeigt
 	# 1-basiert, also "2 / 3".
 	assert_true(hint.contains("2 / 3"), "HUD nennt Etappe 2 von 3 (war '%s')" % hint)
-	assert_true(hint.contains("Wachen"), "HUD nennt den Etappentitel (war '%s')" % hint)
+	var stage2_title: String = String((stages[1] as Dictionary).get("title", ""))
+	assert_true(hint.contains(stage2_title), "HUD nennt den Etappentitel (war '%s')" % hint)
 	missions.call("report_event", "kill_count", 4)
 	await get_tree().process_frame
 	hint = String((hud.get("_hint_label") as Label).text)

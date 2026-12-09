@@ -46,6 +46,11 @@ var _hints_shown: Dictionary = {}
 const REFRESH_SECONDS: float = 5.0
 var _rng := RandomNumberGenerator.new()
 var _builder: Node = null
+var _refresh_timer: float = 0.0
+var _music_timer: float = 0.0
+var _music_player: AudioStreamPlayer3D = null
+var _props_root: Node3D = null
+var wardrobe_open_cb: Callable = Callable()
 
 
 func setup(builder: Node) -> void:
@@ -58,6 +63,8 @@ func setup(builder: Node) -> void:
 	_builder = builder
 	_rng.seed = 20261201
 	_spawn_counters(builder)
+	_spawn_club_furniture(builder)
+	_ensure_music_player()
 	_apply_crowd(builder)
 	if builder != null and builder.has_signal("club_entered"):
 		builder.club_entered.connect(_on_club_entered)
@@ -170,13 +177,127 @@ func _apply_crowd(builder: Node) -> void:
 ## passiert. Der Wert ist gemessen: ein Aufruf kostet ~0,1 ms, also 6 ms/s
 ## unnoetig.
 func tick(delta: float) -> void:
+	_music_timer -= delta
+	if _music_timer <= 0.0:
+		_music_timer = 0.8
+		_update_club_music()
 	_refresh_timer -= delta
 	if _refresh_timer > 0.0:
 		return
 	_refresh_timer = REFRESH_SECONDS
 	_refresh()
 
-var _refresh_timer: float = 0.0
+
+func _ensure_music_player() -> void:
+	if _music_player != null and is_instance_valid(_music_player):
+		return
+	_music_player = AudioStreamPlayer3D.new()
+	_music_player.name = "ClubTechnoPlayer"
+	_music_player.bus = AudioDirector.CLUB_MUSIC_BUS
+	_music_player.max_distance = 44.0
+	_music_player.unit_size = 7.5
+	_music_player.volume_db = linear_to_db(0.50)
+	add_child(_music_player)
+
+
+func _update_club_music() -> void:
+	if _builder == null or not is_instance_valid(_builder) or _music_player == null:
+		return
+	var player_node: Variant = _builder.get("_player")
+	if not (player_node is Node3D) or not is_instance_valid(player_node):
+		return
+	var ppos: Vector3 = (player_node as Node3D).global_position
+	var venue: Variant = _builder.get("current_venue")
+	var vdict: Dictionary = venue as Dictionary if venue is Dictionary else {}
+	if vdict.is_empty():
+		var near_v: Dictionary = _builder.call("nearest_club", ppos)
+		if not near_v.is_empty() and (near_v["pos"] as Vector3).distance_to(ppos) <= 44.0:
+			vdict = near_v
+	if vdict.is_empty():
+		if _music_player.playing:
+			_music_player.stop()
+		return
+	var vid: String = String(vdict.get("id", ""))
+	var is_open: bool = bool(_builder.call("is_open", vdict)) and vid != "watergate"
+	if not is_open or _night_factor() < CROWD_ON_NIGHT:
+		if _music_player.playing:
+			_music_player.stop()
+		return
+	var info: Dictionary = _builder.call("interior_of", vid)
+	var club_pos: Vector3 = vdict.get("pos", Vector3.ZERO) as Vector3
+	if info.is_empty():
+		_music_player.global_position = club_pos + Vector3(0.0, 2.0, 0.0)
+	else:
+		var door_origin: Vector3 = info["center"]
+		var space: InteriorSpace = info["space"]
+		_music_player.global_position = club_pos + door_origin + Vector3(0.0, 2.0, -space.extent.y * 0.45)
+	var stream: AudioStream = AudioDirector.get_stream(&"club_techno")
+	if stream != null and _music_player.stream != stream:
+		_music_player.stream = stream
+	if _music_player.stream != null and not _music_player.playing:
+		_music_player.play()
+
+
+func _spawn_club_furniture(builder: Node) -> void:
+	if _props_root != null and is_instance_valid(_props_root):
+		_props_root.queue_free()
+	_props_root = Node3D.new()
+	_props_root.name = "ClubFurnishings"
+	add_child(_props_root)
+	var interiors: Dictionary = builder.call("interiors_of")
+	var vc_mat := StandardMaterial3D.new()
+	vc_mat.vertex_color_use_as_albedo = true
+	vc_mat.roughness = 0.85
+	for id: String in interiors.keys():
+		if id == "watergate":
+			continue
+		var info: Dictionary = interiors[id]
+		var center: Vector3 = info["center"]
+		var space: InteriorSpace = info["space"]
+		var ext: Vector2 = space.extent
+		var hinter: float = BAR_OFFSET_Z * ext.y
+		for s_idx in 3:
+			var sx: float = clampf((float(s_idx) - 1.0) * 1.4, -ext.x * 0.28, ext.x * 0.28)
+			_add_club_prop("res://assets/props/interior/stool_bar.glb", 0.72,
+				center + Vector3(sx, 0.0, -hinter + 0.90), 0.0, vc_mat)
+		_add_club_prop("res://assets/props/interior/sofa.glb", 0.82,
+			center + Vector3(ext.x * 0.34, 0.0, -ext.y * 0.62), -PI * 0.5, vc_mat)
+		for side: float in [-1.0, 1.0]:
+			_add_club_prop("res://assets/props/interior/speaker.glb", 1.35,
+				center + Vector3(side * ext.x * 0.36, 0.0, -ext.y * 0.84),
+				0.2 * -side, vc_mat)
+		_add_club_prop("res://assets/props/interior/coat_rack.glb", 1.72,
+			center + Vector3(-ext.x * 0.36, 0.0, -1.25), 0.0, vc_mat, wardrobe_open_cb)
+
+
+func _add_club_prop(path: String, target_h: float, world_pos: Vector3,
+		rot_y: float, mat: Material, interact_cb: Callable = Callable()) -> void:
+	if _props_root == null:
+		return
+	var key: String = "club_prop_%s_%.2f_%.2f" % [path.get_file(), target_h, rot_y]
+	var mesh: Mesh = StreetFurniture.bake_glb(path, target_h, key, rot_y, true, false)
+	if mesh == null:
+		return
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = world_pos
+	_props_root.add_child(mi)
+	var aabb: AABB = mesh.get_aabb()
+	if aabb.size.y >= 0.15 and aabb.size.x >= 0.12:
+		var sb := StaticBody3D.new()
+		sb.collision_layer = 1 << 0
+		sb.collision_mask = 0
+		sb.position = world_pos
+		if interact_cb.is_valid():
+			sb.set_meta(&"on_interact", interact_cb)
+		var cs := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(maxf(aabb.size.x * 0.9, 0.2), aabb.size.y, maxf(aabb.size.z * 0.9, 0.2))
+		cs.shape = box
+		cs.position = aabb.get_center()
+		sb.add_child(cs)
+		_props_root.add_child(sb)
 
 
 func _refresh() -> void:
@@ -334,6 +455,8 @@ class ActorStub extends CharacterBody3D:
 	## Figur-ID des geladenen Modells (leer = Platzhalter).
 	var figur: String = ""
 	var _face: FacialAnimator = null
+	var _bubble: NpcSpeechBubble = null
+	var _club_chat_cd: float = 5.0
 
 	func _ready() -> void:
 		collision_layer = 1 << 2      # Charakterkapseln (wie HumanoidActor)
@@ -379,6 +502,10 @@ class ActorStub extends CharacterBody3D:
 		_face = FacialAnimator.attach(inst, seed_wert)
 		if _face != null:
 			_face.trigger_happy(60.0)
+		_bubble = NpcSpeechBubble.new()
+		_bubble.name = "ClubBubble"
+		add_child(_bubble)
+		_club_chat_cd = float((seed_wert % 12) + 4)
 		# Tanz-Animation: das Modell bringt fuenf bewegte Clips mit, die zu
 		# einem Club passen. `torcer` (jubeln) und `comemorar` lesen sich auf
 		# der Tanzflaeche am besten; `parado` (stehen) dagegen nicht.
@@ -454,6 +581,16 @@ class ActorStub extends CharacterBody3D:
 			_face.update(delta, "celebrate", false)
 			_mesh.rotation.z = sin(_phase * 0.5) * 0.045
 			rotation.y += delta * 0.25 * sin(_phase * 0.3)
+		_club_chat_cd -= delta
+		if _club_chat_cd <= 0.0 and _bubble != null:
+			_club_chat_cd = randf_range(9.0, 18.0)
+			var mood: String = "music" if (get_instance_id() % 2) == 0 else "drink"
+			var sv: int = get_instance_id() + int(float(Time.get_ticks_msec()) / 200.0)
+			var data: Dictionary = _bubble.say_mood(sv, mood, 2.2)
+			AudioDirector.play_simlish_at(mood, global_position, sv, 0.35)
+			var gs: Node = get_node_or_null("/root/GameState")
+			if is_inside_tree() and gs != null and gs.has_method("emit_subtitle"):
+				gs.call("emit_subtitle", "Clubgast", String(data.get("translation", "")), mood, 2.2, global_position)
 
 	## Vom Waffenpfad aufgerufen, wenn ein Schuss trifft.
 	func knock(from: Vector3) -> void:

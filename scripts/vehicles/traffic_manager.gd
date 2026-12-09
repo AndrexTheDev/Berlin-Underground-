@@ -25,13 +25,28 @@ const SPAWN_CLEARANCE: float = 4.5
 ## Modellen faellt das sofort auf (vorher waren ohnehin alle gleich). Jetzt
 ## sind es fuenf verschiedene Modelle.
 const SKINS: Array[StringName] = [
-	&"civilian",      # sedan
-	&"hatchback",     # kleinwagen
+	&"civilian",
+	&"civilian",
+	&"hatchback",
+	&"hatchback",
 	&"suv",
+	&"luxury_suv",
 	&"van",
 	&"taxi",
-	&"delivery",      # Lieferwagen
+	&"taxi",
+	&"delivery",
+	&"delivery_flat",
+	&"sports",
+	&"race",
 	&"bvg",
+	&"ambulance",
+	&"firetruck",
+	&"truck",
+	&"garbage",
+	&"loader",
+	&"motorcycle",
+	&"truck_green",
+	&"truck_red",
 	&"police",
 ]
 
@@ -40,11 +55,14 @@ var active_vehicles: Array[VehicleController] = []
 var _parked: Array[VehicleController] = []
 var _respawn_timer: float = 0.0
 var _route_cache: Array[PackedVector3Array] = []
-## Alle (Routenindex, Punktindex)-Paare, die im Spawn-Radius um den Spieler
-## liegen. Wird einmal pro Spielerposition neu berechnet.
 var _spawn_points: Array[Vector2i] = []
 var _spawn_points_origin: Vector3 = Vector3(1e9, 0, 0)
 var _rng := RandomNumberGenerator.new()
+var max_live_limit: int = MAX_LIVE_ACTIVE
+
+
+func set_density_scale(scale: float) -> void:
+	max_live_limit = clampi(int(round(float(MAX_LIVE_ACTIVE) * clampf(scale, 0.4, 1.6))), 6, 22)
 
 
 func _ready() -> void:
@@ -99,7 +117,7 @@ func _process(delta: float) -> void:
 		return
 	_respawn_timer -= delta
 	_cull_distant()
-	if _respawn_timer <= 0.0 and active_vehicles.size() < MAX_LIVE_ACTIVE:
+	if _respawn_timer <= 0.0 and active_vehicles.size() < max_live_limit:
 		_respawn_timer = 0.35
 		_spawn_one()
 

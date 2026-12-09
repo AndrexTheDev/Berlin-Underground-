@@ -293,6 +293,72 @@ static func plaster(size: int = 256) -> Texture2D:
 	return _store(key, _to_texture(img))
 
 
+# ------------------------------------------------------------------ Normalmaps
+## Erzeugt aus einer Graustufen-/Albedo-Textur eine gecachte Tangent-Space-
+## Normalmap (Sobel-Gradient ueber die Luminanz). Dadurch reagieren Asphalt,
+## Pflaster, Putz und Blech im Fallback-Pfad auch auf Laternen und Sonne.
+static func _normal_from_tex(src_tex: Texture2D, key: String, strength: float = 2.4) -> Texture2D:
+	var vorhanden: Texture2D = _cached(key)
+	if vorhanden != null:
+		return vorhanden
+	var src_img: Image = src_tex.get_image() if src_tex != null else null
+	if src_img == null:
+		return null
+	var w: int = src_img.get_width()
+	var h: int = src_img.get_height()
+	var nrm := Image.create(w, h, false, Image.FORMAT_RGB8)
+	for y in h:
+		var ym: int = (y - 1 + h) % h
+		var yp: int = (y + 1) % h
+		for x in w:
+			var xm: int = (x - 1 + w) % w
+			var xp: int = (x + 1) % w
+			var l_val: float = src_img.get_pixel(xm, y).get_luminance()
+			var r_val: float = src_img.get_pixel(xp, y).get_luminance()
+			var u_val: float = src_img.get_pixel(x, ym).get_luminance()
+			var d_val: float = src_img.get_pixel(x, yp).get_luminance()
+			var dx: float = (l_val - r_val) * strength
+			var dy: float = (u_val - d_val) * strength
+			var v := Vector3(dx, dy, 1.0).normalized()
+			nrm.set_pixel(x, y, Color(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5, v.z * 0.5 + 0.5))
+	return _store(key, _to_texture(nrm))
+
+
+static func asphalt_normal(size: int = 256, nass: bool = false) -> Texture2D:
+	var key: String = "asphalt_nrm_%d_%s" % [size, str(nass)]
+	return _normal_from_tex(asphalt(size, nass), key, 2.8)
+
+
+static func cobblestone_normal(size: int = 256) -> Texture2D:
+	var key: String = "cobble_nrm_%d" % size
+	return _normal_from_tex(cobblestone(size), key, 3.6)
+
+
+static func plaster_normal(size: int = 256) -> Texture2D:
+	var key: String = "plaster_nrm_%d" % size
+	return _normal_from_tex(plaster(size), key, 2.2)
+
+
+static func panel_normal(size: int = 64) -> Texture2D:
+	var key: String = "panel_nrm_%d" % size
+	var vorhanden: Texture2D = _cached(key)
+	if vorhanden != null:
+		return vorhanden
+	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 0xB1EC4
+	for y in size:
+		for x in size:
+			var edge: bool = x <= 1 or y <= 1 or x >= size - 2 or y >= size - 2
+			var gx: float = (0.28 if x <= 1 else (-0.28 if x >= size - 2 else 0.0)) + rng.randf_range(-0.04, 0.04)
+			var gy: float = (0.28 if y <= 1 else (-0.28 if y >= size - 2 else 0.0)) + rng.randf_range(-0.04, 0.04)
+			if not edge:
+				gy += sin(float(y) * 0.6) * 0.02
+			var n := Vector3(gx, gy, 1.0).normalized()
+			img.set_pixel(x, y, Color(n.x * 0.5 + 0.5, n.y * 0.5 + 0.5, n.z * 0.5 + 0.5))
+	return _store(key, _to_texture(img))
+
+
 # ------------------------------------------------------------------- Nachweis
 ## Fuer Tests und Budget-Doku: wie viele Texturen und wie viel Videospeicher
 ## hat der Cache belegt? Rohdaten = Breite*Hoehe*4 Byte.

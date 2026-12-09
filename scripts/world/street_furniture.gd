@@ -678,6 +678,9 @@ static func _material(key: String, farbe: Color, rauheit: float,
 	mat.albedo_color = farbe
 	mat.roughness = rauheit
 	mat.metallic = metall
+	mat.normal_enabled = true
+	mat.normal_texture = ProceduralTextures.panel_normal(64)
+	mat.normal_scale = 0.24
 	if emission.a > 0.0:
 		mat.emission_enabled = true
 		mat.emission = emission

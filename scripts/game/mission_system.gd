@@ -196,6 +196,7 @@ func start_mission(mission_id: String) -> bool:
 		counter_events.clear()
 		GameState.set_mission_state(mission_id, "active")
 		GameState.set_mission_stage(mission_id, 0)
+		AudioDirector.play_ui(&"mission_start", 0.52)
 		mission_started.emit(m)
 		objective_updated.emit(mission_id, 0, int(m.get("objective_value", 1)))
 		return true
@@ -367,7 +368,9 @@ func _complete() -> void:
 	var id: String = String(m.get("id", ""))
 	completed[id] = true
 	GameState.set_mission_state(id, "completed")
+	GameState.record_stat("missions_completed", 1)
 	GameState.add_money(int(m.get("reward_eur", 0)))
+	AudioDirector.play_ui(&"mission_complete", 0.58)
 	mission_completed.emit(m)
 	active_mission = {}
 	stage_index = 0

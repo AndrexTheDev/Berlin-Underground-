@@ -1,0 +1,576 @@
+class_name TransitVehicle
+extends Node3D
+## Echtzeit-OePNV-Fahrzeug fuer Berlin & Brandenburg:
+## BVG-Bus (Doppeldecker/Linienbus), MetroTram, S-Bahn (BR 481),
+## U-Bahn sowie Regionalexpress (DB Regio Doppelstockzug bis Brandenburg).
+##
+## Features:
+##  * Sanfte Beschleunigung & Bremskurve exakt bis zum Halteschild
+##  * Sich oeffnende Tueren mit akustischem Tuersignal & Stationsdurchsage
+##  * Sitzende Fahrgast-NPCs im Innenraum (wechseln an Haltestellen)
+##  * Sicheres Einsteigen/Mitfahren als Fahrgast ([F]), Haltewunsch ([E]),
+##    Express-Vorsprung im RE ([T]), Aussteigen ohne Durchfallen ([F])
+##  * Echtzeit-`linear_velocity` fuer Lasso-/Seil-Schleppphysik!
+
+signal player_boarded(vehicle: TransitVehicle)
+signal player_alighted(vehicle: TransitVehicle, stop_name: String)
+signal arrived_at_stop(vehicle: TransitVehicle, stop: Dictionary)
+signal stop_requested_changed(requested: bool)
+
+enum Kind { BUS, TRAM, SBAHN, UBAHN, REGIO }
+
+const DOOR_CHIME_MAP := {
+	Kind.BUS: &"bus_doors",
+	Kind.TRAM: &"tram_bell",
+	Kind.SBAHN: &"s_bahn_chime",
+	Kind.UBAHN: &"s_bahn_chime",
+	Kind.REGIO: &"re_horn",
+}
+
+var kind: Kind = Kind.BUS
+var line_id: String = "100"
+var line_name: String = "BVG Bus 100"
+var line_color: Color = Color(0.96, 0.80, 0.12)
+var direction_label: String = "Alexanderplatz"
+var stops: Array[Dictionary] = []
+var stop_index: int = 0
+var segment_t: float = 0.0
+var cruise_speed: float = 15.0
+var accel_rate: float = 4.2
+var decel_rate: float = 5.4
+var current_speed: float = 0.0
+var doors_open: bool = true
+var dwell_timer: float = 3.2
+var stop_requested: bool = false
+var rider: Node3D = null
+var linear_velocity: Vector3 = Vector3.ZERO
+var express_mode: bool = false
+var seat_local_offset: Vector3 = Vector3(0.45, 0.95, -0.5)
+var door_exit_offset: Vector3 = Vector3(2.35, 0.15, 0.0)
+var body_size: Vector3 = Vector3(2.55, 3.6, 10.6)
+
+var _door_nodes: Array[Node3D] = []
+var _door_open_offset: float = 0.85
+var _passengers: Array[Node3D] = []
+var _dest_labels: Array[Label3D] = []
+var _collider_body: StaticBody3D = null
+var _rng := RandomNumberGenerator.new()
+var _announce_cooldown: float = 0.0
+
+static var _shared_mats: Dictionary = {}
+
+
+func setup(cfg: Dictionary) -> void:
+	kind = int(cfg.get("kind", Kind.BUS)) as Kind
+	line_id = String(cfg.get("line_id", "100"))
+	line_name = String(cfg.get("line_name", "BVG Bus 100"))
+	if kind == Kind.TRAM:
+		line_color = Color(0.92, 0.24, 0.20)
+	elif kind == Kind.SBAHN:
+		line_color = Color(0.20, 0.72, 0.36)
+	elif kind == Kind.REGIO:
+		line_color = Color(0.88, 0.16, 0.26)
+	else:
+		line_color = Color(0.96, 0.80, 0.12)
+	direction_label = String(cfg.get("direction", "Alexanderplatz"))
+	cruise_speed = float(cfg.get("speed", 14.5))
+	accel_rate = float(cfg.get("accel", 4.2))
+	decel_rate = float(cfg.get("decel", 5.4))
+	stops.clear()
+	for s: Variant in cfg.get("stops", []):
+		if s is Dictionary:
+			stops.append((s as Dictionary).duplicate())
+	stop_index = clampi(int(cfg.get("start_stop", 0)), 0, maxi(stops.size() - 1, 0))
+	segment_t = float(cfg.get("start_t", 0.0))
+	_rng.seed = hash(line_id) ^ int(cfg.get("unit_idx", 0))
+	name = "Transit_%s_%d" % [line_id.replace(" ", "_"), int(cfg.get("unit_idx", 0))]
+	add_to_group(&"transit_vehicles")
+	_configure_dimensions()
+	_build_vehicle_mesh()
+	_build_passengers()
+	_snap_to_initial_pose()
+
+
+func _configure_dimensions() -> void:
+	match kind:
+		Kind.BUS:
+			body_size = Vector3(2.55, 3.85, 10.8)
+			seat_local_offset = Vector3(0.55, 1.05, -0.8)
+			door_exit_offset = Vector3(2.45, 0.15, 1.8)
+		Kind.TRAM:
+			body_size = Vector3(2.45, 3.25, 16.4)
+			seat_local_offset = Vector3(0.50, 0.95, -1.2)
+			door_exit_offset = Vector3(2.35, 0.15, 2.2)
+		Kind.SBAHN:
+			body_size = Vector3(2.90, 3.55, 23.5)
+			seat_local_offset = Vector3(0.65, 1.05, -2.0)
+			door_exit_offset = Vector3(2.60, 0.15, 2.8)
+		Kind.UBAHN:
+			body_size = Vector3(2.65, 3.15, 18.0)
+			seat_local_offset = Vector3(0.55, 0.95, -1.4)
+			door_exit_offset = Vector3(2.40, 0.15, 2.0)
+		Kind.REGIO:
+			body_size = Vector3(3.05, 4.45, 28.0)
+			seat_local_offset = Vector3(0.70, 2.45, -3.2)
+			door_exit_offset = Vector3(2.75, 0.15, 3.6)
+
+
+static func _mat(key: String, col: Color, rough: float = 0.55,
+		metallic: float = 0.15, alpha: float = 1.0, emit: bool = false) -> StandardMaterial3D:
+	if _shared_mats.has(key):
+		return _shared_mats[key] as StandardMaterial3D
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(col.r, col.g, col.b, alpha)
+	m.roughness = rough
+	m.metallic = metallic
+	if alpha < 0.99:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if emit:
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = 2.0
+	_shared_mats[key] = m
+	return m
+
+
+func _colors_for_kind() -> Dictionary:
+	match kind:
+		Kind.BUS:
+			return {"main": Color(0.95, 0.77, 0.09), "stripe": Color(0.14, 0.15, 0.18), "key": "bus"}
+		Kind.TRAM:
+			return {"main": Color(0.96, 0.80, 0.12), "stripe": Color(0.18, 0.18, 0.20), "key": "tram"}
+		Kind.SBAHN:
+			return {"main": Color(0.90, 0.72, 0.13), "stripe": Color(0.72, 0.14, 0.13), "key": "sbahn"}
+		Kind.UBAHN:
+			return {"main": Color(0.92, 0.74, 0.14), "stripe": Color(0.22, 0.22, 0.24), "key": "ubahn"}
+		Kind.REGIO:
+			return {"main": Color(0.84, 0.12, 0.14), "stripe": Color(0.93, 0.94, 0.96), "key": "regio"}
+	return {"main": Color(0.9, 0.75, 0.15), "stripe": Color(0.2, 0.2, 0.2), "key": "def"}
+
+
+func _build_vehicle_mesh() -> void:
+	var cinfo: Dictionary = _colors_for_kind()
+	var ckey: String = String(cinfo["key"])
+	var main_mat: StandardMaterial3D = _mat("tv_main_" + ckey, cinfo["main"] as Color, 0.42, 0.28)
+	var stripe_mat: StandardMaterial3D = _mat("tv_stripe_" + ckey, cinfo["stripe"] as Color, 0.48, 0.22)
+	var floor_mat: StandardMaterial3D = _mat("tv_floor", Color(0.14, 0.15, 0.17), 0.86, 0.05)
+	var glass_mat: StandardMaterial3D = _mat("tv_glass", Color(0.32, 0.46, 0.56), 0.14, 0.15, 0.42)
+	var seat_mat: StandardMaterial3D = _mat("tv_seat", Color(0.14, 0.28, 0.46), 0.78, 0.05)
+
+	var w: float = body_size.x
+	var h: float = body_size.y
+	var l: float = body_size.z
+
+	# Bodenplatte & Unterbau
+	_add_box("Floor", Vector3(w, 0.26, l), Vector3(0.0, 0.42, 0.0), floor_mat)
+	_add_box("Skirt", Vector3(w * 0.98, 0.68, l), Vector3(0.0, 0.88, 0.0), stripe_mat)
+	# Dach + Oberdeck-Streifen
+	_add_box("Roof", Vector3(w, 0.24, l), Vector3(0.0, h - 0.12, 0.0), main_mat)
+	if kind == Kind.BUS or kind == Kind.REGIO:
+		_add_box("UpperBand", Vector3(w * 0.98, 0.56, l * 0.98), Vector3(0.0, h - 0.50, 0.0), main_mat)
+	# Front & Heck
+	_add_box("FrontLower", Vector3(w, h * 0.42, 0.34), Vector3(0.0, h * 0.25, -l * 0.5 + 0.17), main_mat)
+	_add_box("BackWall", Vector3(w, h * 0.86, 0.34), Vector3(0.0, h * 0.48, l * 0.5 - 0.17), main_mat)
+	# Seitenwaende unterhalb der Fenster + Panoramafenster
+	_add_box("LeftWallLow", Vector3(0.14, h * 0.28, l - 0.6), Vector3(-w * 0.5 + 0.07, 1.18, 0.0), main_mat)
+	_add_box("RightWallLow", Vector3(0.14, h * 0.28, l - 2.6), Vector3(w * 0.5 - 0.07, 1.18, -0.6), main_mat)
+	_add_box("GlassLeft", Vector3(0.05, h * 0.44, l - 0.8), Vector3(-w * 0.5 + 0.05, h * 0.62, 0.0), glass_mat)
+	_add_box("GlassRight", Vector3(0.05, h * 0.44, l - 2.8), Vector3(w * 0.5 - 0.05, h * 0.62, -0.6), glass_mat)
+	_add_box("Windshield", Vector3(w * 0.92, h * 0.38, 0.06), Vector3(0.0, h * 0.64, -l * 0.5 + 0.06), glass_mat)
+
+	# Schiebetueren auf Bahnsteig-/Gehwegseite (+X)
+	for di: int in 2:
+		var side_z: float = 1.65 + (0.62 if di == 1 else -0.62)
+		var door := _add_box("Door_%d" % di, Vector3(0.10, h * 0.62, 1.15),
+			Vector3(w * 0.5 - 0.04, h * 0.40, side_z), stripe_mat)
+		door.set_meta(&"base_z", side_z)
+		door.set_meta(&"dir_z", 1.0 if di == 1 else -1.0)
+		_door_nodes.append(door)
+
+	# Innensitze
+	var num_rows: int = clampi(int(l / 2.6), 3, 8)
+	for ri: int in num_rows:
+		var sz: float = -l * 0.36 + float(ri) * (l * 0.68 / float(num_rows))
+		_add_box("SeatL_%d" % ri, Vector3(0.75, 0.56, 0.55), Vector3(-w * 0.27, 0.82, sz), seat_mat)
+		_add_box("SeatR_%d" % ri, Vector3(0.75, 0.56, 0.55), Vector3(w * 0.25, 0.82, sz), seat_mat)
+
+	# Scheinwerfer + LED-Linienanzeige
+	var head_m: StandardMaterial3D = _mat("tv_headlight", Color(1.0, 0.94, 0.78), 0.2, 0.1, 1.0, true)
+	for sx: float in [-w * 0.34, w * 0.34]:
+		_add_box("HeadL", Vector3(0.32, 0.18, 0.08), Vector3(sx, 0.82, -l * 0.5 - 0.01), head_m)
+	var dest := Label3D.new()
+	dest.name = "DestSignFront"
+	dest.text = "%s  %s" % [line_id, direction_label]
+	dest.position = Vector3(0.0, h - 0.42, -l * 0.5 - 0.04)
+	dest.font_size = 38
+	dest.pixel_size = 0.008
+	dest.modulate = Color(1.0, 0.84, 0.24)
+	dest.no_depth_test = false
+	add_child(dest)
+	_dest_labels.append(dest)
+
+	var dest_side := Label3D.new()
+	dest_side.name = "DestSignSide"
+	dest_side.text = "%s -> %s" % [line_id, direction_label]
+	dest_side.position = Vector3(w * 0.5 + 0.04, h * 0.80, -0.5)
+	dest_side.rotation.y = PI * 0.5
+	dest_side.font_size = 30
+	dest_side.pixel_size = 0.007
+	dest_side.modulate = Color(1.0, 0.84, 0.24)
+	add_child(dest_side)
+	_dest_labels.append(dest_side)
+
+	# Physik-Kollisionskoerper (Layer 5 = Fahrzeuge, damit Schuesse, Autos & 2-Punkt-Lasso greifen!)
+	_collider_body = StaticBody3D.new()
+	_collider_body.name = "TransitCollider"
+	_collider_body.collision_layer = (1 << 0) | (1 << 4)
+	_collider_body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var bx := BoxShape3D.new()
+	bx.size = Vector3(w, h * 0.76, l)
+	cs.shape = bx
+	cs.position = Vector3(0.0, h * 0.46, 0.0)
+	_collider_body.add_child(cs)
+	_collider_body.set_meta(&"transit_vehicle", self)
+	_collider_body.set_meta(&"on_interact", Callable(self, "on_interact"))
+	add_child(_collider_body)
+
+
+func _add_box(bname: String, sz: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = bname
+	var bm := BoxMesh.new()
+	bm.size = sz
+	mi.mesh = bm
+	mi.position = pos
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
+func _build_passengers() -> void:
+	var coats: Array[Color] = [
+		Color(0.24, 0.34, 0.52), Color(0.52, 0.22, 0.24),
+		Color(0.26, 0.44, 0.32), Color(0.36, 0.32, 0.44),
+	]
+	var head_mat: StandardMaterial3D = _mat("tv_pass_head", Color(0.84, 0.68, 0.56), 0.75)
+	var count: int = _rng.randi_range(2, 4)
+	for i: int in count:
+		var root := Node3D.new()
+		root.name = "Passenger_%d" % i
+		var torso := MeshInstance3D.new()
+		var cm := CapsuleMesh.new()
+		cm.radius = 0.21
+		cm.height = 0.68
+		torso.mesh = cm
+		torso.material_override = _mat("tv_pcoat_%d" % i, coats[i % coats.size()], 0.85)
+		torso.position = Vector3(0.0, 0.34, 0.0)
+		root.add_child(torso)
+		var hd := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.14
+		sm.height = 0.28
+		hd.mesh = sm
+		hd.material_override = head_mat
+		hd.position = Vector3(0.0, 0.78, 0.0)
+		root.add_child(hd)
+		var sx: float = -body_size.x * 0.27 if i % 2 == 0 else body_size.x * 0.25
+		var sz: float = -body_size.z * 0.28 + float(i) * 1.9
+		root.position = Vector3(sx, 0.86, sz)
+		add_child(root)
+		_passengers.append(root)
+
+
+func _snap_to_initial_pose() -> void:
+	if stops.is_empty():
+		return
+	var a: Dictionary = stops[stop_index]
+	var b: Dictionary = stops[(stop_index + 1) % stops.size()]
+	var pa: Vector3 = a.get("pos", Vector3.ZERO) as Vector3
+	var pb: Vector3 = b.get("pos", Vector3.ZERO) as Vector3
+	var pos: Vector3 = pa.lerp(pb, clampf(segment_t, 0.0, 1.0))
+	global_position = pos
+	var d: Vector3 = pb - pa
+	d.y = 0.0
+	if d.length_squared() > 0.05:
+		look_at(pos + d.normalized(), Vector3.UP)
+	_update_dest_signs()
+
+
+func _update_dest_signs() -> void:
+	if stops.is_empty():
+		return
+	var next_i: int = (stop_index + 1) % stops.size()
+	var next_name: String = String(stops[next_i].get("name", direction_label))
+	for lbl: Label3D in _dest_labels:
+		if is_instance_valid(lbl):
+			lbl.text = "%s -> %s" % [line_id, next_name]
+
+
+func _physics_process(delta: float) -> void:
+	if stops.size() < 2:
+		return
+	if _announce_cooldown > 0.0:
+		_announce_cooldown = maxf(_announce_cooldown - delta, 0.0)
+	var prev_pos: Vector3 = global_position
+	_step_transit_motion(delta)
+	linear_velocity = (global_position - prev_pos) / maxf(delta, 0.0001)
+	_animate_doors(delta)
+	_sync_rider()
+
+
+func _step_transit_motion(delta: float) -> void:
+	if doors_open:
+		current_speed = move_toward(current_speed, 0.0, decel_rate * 2.0 * delta)
+		dwell_timer -= delta
+		if dwell_timer <= 0.0:
+			_close_doors_and_depart()
+		return
+	var a_dict: Dictionary = stops[stop_index]
+	var next_idx: int = (stop_index + 1) % stops.size()
+	var b_dict: Dictionary = stops[next_idx]
+	var pa: Vector3 = a_dict.get("pos", Vector3.ZERO) as Vector3
+	var pb: Vector3 = b_dict.get("pos", Vector3.ZERO) as Vector3
+	var seg_len: float = maxf(pa.distance_to(pb), 1.0)
+	var rem_dist: float = seg_len * (1.0 - segment_t)
+	var brake_dist: float = (current_speed * current_speed) / maxf(2.0 * decel_rate, 0.5)
+	var target_v: float = cruise_speed * (1.45 if express_mode else 1.0)
+	if rem_dist <= brake_dist + 4.0:
+		target_v = clampf(sqrt(maxf(2.0 * decel_rate * rem_dist, 0.0)), 1.8, cruise_speed)
+	var rate: float = accel_rate if target_v > current_speed else decel_rate
+	current_speed = move_toward(current_speed, target_v, rate * delta)
+	segment_t = minf(segment_t + (current_speed * delta) / seg_len, 1.0)
+	var pos: Vector3 = pa.lerp(pb, segment_t)
+	if kind == Kind.BUS or kind == Kind.TRAM:
+		pos.y = maxf(pos.y, WorldBuilder.ground_height(pos.x, pos.z))
+	global_position = pos
+	var dir: Vector3 = pb - pa
+	dir.y = 0.0
+	if dir.length_squared() > 0.05:
+		var tb: Basis = Basis.looking_at(dir.normalized(), Vector3.UP)
+		global_transform.basis = global_transform.basis.slerp(tb, clampf(delta * 4.5, 0.0, 1.0))
+	if segment_t >= 0.999:
+		_arrive_at_stop(next_idx)
+
+
+func _arrive_at_stop(next_idx: int) -> void:
+	stop_index = next_idx
+	segment_t = 0.0
+	current_speed = 0.0
+	doors_open = true
+	stop_requested = false
+	var st: Dictionary = stops[stop_index]
+	dwell_timer = float(st.get("wait_sec", 4.5 if kind == Kind.REGIO else 3.5))
+	_update_dest_signs()
+	_rotate_passengers()
+	arrived_at_stop.emit(self, st)
+	if rider != null:
+		var gs: Node = get_node_or_null("/root/GameState")
+		if gs != null and gs.has_method("record_stat"):
+			gs.call("record_stat", "transit_stops_ridden", 1)
+		_emit_stop_announcement("Halt: %s — Türen offen!" % String(st.get("name", "")))
+	_play_line_sound(0.55)
+
+
+func _close_doors_and_depart() -> void:
+	doors_open = false
+	express_mode = false
+	_play_line_sound(0.45)
+	if rider != null:
+		var next_st: Dictionary = stops[(stop_index + 1) % stops.size()]
+		_emit_stop_announcement("Abfahrt %s · Nächster Halt: %s" % [
+			line_id, String(next_st.get("name", ""))])
+
+
+func _play_line_sound(vol: float) -> void:
+	if _announce_cooldown > 0.0:
+		return
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return
+	var p: Node3D = tree.get_first_node_in_group(&"player") as Node3D
+	if p == null or global_position.distance_to(p.global_position) > 75.0:
+		return
+	_announce_cooldown = 1.2
+	var snd: StringName = DOOR_CHIME_MAP.get(kind, &"bus_doors") as StringName
+	AudioDirector.play_at(snd, global_position, vol, randf_range(0.96, 1.04))
+
+
+func _emit_stop_announcement(msg: String) -> void:
+	var gs: Node = get_node_or_null("/root/GameState")
+	if gs != null and gs.has_method("emit_subtitle"):
+		gs.call("emit_subtitle", line_name, msg, "transit_announce", 2.8, global_position)
+
+
+func _rotate_passengers() -> void:
+	for i: int in _passengers.size():
+		if _rng.randf() < 0.35:
+			_passengers[i].visible = _rng.randf() > 0.20
+
+
+func _animate_doors(delta: float) -> void:
+	var open_k: float = 1.0 if doors_open else 0.0
+	for d: Node3D in _door_nodes:
+		if not is_instance_valid(d):
+			continue
+		var base_z: float = float(d.get_meta(&"base_z", 0.0))
+		var dir_z: float = float(d.get_meta(&"dir_z", 1.0))
+		var target_z: float = base_z + dir_z * _door_open_offset * open_k
+		d.position.z = lerpf(d.position.z, target_z, clampf(delta * 8.0, 0.0, 1.0))
+
+
+func _sync_rider() -> void:
+	if rider == null or not is_instance_valid(rider):
+		rider = null
+		return
+	rider.global_position = to_global(seat_local_offset)
+	if "velocity" in rider:
+		rider.set("velocity", Vector3.ZERO)
+
+
+func is_public_transit() -> bool:
+	return true
+
+
+func on_interact(player: Node3D) -> void:
+	if rider == player:
+		request_stop()
+	else:
+		board_player(player)
+
+
+func board_player(player: Node3D) -> bool:
+	if player == null or not is_instance_valid(player):
+		return false
+	if rider != null and rider != player:
+		return false
+	rider = player
+	player.set("current_vehicle", self)
+	if player is CollisionObject3D:
+		(player as CollisionObject3D).collision_layer = 0
+		(player as CollisionObject3D).collision_mask = 0
+	player.visible = true
+	player.global_position = to_global(seat_local_offset)
+	_play_line_sound(0.65)
+	_emit_stop_announcement("Willkommen in %s! Nächster Halt: %s" % [
+		line_name, get_next_stop_name()])
+	player_boarded.emit(self)
+	return true
+
+
+func leave_player() -> void:
+	if rider == null or not is_instance_valid(rider):
+		rider = null
+		return
+	var p: Node3D = rider
+	rider = null
+	var st_name: String = get_current_stop_name()
+	var exit_world: Vector3 = to_global(door_exit_offset)
+	var gy: float = WorldBuilder.ground_height(exit_world.x, exit_world.z)
+	if kind == Kind.SBAHN or (kind == Kind.REGIO and global_position.y > 2.5):
+		exit_world.y = global_position.y + 0.15
+	else:
+		exit_world.y = maxf(exit_world.y, gy + 0.15)
+	p.set("current_vehicle", null)
+	if p is CollisionObject3D:
+		(p as CollisionObject3D).collision_layer = 1 << 2
+		(p as CollisionObject3D).collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5)
+	p.visible = true
+	p.global_position = exit_world
+	if "velocity" in p:
+		p.set("velocity", Vector3.ZERO)
+	_play_line_sound(0.55)
+	player_alighted.emit(self, st_name)
+
+
+func exit_driver() -> Vector3:
+	var exit_world: Vector3 = to_global(door_exit_offset)
+	var gy: float = WorldBuilder.ground_height(exit_world.x, exit_world.z)
+	if kind == Kind.SBAHN or (kind == Kind.REGIO and global_position.y > 2.5):
+		exit_world.y = global_position.y + 0.15
+	else:
+		exit_world.y = maxf(exit_world.y, gy + 0.15)
+	var st_name: String = get_current_stop_name()
+	if rider != null:
+		rider = null
+		_play_line_sound(0.55)
+		player_alighted.emit(self, st_name)
+	return exit_world
+
+
+func request_stop() -> bool:
+	stop_requested = true
+	stop_requested_changed.emit(true)
+	AudioDirector.play_ui(&"ui_click", 0.42)
+	return true
+
+
+func trigger_express_hop() -> Dictionary:
+	if stops.size() < 2:
+		return {}
+	if doors_open:
+		dwell_timer = 0.0
+		_close_doors_and_depart()
+	var target_idx: int = (stop_index + 1) % stops.size()
+	_arrive_at_stop(target_idx)
+	var st: Dictionary = stops[target_idx]
+	global_position = st.get("pos", global_position) as Vector3
+	_sync_rider()
+	return st
+
+
+func warp_to_stop(target_idx: int) -> void:
+	if stops.is_empty():
+		return
+	stop_index = clampi(target_idx, 0, stops.size() - 1)
+	segment_t = 0.0
+	current_speed = 0.0
+	doors_open = true
+	dwell_timer = 4.2
+	_snap_to_initial_pose()
+	_update_dest_signs()
+
+
+func get_current_stop_name() -> String:
+	if stops.is_empty():
+		return direction_label
+	return String(stops[clampi(stop_index, 0, stops.size() - 1)].get("name", direction_label))
+
+
+func get_next_stop_name() -> String:
+	if stops.is_empty():
+		return direction_label
+	return String(stops[(stop_index + 1) % stops.size()].get("name", direction_label))
+
+
+func get_transit_hud_line() -> String:
+	var kmh: float = current_speed * 3.6
+	var cur: String = get_current_stop_name()
+	var nxt: String = get_next_stop_name()
+	var status: String = "TÜREN OFFEN" if doors_open else ("HALTEWUNSCH" if stop_requested else "%.0f km/h" % kmh)
+	var hint: String = "[F] Aussteigen · [E] Stopp"
+	if kind == Kind.REGIO or kind == Kind.SBAHN:
+		hint += " · [T] Nächste Station"
+	return "%s (%s) · %s → %s  |  %s" % [line_name, status, cur, nxt, hint]
+
+
+func get_interact_prompt() -> String:
+	if rider != null:
+		return get_transit_hud_line()
+	return "[F] In %s einsteigen (Richtung %s)" % [line_name, get_next_stop_name()]
+
+
+func handle_passenger_input(p_node: Node3D, _delta: float) -> void:
+	if p_node == null:
+		return
+	var hud_n: Variant = p_node.get("_hud")
+	if Input.is_action_just_pressed("interact") and request_stop():
+		if hud_n is Node and (hud_n as Node).has_method("show_toast"):
+			(hud_n as Node).call("show_toast",
+				"Haltewunsch: Nächster Halt %s" % get_next_stop_name(), 2.0)
+	if Input.is_action_just_pressed("cycle_fuel"):
+		var st_d: Dictionary = trigger_express_hop()
+		var stop_nm: String = String(st_d.get("name", ""))
+		if not stop_nm.is_empty() and hud_n is Node and (hud_n as Node).has_method("show_toast"):
+			(hud_n as Node).call("show_toast", "Express-Halt: %s" % stop_nm, 2.2)

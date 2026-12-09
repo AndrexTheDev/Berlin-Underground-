@@ -122,16 +122,23 @@ func _on_body_entered(other: Node) -> void:
 	if explosive and energy > 900.0:
 		_explode()
 		return
-	# Schneller, vom Spieler geworfener Prop verletzt Charaktere (HL2-Manhack).
-	if speed > 9.0 and other is CharacterBody3D and other.has_method("apply_hit"):
+	# Schneller, vom Spieler geworfener Prop verletzt Charaktere (HL2/GTA6 Wurfobjekt).
+	if speed > 6.2 and other is CharacterBody3D and other.has_method("apply_hit"):
 		var target: CharacterBody3D = other
+		var thrower: Node = get_meta(&"thrown_by", null) as Node
+		if thrower != null and target == thrower:
+			return
+		var dmg_scale: float = 4.2 if speed > 10.0 else 2.8
 		target.call("apply_hit", {
-			"damage": speed * 3.0 * clampf(mass / 12.0, 0.4, 3.0),
+			"damage": speed * dmg_scale * clampf(mass / 10.0, 0.45, 3.2),
 			"position": global_position,
 			"direction": linear_velocity.normalized(),
 			"source": &"prop_impact",
 			"dismember": false,
+			"attacker": thrower,
 		})
+		if speed > 9.5 and target.has_method("stun"):
+			target.call("stun", 1.8, linear_velocity.normalized())
 
 
 func _explode() -> void:

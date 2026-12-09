@@ -51,7 +51,18 @@ const ZUSTAND_CLIP := {
 	"run": "correr",
 	"sprint": "correr",
 	"crouch": "andar",
+	"crouch_idle": "sentar",
 	"crouch_walk": "andar",
+	"dodge": "pular",
+	"slide": "sentar",
+	"climb": "andar",
+	"carry": "andar",
+	"reload": "empurrar",
+	"melee_combo": "apontar",
+	"block": "empurrar",
+	"swim_idle": "parado",
+	"drunk_idle": "parado",
+	"drunk_walk": "andar",
 	"air": "pular",
 	"land": "pular",
 	"push": "empurrar",
@@ -78,20 +89,89 @@ static var _szene_cache: Dictionary = {}
 static var _katalog: Array[String] = []
 
 
+const SPIEL_TO_MODELL := {
+	&"pelvis": "Quadril",
+	&"spine": "Coluna",
+	&"chest": "Peito",
+	&"neck": "Pescoco",
+	&"head": "Cabeca",
+	&"upperarm_l": "Braco_E",
+	&"forearm_l": "Antebraco_E",
+	&"hand_l": "Mao_E",
+	&"upperarm_r": "Braco_D",
+	&"forearm_r": "Antebraco_D",
+	&"hand_r": "Mao_D",
+	&"thigh_l": "Coxa_E",
+	&"shin_l": "Canela_E",
+	&"foot_l": "Pe_E",
+	&"thigh_r": "Coxa_D",
+	&"shin_r": "Canela_D",
+	&"foot_r": "Pe_D",
+}
+
+const UPPER_BONE_KEYS := {
+	"Coluna": true, "Peito": true, "Pescoco": true, "Cabeca": true,
+	"Ombro_E": true, "Braco_E": true, "Antebraco_E": true, "Mao_E": true,
+	"Ombro_D": true, "Braco_D": true, "Antebraco_D": true, "Mao_D": true,
+}
+
 ## Modifier nach AnimationPlayer & Knochen-Sync: haelt abgetrennte Glieder
-## ausgeblendet und ueberlagert Kopf-Mikrogestik / Treffer-Ruck.
+## ausgeblendet, ueberlagert Kopf-Mikrogestik und rechnet GTA-5-Aktionsposen
+## sauber in den jeweiligen Knochenraum jedes Scitizia-Rigs um.
 class ScitiziaBoneModifier extends SkeletonModifier3D:
 	var hidden_indices: PackedInt32Array = PackedInt32Array()
 	var cabeca_idx: int = -1
+	var quadril_idx: int = -1
 	var head_offset_euler: Vector3 = Vector3.ZERO
+	var action_offsets: Dictionary = {}   ## modell_bone_name -> Vector3 char-space Euler
+	var action_blend: float = 0.0
+	var hip_offset_y: float = 0.0
+	var upper_only: bool = false
+	var _bone_idx_cache: Dictionary = {}
+
+	func _process_modification_with_delta(_delta: float) -> void:
+		_apply_modifications()
 
 	func _process_modification() -> void:
+		_apply_modifications()
+
+	func _apply_modifications() -> void:
 		var sk: Skeleton3D = get_skeleton()
 		if sk == null:
 			return
 		for idx: int in hidden_indices:
 			if idx >= 0 and idx < sk.get_bone_count():
 				sk.set_bone_pose_scale(idx, Vector3(0.0001, 0.0001, 0.0001))
+		if action_blend > 0.002 and (not action_offsets.is_empty() or absf(hip_offset_y) > 0.002):
+			if absf(hip_offset_y) > 0.002 and quadril_idx >= 0:
+				var qpos: Vector3 = sk.get_bone_pose_position(quadril_idx)
+				qpos.y = sk.get_bone_rest(quadril_idx).origin.y + hip_offset_y * action_blend
+				sk.set_bone_pose_position(quadril_idx, qpos)
+			const ORDER: Array[String] = [
+				"Quadril", "Coluna", "Peito", "Pescoco", "Cabeca",
+				"Braco_E", "Antebraco_E", "Mao_E",
+				"Braco_D", "Antebraco_D", "Mao_D",
+				"Coxa_E", "Canela_E", "Pe_E",
+				"Coxa_D", "Canela_D", "Pe_D",
+			]
+			for mname: String in ORDER:
+				if not action_offsets.has(mname):
+					continue
+				if upper_only and not UPPER_BONE_KEYS.has(mname):
+					continue
+				if not _bone_idx_cache.has(mname):
+					_bone_idx_cache[mname] = sk.find_bone(mname)
+				var bidx: int = int(_bone_idx_cache[mname])
+				if bidx < 0:
+					continue
+				var euler: Vector3 = (action_offsets[mname] as Vector3) * action_blend
+				if euler.length_squared() < 0.00001:
+					continue
+				var g_basis: Basis = sk.get_bone_global_pose(bidx).basis
+				var local_rot := Basis(Quaternion.from_euler(euler))
+				var delta_basis: Basis = g_basis.inverse() * local_rot * g_basis
+				var cur_rot: Quaternion = sk.get_bone_pose_rotation(bidx)
+				sk.set_bone_pose_rotation(bidx, (cur_rot * Quaternion(delta_basis)).normalized())
 		if cabeca_idx >= 0 and head_offset_euler.length_squared() > 0.00001:
 			var cur: Quaternion = sk.get_bone_pose_rotation(cabeca_idx)
 			sk.set_bone_pose_rotation(cabeca_idx, cur * Quaternion.from_euler(head_offset_euler))
@@ -173,6 +253,7 @@ func _anhaengen(parent: Node3D) -> void:
 		_modifier = ScitiziaBoneModifier.new()
 		_modifier.name = "ScitiziaBoneModifier"
 		_modifier.cabeca_idx = _modell_skelett.find_bone("Cabeca")
+		_modifier.quadril_idx = _modell_skelett.find_bone("Quadril")
 		_modell_skelett.add_child(_modifier)
 
 	face = FacialAnimator.attach(_root, hash(figur_id))
@@ -267,9 +348,49 @@ func spiele_zustand(zustand: String) -> bool:
 func spiele_clip(clip: String) -> bool:
 	if _player == null or not _player.has_animation(clip):
 		return false
+	if clip == _aktueller_clip and _player.is_playing():
+		return true
 	_player.play(clip)
 	_aktueller_clip = clip
 	return true
+
+
+func apply_action_pose(eval: Dictionary, blend: float = 1.0) -> void:
+	if eval.is_empty():
+		clear_action_pose()
+		return
+	var base_clip: String = String(eval.get("base_clip", "parado"))
+	if not base_clip.is_empty():
+		spiele_clip(base_clip)
+	if _modifier == null:
+		return
+	var bones: Dictionary = eval.get("bones", {}) as Dictionary
+	var mapped: Dictionary = {}
+	for k: Variant in bones.keys():
+		var mname: String = String(SPIEL_TO_MODELL.get(StringName(k), ""))
+		if not mname.is_empty():
+			mapped[mname] = bones[k]
+	_modifier.action_offsets = mapped
+	_modifier.action_blend = clampf(blend, 0.0, 1.0)
+	_modifier.hip_offset_y = float(eval.get("hip_offset_y", 0.0))
+	_modifier.upper_only = bool(eval.get("upper_only", false))
+	if _modell_skelett != null and _modell_skelett.get_bone_count() > 0:
+		_modell_skelett.set_bone_pose_rotation(0, _modell_skelett.get_bone_pose_rotation(0))
+
+
+func clear_action_pose() -> void:
+	if _modifier == null:
+		return
+	_modifier.action_offsets.clear()
+	_modifier.action_blend = 0.0
+	_modifier.hip_offset_y = 0.0
+	_modifier.upper_only = false
+	if _modell_skelett != null and _modell_skelett.get_bone_count() > 0:
+		_modell_skelett.set_bone_pose_rotation(0, _modell_skelett.get_bone_pose_rotation(0))
+
+
+func get_modell_skeleton() -> Skeleton3D:
+	return _modell_skelett
 
 
 func clips() -> Array[String]:

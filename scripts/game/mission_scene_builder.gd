@@ -49,7 +49,7 @@ func build_scene(mission: Dictionary, parent: Node3D) -> Node3D:
 	# Test kann nichts ueber den Aufbau sagen).
 	rng.seed = hash(String(mission.get("id", "")))
 	_build_marker(root, mission)
-	_build_actors(root, scene)
+	_build_actors(root, scene, mission)
 	_build_props(root, scene)
 	return root
 
@@ -86,7 +86,7 @@ func _build_marker(root: Node3D, mission: Dictionary) -> void:
 ## Figuren der Szene. `roles` kommt aus den Missionsdaten, z. B.
 ## {"guards": 3, "civilians": 8}. Die Gangart wird aus dem Animationskatalog
 ## gewaehlt — dieselbe Figur sieht dadurch anders aus als der Nachbar.
-func _build_actors(root: Node3D, scene: Dictionary) -> void:
+func _build_actors(root: Node3D, scene: Dictionary, mission: Dictionary = {}) -> void:
 	var catalog: AnimationLibrarySet = HumanoidActor.catalog()
 	var actor_root := Node3D.new()
 	actor_root.name = "Actors"
@@ -120,8 +120,12 @@ func _build_actors(root: Node3D, scene: Dictionary) -> void:
 			actor_root.add_child(actor)
 			# Rolle erst NACH dem Einhaengen setzen: `apply_mission_role()` merkt
 			# sich die Weltposition als Posten, und die ist vor dem Einhaengen 0.
-			actor.apply_mission_role(String(eintrag.get("role", "civilian")),
-				float(eintrag.get("health", 0.0)))
+			var role_name: String = String(eintrag.get("role", "civilian"))
+			actor.apply_mission_role(role_name, float(eintrag.get("health", 0.0)))
+			if role_name == "contact" and not mission.is_empty():
+				actor.set_meta(&"mission_id", String(mission.get("id", "")))
+				actor.set_meta(&"mission_title", String(mission.get("title", "")))
+				actor.set_meta(&"mission_briefing", String(mission.get("briefing", "")))
 			anzutreffende += 1
 
 
@@ -337,7 +341,12 @@ static func _fahrzeug_instanz(pfad: String) -> Node3D:
 			for s in mi.mesh.get_surface_count():
 				var mat: Material = mi.mesh.surface_get_material(s)
 				if mat is StandardMaterial3D:
-					(mat as StandardMaterial3D).albedo_texture = tex_cached
+					var smat := mat as StandardMaterial3D
+					smat.albedo_texture = tex_cached
+					if smat.normal_texture == null:
+						smat.normal_enabled = true
+						smat.normal_texture = ProceduralTextures.panel_normal(64)
+						smat.normal_scale = 0.22
 	root.scale = Vector3.ONE * MODELL_MASSSTAB
 	root.position.y = float(meta["y_offset"])
 	return root

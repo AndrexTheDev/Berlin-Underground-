@@ -38,6 +38,15 @@ var transit: TransitNetwork = null
 var transit_ride: TransitRide = null
 ## Gang: bis zu drei rekrutierte Mitglieder, die folgen und mitkaempfen.
 var gang: GangSystem = null
+var faction_director: FactionDirector = null
+var cutscene_director: CutsceneDirector = null
+var world_spots: WorldSpots = null
+var interior_builder: InteriorBuilder = null
+var acoustic: AcousticDirector = null
+var train_surf: TrainSurfSystem = null
+var public_transit: PublicTransitSystem = null
+var city_life: CityLifeDirector = null
+var _urban_detail: UrbanDetailBuilder = null
 ## Berlins echtes Nachtleben: Clubs als begehbare Gebaeude, Partymeilen als
 ## Strassenzuege. Daten aus `data/nightlife.json` (echte Adressen, 1:6 verdichtet).
 var nightlife: NightlifeBuilder = null
@@ -55,6 +64,7 @@ const BAR_DRINK_PRICE: int = 6
 ## Tag/Nacht-Zyklus (Sky3D) oder null, wenn das Addon fehlt/abgeschaltet ist.
 var sky: Node = null
 var weather: WeatherSystem = null
+var coop: KoopNetworkManager = null
 ## Gab es seit dem letzten Abklingen Fahndung? Fuer `survive_wanted`-Auftraege.
 var _was_wanted: bool = false
 var _pawns_spawned: bool = false
@@ -66,23 +76,8 @@ var _ambience: AudioStreamPlayer = null
 var _ambience_started: bool = false
 var prop_count: int = 0
 
-## Strassenobjekte: Muelltonnen, Kisten, Faesser, Fahrraeder, Stuehle, Schilder.
-## Verteilt deterministisch pro Chunk (fester Seed aus der Chunk-Koordinate) und
-## als Kind des Chunk-Knotens. Dadurch:
-##   * keine Props im Nichts, waehrend ein Chunk noch laedt,
-##   * Props werden mit ihrem Chunk freigegeben (RAM-Deckel),
-##   * beim Zurueckkommen in einen Chunk entsteht exakt dieselbe Szene.
-const PROP_KINDS: Array[Dictionary] = [
-	{"id": &"crate", "size": Vector3(0.7, 0.7, 0.7), "mass": 18.0, "material": &"wood", "color": Color(0.45, 0.32, 0.18), "model": "res://assets/props/quaternius/Crate.glb"},
-	{"id": &"bin", "size": Vector3(0.62, 1.0, 0.62), "mass": 26.0, "material": &"metal", "color": Color(0.16, 0.22, 0.20), "model": "res://assets/props/city/lixeira.glb"},
-	{"id": &"barrel", "size": Vector3(0.55, 0.95, 0.55), "mass": 34.0, "material": &"metal", "color": Color(0.55, 0.42, 0.10), "explosive": true, "model": "res://assets/props/quaternius/Barrel.glb"},
-	{"id": &"chair", "size": Vector3(0.5, 0.9, 0.5), "mass": 6.0, "material": &"plastic", "color": Color(0.30, 0.10, 0.10), "model": "res://assets/props/quaternius/Chair_1.glb"},
-	{"id": &"bike", "size": Vector3(0.4, 1.0, 1.7), "mass": 12.0, "material": &"metal", "color": Color(0.12, 0.12, 0.16), "model": "res://assets/props/city/bicicleta.glb"},
-	{"id": &"sign", "size": Vector3(0.9, 1.6, 0.1), "mass": 9.0, "material": &"metal", "color": Color(0.75, 0.72, 0.35), "model": "res://assets/props/street/Sign_Stop.glb", "rot_y": -PI * 0.5},
-	# Benzinkanister: nicht nur Deko, sondern Nachschub fuer die brennbare Spur
-	# (`PlayerController.pickup_canister()`), aufgehoben mit E wie jeder Prop.
-	{"id": &"canister", "size": Vector3(0.34, 0.46, 0.22), "mass": 5.0, "material": &"metal", "color": Color(0.72, 0.22, 0.10), "model": "res://assets/props/survival/GasCan.glb"},
-]
+## Strassenobjekte delegiert an `ChunkPropSpawner` (Vertrags-Aliase fuer Tests).
+const PROP_KINDS: Array[Dictionary] = ChunkPropSpawner.PROP_KINDS
 
 
 
@@ -190,7 +185,7 @@ func _tick_ampeln(delta: float) -> void:
 		# EINE Ampel dieses Chunks tickt, die naechste beim naechsten Mal —
 		# alle gleichzeitig waere ein Metronom.
 		var rng := RandomNumberGenerator.new()
-		rng.seed = hash(coord) ^ int(Time.get_ticks_msec() / 6000)
+		rng.seed = hash(coord) ^ int(float(Time.get_ticks_msec()) / 6000.0)
 		var idx: int = rng.randi_range(0, orte.size() - 1)
 		var gruen: Array = eintrag.get("gruen", [])
 		var ist_gruen: bool = bool(gruen[idx]) if idx < gruen.size() else true
@@ -286,6 +281,7 @@ func _build_ambience() -> void:
 		return
 	_ambience = AudioStreamPlayer.new()
 	_ambience.name = "CityAmbience"
+	_ambience.bus = AudioDirector.AMBIENCE_BUS
 	_ambience.stream = stream
 	_ambience.volume_db = -14.0
 	add_child(_ambience)
@@ -298,6 +294,9 @@ func _build_ambience() -> void:
 func _exit_tree() -> void:
 	if _ambience != null and _ambience.playing:
 		_ambience.stop()
+	LootCoordinator.clear_refs()
+	if GameState.workbench_ref == workbench:
+		GameState.workbench_ref = null
 
 
 ## Startet das Stadtbett, sobald es eine echte Audioausgabe gibt. Im
@@ -402,6 +401,7 @@ func _build_workbench() -> void:
 			teil.set_meta(&"on_interact", Callable(self, "_on_workbench_used"))
 	add_child(station)
 	workbench_station = station
+	GameState.workbench_ref = workbench
 	if player != null:
 		player.workbench = workbench
 
@@ -461,8 +461,44 @@ func _on_bar_used(by: Node3D) -> void:
 	GameState.add_money(-BAR_DRINK_PRICE)
 	if player != null and player.has_method("add_buzz"):
 		player.call("add_buzz", 0.25)
+	if GameState.body_status != null:
+		GameState.body_status.use_substance("beer_spaeti")
 	if hud != null:
 		hud.show_toast("%s - Prost (%d EUR)" % [name_str.left(40), BAR_DRINK_PRICE])
+
+
+func _use_quick_substance(candidates: Array, grid_candidates: Array = []) -> void:
+	if GameState.loot_inventory != null:
+		for g_var: Variant in grid_candidates:
+			var g_id: String = String(g_var)
+			if GameState.loot_inventory.count_item(g_id) <= 0:
+				continue
+			var def: Dictionary = LootDatabase.item_def(g_id)
+			var heal: float = float(def.get("heal_amount", 0.0))
+			var sub_id: String = String(def.get("substance_id", "bandage"))
+			if GameState.loot_inventory.remove_item_amount(g_id, 1):
+				if heal > 0.0 and player != null and player.has_method("heal"):
+					player.call("heal", heal)
+					GameState.consume_substance_id(sub_id, player)
+					if hud != null:
+						hud.show_toast("Benutzt: %s (+%.0f HP)" % [LootDatabase.item_name(g_id), heal], 2.0)
+				else:
+					var ok_sub: Dictionary = GameState.consume_substance_id(sub_id, player)
+					if hud != null:
+						hud.show_toast("Benutzt: %s" % String(ok_sub.get("name", LootDatabase.item_name(g_id))), 2.0)
+				AudioDirector.play_ui(&"ui_confirm", 0.45)
+				return
+	for sid: Variant in candidates:
+		var s_str: String = String(sid)
+		if GameState.inventory != null and GameState.inventory.substance_count(s_str) > 0:
+			var res: Dictionary = GameState.consume_substance(s_str, player)
+			if bool(res.get("ok", false)) and hud != null:
+				hud.show_toast("Benutzt: %s" % String(res.get("name", s_str)), 2.0)
+			AudioDirector.play_ui(&"ui_confirm", 0.45)
+			return
+	AudioDirector.play_ui(&"ui_error", 0.35)
+	if hud != null:
+		hud.show_toast("Kein passendes Mittel im Rucksack/Beutel", 1.8)
 
 
 ## Der Club meldet beim ersten Betreten, was dort laeuft. Kein Dialogbaum,
@@ -535,6 +571,17 @@ func _build_systems() -> void:
 		transit_ride.setup(transit)
 		if player != null:
 			player.transit_ride = transit_ride
+	public_transit = PublicTransitSystem.new()
+	public_transit.name = "PublicTransitSystem"
+	add_child(public_transit)
+	public_transit.setup(player)
+	if player != null:
+		player.public_transit = public_transit
+	public_transit.station_arrived.connect(func(_v: TransitVehicle, sname: String, out_bln: bool) -> void:
+		if missions != null:
+			missions.report_event("ride_transit", 1)
+		if hud != null:
+			hud.show_toast("%s (%s)" % [sname, "Brandenburg" if out_bln else "Berlin"], 2.4))
 	# Nachtleben VOR dem Verkehr: die Clubs sind Gebaeude, die Fahrzeuge
 	# sollen nicht durch ihre Fassaden fahren. `_build_systems` laeuft nach
 	# `_build_containers`, `player` und `actor_root` stehen also schon.
@@ -557,10 +604,13 @@ func _build_systems() -> void:
 	add_child(parks)
 	parks.setup(player)
 	parks.build()
+	var kiez_pg_pos := Vector3(44.0, WorldBuilder.ground_height(44.0, -44.0), -44.0)
+	PlaygroundBuilder.build_playground_into(self, kiez_pg_pos, 0.25, "AlexKiez")
 
 	# Belebung NACH `build()`: sie braucht die fertigen Innenraeume.
 	crowd = NightlifeCrowd.new()
 	crowd.name = "NightlifeCrowd"
+	crowd.wardrobe_open_cb = Callable(self, "_on_wardrobe_interact")
 	add_child(crowd)
 	crowd.setup(nightlife)
 	crowd.nightlife_interacted.connect(_on_nightlife_interacted)
@@ -591,6 +641,68 @@ func _build_systems() -> void:
 	gang.name = "Gang"
 	add_child(gang)
 	gang.setup(player, actor_root)
+
+	world_spots = WorldSpots.new()
+	world_spots.name = "WorldSpots"
+	add_child(world_spots)
+	world_spots.setup()
+	world_spots.fence_interact_requested.connect(func(fid: String) -> void:
+		if hud != null:
+			hud.open_fence_menu(fid))
+	world_spots.safehouse_interact_requested.connect(func(sid: String) -> void:
+		if hud != null:
+			hud.open_safehouse_menu(sid))
+	world_spots.loot_picked_up.connect(func(msg: String) -> void:
+		if hud != null:
+			hud.show_toast(msg, 2.5))
+
+	interior_builder = InteriorBuilder.new()
+	interior_builder.name = "InteriorBuilder"
+	interior_builder.workbench_interact_cb = Callable(self, "_on_workbench_used")
+	interior_builder.safehouse_rest_cb = Callable(self, "_on_safehouse_bed_used")
+	interior_builder.wardrobe_open_cb = Callable(self, "_on_wardrobe_interact")
+	interior_builder.spaeti_interact_cb = Callable(self, "_on_spaeti_counter_used")
+	interior_builder.poi_shop_cb = Callable(self, "_on_poi_shop_used")
+	add_child(interior_builder)
+	interior_builder.update_streaming(player.global_position)
+
+	acoustic = AcousticDirector.new()
+	acoustic.name = "AcousticDirector"
+	add_child(acoustic)
+	acoustic.setup(player, nightlife, interior_builder, transit, transit_ride)
+
+	train_surf = TrainSurfSystem.new()
+	add_child(train_surf)
+	train_surf.setup(player)
+	if player != null:
+		player.train_surf = train_surf
+
+	if spawn_npcs:
+		faction_director = FactionDirector.new()
+		faction_director.name = "FactionDirector"
+		add_child(faction_director)
+		faction_director.setup(player, actor_root)
+		faction_director.toast_requested.connect(func(msg: String) -> void:
+			if hud != null:
+				hud.show_toast(msg, 2.5))
+		city_life = CityLifeDirector.new()
+		add_child(city_life)
+		city_life.setup(player)
+	cutscene_director = CutsceneDirector.new()
+	cutscene_director.name = "CutsceneDirector"
+	add_child(cutscene_director)
+	cutscene_director.setup(player, actor_root)
+
+	coop = KoopNetworkManager.new()
+	coop.name = "KoopNetwork"
+	add_child(coop)
+	coop.setup(player, actor_root, weather, missions)
+	coop.status_message.connect(func(msg: String) -> void:
+		if hud != null:
+			hud.show_toast(msg, 2.4))
+	coop.chat_received.connect(func(sender: String, msg: String) -> void:
+		if hud != null:
+			hud.show_toast("[Koop] %s: %s" % [sender, msg], 2.8))
 	# Missionsziele, die an Zustand statt an Ereignisse gebunden sind:
 	# `recruit_gang` liest die Gang-Groesse, `ride_transit` die gefahrenen
 	# Stationen. Vorher gab es dafuer keinen Weg — Missionen konnten nur
@@ -616,12 +728,37 @@ func _build_systems() -> void:
 	hud.name = "HUD"
 	add_child(hud)
 	hud.setup(player, missions, police)
+	LootCoordinator.register_ui(hud.loot_panel, hud, prop_root)
+	actor_root.child_entered_tree.connect(func(n: Node) -> void:
+		LootCoordinator.connect_actor_drops(n, prop_root))
+	for existing_actor: Node in actor_root.get_children():
+		LootCoordinator.connect_actor_drops(existing_actor, prop_root)
 	# HUD braucht den Zug und die Gang fuer Anzeige und Tasten.
 	hud.transit_ride = transit_ride
+	hud.public_transit = public_transit
 	hud.gang = gang
 	hud.nightlife = nightlife
+	hud.interior_builder = interior_builder
+	hud.train_surf = train_surf
+	var style_layer: CanvasLayer = AssetStyleHarmonizer.ensure_overlay(self)
+	GraphicsSettings.apply_to_scene(self, style_layer)
+	if hud.graphics_menu != null:
+		hud.graphics_menu.bind_scene(self, style_layer)
+	if hud.coop_panel != null and coop != null:
+		hud.coop_panel.setup(coop)
+	if hud.city_map != null:
+		hud.city_map.setup(player, missions, police, transit_ride, nightlife, interior_builder, public_transit)
+		if coop != null:
+			hud.city_map.waypoint_changed.connect(func(pos: Vector3) -> void:
+				if pos != Vector3.INF and coop != null and coop.is_coop_active():
+					coop.send_map_ping(pos))
 	if hud.has_signal("pause_save_requested"):
 		hud.connect("pause_save_requested", Callable(self, "_save_game"))
+	if hud.has_signal("pause_save_slot_requested"):
+		hud.connect("pause_save_slot_requested", Callable(self, "_save_game"))
+	if hud.has_signal("pause_load_slot_requested"):
+		hud.connect("pause_load_slot_requested", Callable(self, "_load_from_pause"))
+	_refresh_pause_save_slots()
 	# Die Werkbank aendert Aufsaetze am Sichtmodell; das HUD kennt den Player
 	# nicht, also laeuft der Neuaufbau ueber dieses Signal.
 	if hud.has_signal("view_model_refresh_requested"):
@@ -639,6 +776,8 @@ func _process(delta: float) -> void:
 		nightlife.tick(delta)
 	if parks != null:
 		parks.tick(delta)
+	if interior_builder != null and player != null:
+		interior_builder.update_streaming(player.global_position)
 	if crowd != null:
 		# Menschen nachfuellen, wenn sich die Tageszeit aendert. `tick()` selbst
 		# prueft nur alle paar Sekunden — jeden Frame alle Clubs zu zaehlen waere
@@ -664,10 +803,9 @@ func _process(delta: float) -> void:
 		var wo: Vector3 = player.global_position if player != null else Vector3.ZERO
 		if world_env != null:
 			Atmosphere.apply(world_env, GameState.sun_elevation(), wo.x, wo.z)
-		# Nasser Asphalt: EIN Aufruf fuer alle Chunks, weil das Bodenmaterial
-		# geteilt ist (`ChunkGenerator._shared_materials`). Ohne den Hook blieb
-		# die Fahrbahn auch nachts trocken.
-		ChunkGenerator.apply_wetness(GameState.night_factor())
+		# Nasser Asphalt: Tageszeit ODER Niederschlagswetter machen die Fahrbahn glaenzend.
+		var w_wet: float = weather.wetness() if weather != null and is_instance_valid(weather) else 0.0
+		ChunkGenerator.apply_wetness(maxf(GameState.night_factor(), w_wet))
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -691,19 +829,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif hud != null and hud.has_method("show_toast"):
 				hud.call("show_toast", blocker)
 		return
+	if _handle_rpg_input(event):
+		return
 	if event.is_action_pressed("mission_menu"):
-		# Vorher gab es keinen Weg, einen Auftrag zu starten: `start_mission()`
-		# wurde nur aus Tests aufgerufen. Die Missionsdaten lagen im Spiel
-		# ungenutzt herum.
 		if hud != null and hud.has_method("toggle_mission_menu"):
 			hud.call("toggle_mission_menu")
 		return
 	if event.is_action_pressed("escape_menu"):
-		# ESC oeffnet das Pausenmenue (Weiterspielen / Speichern / Beenden).
-		# Vorher schaltete ESC nur die Maus um — es gab keinen Weg, das Spiel
-		# zu beenden. Im Pausenmenue schaltet der Knopf die Maus selbst.
-		if hud != null and hud.has_method("toggle_pause"):
-			hud.call("toggle_pause")
+		_handle_escape_menu()
 	elif event.is_action_pressed("enter_vehicle") and player != null and player.current_vehicle != null:
 		var v: Node3D = player.current_vehicle
 		# Im Zug sitzt der Spieler als Kind von `TransitRide`; `exit_vehicle()`
@@ -716,28 +849,93 @@ func _unhandled_input(event: InputEvent) -> void:
 				traffic.on_vehicle_stolen(v as VehicleController)
 
 
+func _handle_escape_menu() -> void:
+	if hud != null and hud.has_method("close_weapon_wheel"):
+		hud.call("close_weapon_wheel", false)
+		hud.call("close_swear_wheel", false)
+	if hud != null and hud.is_city_map_open():
+		hud.close_city_map()
+		return
+	if hud != null and hud.coop_panel != null and hud.coop_panel.visible:
+		hud.coop_panel.close_panel()
+		return
+	if hud != null and hud.is_inventory_open():
+		hud.close_inventory_menu()
+		return
+	if hud != null and hud.is_rpg_open():
+		hud.close_rpg_menu()
+		return
+	if hud != null and hud.has_method("toggle_pause"):
+		hud.call("toggle_pause")
+
+
+func _handle_rpg_input(event: InputEvent) -> bool:
+	var handled: bool = false
+	if event.is_action_pressed("city_map"):
+		if hud != null and hud.has_method("toggle_city_map"):
+			hud.call("toggle_city_map")
+		handled = true
+	elif event.is_action_pressed("open_inventory"):
+		if hud != null and hud.has_method("toggle_inventory_menu"):
+			hud.call("toggle_inventory_menu")
+		handled = true
+	elif event.is_action_pressed("rpg_menu"):
+		if hud != null and hud.has_method("toggle_rpg_menu"):
+			hud.call("toggle_rpg_menu")
+		handled = true
+	elif event.is_action_pressed("use_medkit"):
+		_use_quick_substance(["bandage", "spaeti_water"],
+			["med_first_aid", "med_bandage", "drink_water"])
+		handled = true
+	elif event.is_action_pressed("use_stim"):
+		_use_quick_substance(["cocaine_line", "speed_pep", "tobacco_cigarette", "benzo_downer"],
+			["sub_cocaine", "sub_pep", "sub_tobacco", "sub_benzo"])
+		handled = true
+	elif event.is_action_pressed("use_alc"):
+		_use_quick_substance(["ecstasy_pill", "party_pill", "cannabis_joint", "vodka_shot", "beer_spaeti", "spaeti_water"],
+			["sub_ecstasy", "sub_cannabis", "drink_vodka", "drink_beer", "drink_water"])
+		handled = true
+	return handled
+
+
+func _refresh_pause_save_slots() -> void:
+	if hud != null and hud.has_method("set_save_slots_status"):
+		hud.call("set_save_slots_status", {
+			"slot1": SaveSystem.has_save("slot1"),
+			"slot2": SaveSystem.has_save("slot2"),
+			"slot3": SaveSystem.has_save("slot3"),
+		})
+
+
+func _load_from_pause(slot: String) -> void:
+	_load_game(slot)
+	if hud != null and bool(hud.get("paused")):
+		hud.call("toggle_pause")
+
+
 ## Speichert den Spielstand. Der Weltzustand (zerstoerte Props, Ragdolls) wird
 ## NICHT gespeichert: Chunks streamen deterministisch, er entsteht beim Laden
 ## von selbst neu.
-func _save_game() -> void:
+func _save_game(slot: String = "slot1") -> void:
 	var pos: Vector3 = player.global_position if player != null else Vector3.INF
-	if SaveSystem.save_game("slot1", pos):
+	if SaveSystem.save_game(slot, pos):
+		_refresh_pause_save_slots()
 		if hud != null and hud.has_method("show_toast"):
-			hud.call("show_toast", "Spiel gespeichert")
+			hud.call("show_toast", "Spiel gespeichert (%s)" % slot.to_upper())
 	else:
 		push_warning("Speichern fehlgeschlagen")
 
 
 ## Laedt den Spielstand. Die Spielerposition wird erst gesetzt, nachdem der
 ## Chunk unter ihr geladen ist — sonst faellt der Spieler ins Nichts.
-func _load_game() -> void:
-	if not SaveSystem.has_save("slot1"):
+func _load_game(slot: String = "slot1") -> void:
+	if not SaveSystem.has_save(slot):
 		if hud != null and hud.has_method("show_toast"):
-			hud.call("show_toast", "Kein Spielstand")
+			hud.call("show_toast", "Kein Spielstand (%s)" % slot.to_upper())
 		return
-	var ok: bool = SaveSystem.load_game("slot1", _apply_saved_position)
+	var ok: bool = SaveSystem.load_game(slot, _apply_saved_position)
 	if ok and workbench != null:
-		var wb_state: Dictionary = SaveSystem.read_workbench_state("slot1")
+		var wb_state: Dictionary = SaveSystem.read_workbench_state(slot)
 		workbench.restore_mounted(wb_state.get("attachments", {}))
 		var parts: Variant = wb_state.get("parts", {})
 		if parts is Dictionary and not (parts as Dictionary).is_empty():
@@ -748,7 +946,7 @@ func _load_game() -> void:
 		# offen (und die Belohnung erneut kassierbar).
 		missions.restore_from_game_state()
 	if ok and hud != null and hud.has_method("show_toast"):
-		hud.call("show_toast", "Spiel geladen")
+		hud.call("show_toast", "Spiel geladen (%s)" % slot.to_upper())
 
 
 func _apply_saved_position(pos: Vector3) -> void:
@@ -757,11 +955,6 @@ func _apply_saved_position(pos: Vector3) -> void:
 	player.global_position = pos
 	player.velocity = Vector3.ZERO
 	ChunkStreamer.force_load_at(pos)
-
-
-# ------------------------------------------------------------------ Inhalte
-const PROPS_PER_CHUNK_MIN: int = 10
-const PROPS_PER_CHUNK_MAX: int = 16
 
 
 func _on_chunk_loaded(coord: Vector2i) -> void:
@@ -773,246 +966,33 @@ func _on_chunk_loaded(coord: Vector2i) -> void:
 	if chunk_node != null:
 		_collect_lamps(chunk_node)
 		_collect_ampels(chunk_node)
+		if _urban_detail == null:
+			_urban_detail = UrbanDetailBuilder.new()
+		_urban_detail.build_for_chunk(chunk_node, coord)
 	if not spawn_props or _spawned_prop_chunks.has(coord):
 		return
 	if chunk_node == null:
-		# Chunk-Node noch nicht im Baum -> nicht als "befuellt" markieren, damit
-		# ein spaeterer Aufruf (z. B. force_load_at nach dem Laden) nachholt.
 		return
 	_spawned_prop_chunks[coord] = true
-	# EIN Frame warten: `chunk_loaded` wird im Streamer VOR dem naechsten
-	# Baumdurchlauf ausgeloest, die Kinder des Chunk-Nodes sind zu diesem
-	# Zeitpunkt zwar gesetzt, aber die Kollision wurde in derselben Kette
-	# erzeugt. Ein Frame Abstand macht die Reihenfolge eindeutig — der Spawn
-	# laeuft dann garantiert gegen eine fertige Kollision.
 	await get_tree().process_frame
 	if not is_instance_valid(chunk_node):
 		_spawned_prop_chunks.erase(coord)
 		return
-	# `chunk_to_world()` liefert die Ecke des Chunks; der Boden im GLB und die
-	# uebrigen Inhalte rechnen ebenfalls von dieser Ecke aus (`_add_ground`
-	# nimmt `origin` als Westkante, die Streuung laeuft symmetrisch darum).
-	var origin: Vector3 = WorldBuilder.chunk_to_world(coord.x, coord.y)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(coord) ^ 0x1B0B
-	var count: int = rng.randi_range(PROPS_PER_CHUNK_MIN, PROPS_PER_CHUNK_MAX)
-	var spawned: int = 0
-	# Props duerfen NICHT in Gebaeuden stehen. Geprueft wird gegen die
-	# Kollisionsboxen des Chunks (nicht gegen WorldBuilder.get_parcels()): die
-	# gebackenen GLBs tragen die Grundrisse aus dem Baker, die Laufzeit-Parzellen
-	# sind ein anderer Datensatz. Mit der Parzellen-Pruefung standen gemessen
-	# 22 von 25 Props in einer Wand und wurden herausgeschleudert — sichtbar
-	# war das nie, weil ohne Gebaeudekollision vorher alles durch den Boden fiel.
-	var footprints: Array[AABB] = _chunk_footprints(chunk_node)
-	# Diagnose: ohne Grundflaechen kann die Pruefung nicht greifen. Das passiert
-	# z. B., wenn Chunks ueber den prozeduralen Pfad kommen (dort heissen die
-	# Bodies anders) oder wenn die Kollision fehlt.
-	if footprints.is_empty():
-		# Nur eine Warnung, wenn der Chunk ueberhaupt bebaubar ist: bei 1:1
-		# liegen ganze Chunks in Seen oder Waeldern, dort gibt es korrekt keine
-		# Gebaeude. Vorher warnte das Spiel fuer jeden Wasser-Chunk.
-		if WorldBuilder.can_build_at(origin.x, origin.z):
-			push_warning("Chunk %s: keine Gebaeude-Grundflaechen fuer Prop-Platzierung" % chunk_node.name)
-	var attempts: int = 0
-	var max_attempts: int = count * 8
-	while spawned < count and attempts < max_attempts:
-		attempts += 1
-		var kind: Dictionary = PROP_KINDS[rng.randi() % PROP_KINDS.size()]
-		# Streuung ueber den ganzen Chunk (bei 1:1 sind das 250 m, nicht 150).
-		# Vorher waren es +-70 m — bei 150-m-Chunks gerade richtig, bei 250 m
-		# bleiben damit die Raender jedes Chunks prop-frei und man sieht die
-		# Chunk-Grenzen als leere Streifen.
-		var spread: float = WorldBuilder.get_chunk_size() * 0.46
-		var pos: Vector3 = origin + Vector3(
-			rng.randf_range(-spread, spread), 0.0, rng.randf_range(-spread, spread))
-		if WorldBuilder.is_river_only(pos.x, pos.z):
-			continue
-		# Nicht in einen U-Bahn-Zugang stellen: der Graben ist offen, ein Prop
-		# darin wuerde fallen oder den Eingang verdecken. Geprueft wird das
-		# ganze Aussparungs-Rechteck (Treppenlauf + Podest), nicht nur der
-		# Zugangspunkt — der Lauf ist 29 m lang.
-		if transit != null and _inside_transit_carve(pos, _prop_radius(kind)):
-			continue
-		if _overlaps_footprint(footprints, pos, _prop_radius(kind)):
-			continue
-		pos.y = WorldBuilder.ground_height(pos.x, pos.z) + float(kind["size"].y) * 0.5 + 0.05
-		_spawn_prop(kind, pos, chunk_node)
-		spawned += 1
-	prop_count += spawned
-
-
-## Material und Mesh je Prop-Art. Vorher legte JEDER Prop sein eigenes
-## StandardMaterial3D und sein eigenes BoxMesh an (101 Materialien, 101 Meshes).
-##
-## Ehrlich gemessen: das senkt die Draw Call ZAHL NICHT (Benchmark vorher 203,
-## nachher 203). Godots automatisches Batching greift bei verschiedenen
-## Transforms/Instanzen nicht, und der Node-Zaehler misst ohnehin Instanzen,
-## nicht gerenderte Batches. Der Gewinn ist real, aber ein anderer:
-## 101 -> 6 Material- und Mesh-Ressourcen (weniger RAM, weniger
-## State-Sortieraufwand in der RenderingServer-Queue).
-static var _prop_materials: Dictionary = {}
-static var _prop_meshes: Dictionary = {}
+	var fps: Array[AABB] = ChunkPropSpawner.chunk_footprints(chunk_node)
+	WorldLandmarksBuilder.build_for_chunk(chunk_node, coord, fps, transit)
+	prop_count += ChunkPropSpawner.populate_chunk(chunk_node, coord, transit, player)
 
 
 static func _prop_material(kind: Dictionary) -> StandardMaterial3D:
-	var id: StringName = kind["id"]
-	if _prop_materials.has(id):
-		return _prop_materials[id] as StandardMaterial3D
-	var mesh: Mesh = _prop_mesh(kind)
-	var mat := StandardMaterial3D.new()
-	if mesh is BoxMesh:
-		mat.albedo_color = kind["color"]
-	else:
-		mat.albedo_color = Color.WHITE
-		mat.vertex_color_use_as_albedo = true
-	mat.roughness = 0.72
-	mat.metallic = 0.25 if kind["material"] == &"metal" else 0.0
-	_prop_materials[id] = mat
-	return mat
+	return ChunkPropSpawner.prop_material(kind)
 
 
 static func _prop_mesh(kind: Dictionary) -> Mesh:
-	var id: StringName = kind["id"]
-	if _prop_meshes.has(id):
-		return _prop_meshes[id] as Mesh
-	var model_path: String = String(kind.get("model", ""))
-	if not model_path.is_empty():
-		var rot_y: float = float(kind.get("rot_y", 0.0))
-		var baked: Mesh = StreetFurniture.bake_glb(
-			model_path, float((kind["size"] as Vector3).y),
-			"prop_" + String(id), rot_y, true, true)
-		if baked != null:
-			_prop_meshes[id] = baked
-			return baked
-	var box := BoxMesh.new()
-	box.size = kind["size"]
-	_prop_meshes[id] = box
-	return box
-
-
-## Halbe Diagonale der Prop-Grundflaeche: ein Prop steht erst frei, wenn sein
-## ganzes Rechteck neben dem Gebaeude liegt, nicht nur sein Mittelpunkt.
-func _prop_radius(kind: Dictionary) -> float:
-	var size: Vector3 = kind["size"]
-	return Vector2(size.x, size.z).length() * 0.5
-
-
-## Grundflaechen aller Gebaeude eines Chunks aus den Kollisionsboxen.
-## AABB mit y = 0 (unendlich flach) reicht: geprueft wird nur in der
-## Bodenebene, Hoehen spielen fuer "steht das im Haus?" keine Rolle.
-## Grundflaechen der Gebaeude eines Chunks in WELTkoordinaten.
-##
-## Der Name `GroundBody` traegt seit dem Mehrfach-Boden des Chunk-Backens einen
-## Suffix (`GroundBody_-75_-75`, 78 Stueck je Chunk) — die alte Pruefung
-## `name == "GroundBody"` liess deshalb ALLE Bodenbodies durch und erzeugte 78
-## Grundrisse von je 10 x 37,5 m. Zusammen mit dem zweiten Fehler (siehe unten)
-## war die Prop-Platzierung damit wirkungslos.
-##
-## Der zweite Fehler: hier stand `body3d.position` — das ist CHUNK-LOKAL, die
-## Pruefung in `_overlaps_footprint()` vergleicht aber mit `pos`, und `pos` ist
-## eine Weltkoordinate (`origin + Streuung`). Aufgefallen ist das nie, weil
-## beide Fehler zusammen genau die Props durchliessen, die im Gebaeude landeten:
-## gemessen fielen 4 von 101 Props in Chunk-Wandkollisionen und wurden
-## herausgeschleudert (y = -171 m). Erst als die LoD2-Gebaeude an ihren
-## richtigen Platz ruesteten (`to_chunk_local()`), lagen Props und Gebaeude
-## ueberhaupt uebereinander.
-func _chunk_footprints(chunk_node: Node3D) -> Array[AABB]:
-	var out: Array[AABB] = []
-	if chunk_node == null:
-		return out
-	for body in chunk_node.find_children("*", "StaticBody3D", true, false):
-		var body3d := body as StaticBody3D
-		# Boden und Wasser sind keine Hindernisse fuer Props.
-		if String(body3d.name).begins_with("GroundBody") \
-				or String(body3d.name).begins_with("WaterBody"):
-			continue
-		for child in body3d.get_children():
-			if not (child is CollisionShape3D):
-				continue
-			var shape := (child as CollisionShape3D).shape
-			if not (shape is BoxShape3D):
-				continue
-			var size: Vector3 = (shape as BoxShape3D).size
-			# Nur Gebaeude: eine Bodenplatte hat Hoehe 0.
-			if size.y <= 0.01:
-				continue
-			# `global_position` auf einem Node, der (noch) nicht im Baum haengt,
-			# gibt `Transform3D()` zurueck UND schreibt eine Engine-Warnung
-			# ("Condition !is_inside_tree() is true") — gemessen 98 Stueck pro
-			# Chunk, und GUT zaehlt jede davon als Testfehler. Deshalb der
-			# lokale Weg ueber die Chunk-Wurzel.
-			var center: Vector3 = body3d.position
-			var chunk_pos: Vector3 = chunk_node.global_transform.origin \
-				if chunk_node.is_inside_tree() else chunk_node.position
-			center += chunk_pos
-			out.append(AABB(
-				Vector3(center.x - size.x * 0.5, 0.0, center.z - size.z * 0.5),
-				Vector3(size.x, 0.0, size.z)))
-	return out
-
-
-func _overlaps_footprint(footprints: Array[AABB], pos: Vector3, margin: float) -> bool:
-	for box in footprints:
-		if pos.x >= box.position.x - margin and pos.x <= box.position.x + box.size.x + margin \
-				and pos.z >= box.position.z - margin and pos.z <= box.position.z + box.size.z + margin:
-			return true
-	return false
-
-
-## Kanister sind interaktiv: E auf den Kanister fuellt den Vorrat des Spielers.
-##
-## Der Interakt-Ray des Spielers laeuft ueber `_interact_rail` -> `on_interact()`
-## auf dem Treffer. Statt jedem Prop eine Sonderrolle zu geben, haengt der
-## Kanister ein Callable an sein eigenes `on_interact`-Meta.
-func _make_interactive(prop: PhysicsProp3D) -> void:
-	prop.set_meta(&"interactive", true)
-	var picker: Callable = func(_who: Node3D) -> void:
-		if player != null and player.has_method("pickup_canister"):
-			player.call("pickup_canister")
-		prop.queue_free()
-	prop.set_meta(&"on_interact", picker)
-
-
-## Liegt `pos` in einem Zugangsgraben (plus Radius)? Die Rechtecke sind die-
-## selben, die der Strassenkollision fehlen — dort gibt es keinen Boden.
-func _inside_transit_carve(pos: Vector3, radius: float) -> bool:
-	if transit == null:
-		return false
-	for rect: Rect2 in transit.carve_rects:
-		var grown := rect.grow(radius)
-		if grown.has_point(Vector2(pos.x, pos.z)):
-			return true
-	return false
+	return ChunkPropSpawner.prop_mesh(kind)
 
 
 func _spawn_prop(kind: Dictionary, pos: Vector3, parent: Node3D) -> PhysicsProp3D:
-	var prop := PhysicsProp3D.new()
-	prop.prop_id = kind["id"]
-	prop.material_hint = kind["material"]
-	prop.mass = kind["mass"]
-	prop.explosive = bool(kind.get("explosive", false))
-	var size: Vector3 = kind["size"]
-	var mi := MeshInstance3D.new()
-	mi.mesh = _prop_mesh(kind)
-	mi.material_override = _prop_material(kind)
-	prop.add_child(mi)
-	var cs := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = size
-	cs.shape = shape
-	prop.add_child(cs)
-	parent.add_child(prop)
-	# Nur setzen, wenn der Chunk wirklich im Baum haengt: `global_position` auf
-	# einem Knoten ohne Baum wirft "Condition !is_inside_tree() is true. "
-	# und liefert eine leere Transform zurueck. Passiert im Test, wenn das
-	# Reset des Streamers den Ziel-Root waehrend des Spawns zuruecksetzt.
-	if prop.is_inside_tree():
-		prop.global_position = pos
-	else:
-		prop.position = pos
-	if kind["id"] == &"canister":
-		_make_interactive(prop)
-	return prop
+	return ChunkPropSpawner.spawn_prop(kind, pos, parent, player)
 
 
 const NPC_CULL_DISTANCE: float = 55.0
@@ -1077,6 +1057,23 @@ func _spawn_npcs() -> void:
 		npc.died.connect(_on_actor_died)
 
 
+func play_cutscene(cutscene_id: String = "alex_intro") -> bool:
+	if cutscene_director == null:
+		return false
+	return cutscene_director.play_cutscene_id(cutscene_id)
+
+
+func play_mission_cutscene(mission: Dictionary = {}) -> bool:
+	if cutscene_director == null:
+		return false
+	var target_m: Dictionary = mission
+	if target_m.is_empty() and missions != null and not missions.active_mission.is_empty():
+		target_m = missions.active_mission
+	if target_m.is_empty():
+		return cutscene_director.play_cutscene_id("alex_intro")
+	return cutscene_director.play_for_mission(target_m)
+
+
 func _on_actor_died(actor: HumanoidActor) -> void:
 	if missions != null:
 		missions.report_event("kill_count", 1)
@@ -1121,9 +1118,32 @@ func _on_money_changed(amount: int) -> void:
 	missions.report_event("earn_money", delta)
 
 
+func _on_safehouse_bed_used(_by: Node3D, sh_id: String) -> void:
+	var res: Dictionary = GameState.rest_in_safehouse(sh_id, player)
+	if hud != null:
+		hud.show_toast(String(res.get("reason", "Ausgeruht & verarztet.")), 2.5)
+	AudioDirector.play_ui(&"ui_confirm", 0.45)
+
+
+func _on_wardrobe_interact(_by: Node3D) -> void:
+	if hud != null:
+		hud.open_wardrobe_menu()
+
+
+func _on_spaeti_counter_used(_by: Node3D, fence_id: String) -> void:
+	if hud != null:
+		hud.open_fence_menu(fence_id)
+
+
+func _on_poi_shop_used(_by: Node3D, title: String, kind: String) -> void:
+	if hud != null:
+		hud.open_poi_shop(title, kind)
+
+
 func _on_player_died() -> void:
 	if hud != null:
 		hud.set_hp(100.0)
+		hud.show_toast("Notaufnahme: 35% Strassenware konfisziert (Versteck sicher)", 3.0)
 
 
 ## Headless/CI-Helfer: Welt ohne Input/Zeit simulieren.

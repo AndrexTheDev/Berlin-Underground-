@@ -314,9 +314,9 @@ func _build_entrance_light(body: StaticBody3D, size: Vector3,
 ## Innenraum: Böden, Wände, Decken als Meshes UND Kollision, dazu die Lichter.
 func _build_interior(body: StaticBody3D, space: InteriorSpace,
 		venue: Dictionary, origin: Vector3) -> void:
-	var _vid: String = String(venue.get("id", ""))
-	_interior_origins[_vid] = origin
-	_interiors[_vid] = {"space": space, "center": origin, "venue": venue}
+	var vid: String = String(venue.get("id", ""))
+	_interior_origins[vid] = origin
+	_interiors[vid] = {"space": space, "center": origin, "venue": venue}
 	var wall_mat := _interior_material()
 	for entry: Dictionary in space.boxes():
 		var mn: Vector3 = entry["min"]
@@ -570,19 +570,23 @@ func _door_height() -> float:
 ## Farbe je Venue: aus der echten Lichtstimmung, nicht zufällig.
 ## Berghain = kaltes Blaugrau (Beton, kein Licht), KitKat = Rot, Kater = warmes
 ## Holz/Gelb, Sisyphos = warmes Orange, about blank = Violett.
+const VENUE_COLORS: Dictionary = {
+	"berghain": Color(0.42, 0.48, 0.58),
+	"tresor": Color(0.30, 0.55, 0.85),
+	"kitkat": Color(0.85, 0.15, 0.28),
+	"kater": Color(0.95, 0.68, 0.25),
+	"sisyphos": Color(0.95, 0.50, 0.18),
+	"renate": Color(0.72, 0.35, 0.80),
+	"aboutblank": Color(0.55, 0.30, 0.85),
+	"watergate": Color(0.25, 0.30, 0.35),
+	"ritterbutzke": Color(0.35, 0.75, 0.45),
+	"cdv": Color(0.55, 0.80, 0.60),
+}
+
+
 func _venue_color(venue: Dictionary) -> Color:
-	match String(venue.get("id", "")):
-		"berghain": return Color(0.42, 0.48, 0.58)
-		"tresor": return Color(0.30, 0.55, 0.85)
-		"kitkat": return Color(0.85, 0.15, 0.28)
-		"kater": return Color(0.95, 0.68, 0.25)
-		"sisyphos": return Color(0.95, 0.50, 0.18)
-		"renate": return Color(0.72, 0.35, 0.80)
-		"aboutblank": return Color(0.55, 0.30, 0.85)
-		"watergate": return Color(0.25, 0.30, 0.35)   # geschlossen = grau
-		"ritterbutzke": return Color(0.35, 0.75, 0.45)
-		"cdv": return Color(0.55, 0.80, 0.60)
-		_: return Color(0.80, 0.78, 0.70)
+	var vid: String = String(venue.get("id", ""))
+	return VENUE_COLORS.get(vid, Color(0.80, 0.78, 0.70)) as Color
 
 
 func _random_neon_color(seed_i: int) -> Color:

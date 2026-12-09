@@ -121,6 +121,7 @@ func release(thrown: bool) -> void:
 		# fester Impuls. So fliegt eine leichte Kiste weit und ein Fass traeger,
 		# ohne dass die Wurfweite mit der Masse explodiert.
 		var target_speed: float = throw_speed * clampf(14.0 / maxf(prop.mass, 1.0), 0.45, 1.4)
+		prop.set_meta(&"thrown_by", _owner_body)
 		prop.launch(dir * prop.mass * target_speed)
 	if prop.thrown_by_player.is_connected(_on_prop_thrown):
 		prop.thrown_by_player.disconnect(_on_prop_thrown)

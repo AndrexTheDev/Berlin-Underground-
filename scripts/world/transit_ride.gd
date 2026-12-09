@@ -231,6 +231,41 @@ func _station_now() -> Dictionary:
 	return stops[stop_index]
 
 
+func _station_label(st: Dictionary, idx: int) -> String:
+	if st.is_empty():
+		return "Station"
+	var custom: String = String(st.get("name", ""))
+	if not custom.is_empty():
+		return custom
+	var c: Vector2 = st.get("center", Vector2.ZERO)
+	var dist: String = "Berlin"
+	if GameState.factions != null:
+		dist = GameState.factions.district_at(Vector3(c.x, 0.0, c.y)).capitalize()
+	return "%s Halt %d" % [dist, maxi(idx + 1, 1)]
+
+
+func current_station_name() -> String:
+	return _station_label(_station_now(), stop_index)
+
+
+func next_station_name() -> String:
+	var stops: Array = lines.get(current_line, [])
+	if stops.is_empty():
+		return "Endstation"
+	var nxt: int = next_stop()
+	if nxt < 0 or nxt >= stops.size():
+		return "Endstation"
+	return _station_label(stops[nxt] as Dictionary, nxt)
+
+
+func status_line() -> String:
+	var l_txt: String = current_line if not current_line.is_empty() else "U-Bahn"
+	var cur_n: String = current_station_name()
+	var nxt_n: String = next_station_name()
+	var st_txt: String = "%.0f km/h" % (speed * 3.6) if state == "moving" else "Halt %.0fs" % maxf(dwell_left, 0.0)
+	return "U-Bahn %s: %s -> %s (%s)  [F] Aussteigen" % [l_txt, cur_n, nxt_n, st_txt]
+
+
 func _nearest_station_on(line: String, pos: Vector3) -> Dictionary:
 	if not lines.has(line):
 		return {}
@@ -328,6 +363,7 @@ func _advance(delta: float) -> void:
 		stop_index = _target_index
 		state = "dwell"
 		dwell_left = DWELL
+		GameState.record_stat("transit_stops_ridden", 1)
 		arrived.emit(_station_now())
 		return
 	var t: float = clampf(_travelled / maxf(_segment, 0.001), 0.0, 1.0)
@@ -344,25 +380,21 @@ func _build_car() -> void:
 	_car = Node3D.new()
 	_car.name = "Car"
 	add_child(_car)
-	var gelb := Color(0.92, 0.75, 0.13)     # BVG-Gelb
-	var dunkel := Color(0.10, 0.11, 0.13)
-	var glas := Color(0.22, 0.32, 0.38, 0.55)
-	_box(_car, Vector3(CAR_HALF_WIDTH * 2, CAR_HEIGHT, CAR_HALF_LENGTH * 2),
-		Vector3(0, CAR_HEIGHT * 0.5, 0), gelb)
-	# Dach in Dunkelgrau, leicht ueberstehend.
-	_box(_car, Vector3(CAR_HALF_WIDTH * 2.1, 0.18, CAR_HALF_LENGTH * 2.05),
-		Vector3(0, CAR_HEIGHT + 0.09, 0), dunkel)
-	# Fensterband beidseitig: ein durchgehender Streifen statt Einzelfenster.
-	for side: float in [-1.0, 1.0]:
-		_box(_car, Vector3(0.06, 0.85, CABIN_LENGTH),
-			Vector3(side * (CAR_HALF_WIDTH + 0.02), CAR_HEIGHT * 0.68, 0), glas)
-	# Tueren: zwei je Seite, dunkel abgesetzt.
-	for side: float in [-1.0, 1.0]:
-		for z: float in [-4.0, 4.0]:
-			_box(_car, Vector3(0.05, 1.9, 1.5),
-				Vector3(side * (CAR_HALF_WIDTH + 0.03), 0.95, z), dunkel)
-	# Frontscheinwerfer und Ruecklicht: der Spieler sieht im Tunnel, dass ein
-	# Zug da ist, bevor er einsteigt.
+	if not _build_train_models():
+		var gelb := Color(0.92, 0.75, 0.13)     # BVG-Gelb
+		var dunkel := Color(0.10, 0.11, 0.13)
+		var glas := Color(0.22, 0.32, 0.38, 0.55)
+		_box(_car, Vector3(CAR_HALF_WIDTH * 2, CAR_HEIGHT, CAR_HALF_LENGTH * 2),
+			Vector3(0, CAR_HEIGHT * 0.5, 0), gelb)
+		_box(_car, Vector3(CAR_HALF_WIDTH * 2.1, 0.18, CAR_HALF_LENGTH * 2.05),
+			Vector3(0, CAR_HEIGHT + 0.09, 0), dunkel)
+		for side: float in [-1.0, 1.0]:
+			_box(_car, Vector3(0.06, 0.85, CABIN_LENGTH),
+				Vector3(side * (CAR_HALF_WIDTH + 0.02), CAR_HEIGHT * 0.68, 0), glas)
+		for side: float in [-1.0, 1.0]:
+			for z: float in [-4.0, 4.0]:
+				_box(_car, Vector3(0.05, 1.9, 1.5),
+					Vector3(side * (CAR_HALF_WIDTH + 0.03), 0.95, z), dunkel)
 	for side: float in [-1.0, 1.0]:
 		_box(_car, Vector3(0.5, 0.22, 0.1),
 			Vector3(side * 0.8, 0.9, -CAR_HALF_LENGTH - 0.05), Color(1, 0.96, 0.85))
@@ -374,6 +406,46 @@ func _build_car() -> void:
 	light.omni_range = 18.0
 	light.position = Vector3(0, CAR_HEIGHT * 0.9, 0)
 	_car.add_child(light)
+
+
+func _build_train_models() -> bool:
+	const PATH_A := "res://assets/vehicles/train/train-electric-city-a.glb"
+	const PATH_B := "res://assets/vehicles/train/train-electric-city-b.glb"
+	if not ResourceLoader.exists(PATH_A) or not ResourceLoader.exists(PATH_B):
+		return false
+	var ps_a: PackedScene = load(PATH_A) as PackedScene
+	var ps_b: PackedScene = load(PATH_B) as PackedScene
+	if ps_a == null or ps_b == null:
+		return false
+	var slots: Array = [
+		[ps_a, Vector3(0.0, 0.0, -4.75), 0.0],
+		[ps_b, Vector3(0.0, 0.0, 0.0), 0.0],
+		[ps_a, Vector3(0.0, 0.0, 4.75), PI],
+	]
+	var tex: Texture2D = load("res://assets/vehicles/train/Textures/colormap.png") as Texture2D
+	for entry: Array in slots:
+		var inst: Node3D = (entry[0] as PackedScene).instantiate() as Node3D
+		if inst == null:
+			return false
+		inst.scale = Vector3(1.28, 1.42, 1.88)
+		inst.position = entry[1] as Vector3
+		inst.rotation.y = float(entry[2])
+		if tex != null:
+			for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+				if mi.mesh == null:
+					continue
+				for s in mi.mesh.get_surface_count():
+					var mat: Material = mi.get_active_material(s)
+					if mat is StandardMaterial3D and (mat as StandardMaterial3D).albedo_texture == null:
+						var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						dup.albedo_texture = tex
+						if dup.normal_texture == null:
+							dup.normal_enabled = true
+							dup.normal_texture = ProceduralTextures.panel_normal(64)
+							dup.normal_scale = 0.24
+						mi.set_surface_override_material(s, dup)
+		_car.add_child(inst)
+	return true
 
 
 func _box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> void:

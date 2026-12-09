@@ -119,6 +119,20 @@ func _build_park(park: Dictionary) -> void:
 	if build_lighting:
 		_build_lighting(root, park)
 	_build_ground_collision(root, park)
+	if build_vegetation:
+		var spot_x: float = clampf(_rng.randf_range(-18.0, 18.0), -25.0, 25.0)
+		var spot_z: float = clampf(_rng.randf_range(-18.0, 18.0), -25.0, 25.0)
+		var local_y: float = BerlinGeo.elevation(center.x + spot_x, center.z + spot_z)
+		if kind == "freiflaeche" or kind == "stadtplatz":
+			WorldLandmarksBuilder.build_skate_ramp(root, Vector3(spot_x, local_y, spot_z), _rng.randf_range(0.0, TAU))
+		elif ha >= 1.5 and not WorldBuilder.is_river(center.x + spot_x, center.z + spot_z):
+			WorldLandmarksBuilder.build_treehouse_at(root, Vector3(spot_x, local_y, spot_z), _rng.randf_range(0.0, TAU))
+		var pid: String = String(park.get("id", ""))
+		if (kind == "stadtpark" or kind == "uferpark") and not WorldBuilder.is_river(center.x - spot_x, center.z + 14.0) \
+				and (pid.contains("tiergarten") or pid.contains("mauer") or pid.contains("treptow") or pid.contains("friedrichs") or pid.contains("goerlitz") or (parks.size() % 3 == 0)):
+			var pg_y: float = BerlinGeo.elevation(center.x - spot_x, center.z + 14.0)
+			PlaygroundBuilder.build_playground_into(
+				root, Vector3(-spot_x, pg_y, 14.0), _rng.randf_range(-0.6, 0.6), pid)
 
 
 ## Terrain aus dem Parkumriss. Bewusst mit Hoehen: der Viktoriapark hat 66 m
@@ -249,35 +263,13 @@ func _build_vegetation(root: Node3D, park: Dictionary, outline: Array,
 	if ziel <= 0:
 		return
 	var center := Vector3(float(park["center_x"]), 0.0, float(park["center_z"]))
-	var trunks := MultiMesh.new()
-	trunks.transform_format = MultiMesh.TRANSFORM_3D
-	trunks.use_colors = true
-	# Stamm: 10 statt 6 Segmente. Bei 0.42 m Radius ist ein Sechseck mit
-	# 0.44-m-Kanten deutlich kantig, und Parkbaeume stehen oft in der
-	# Nahsicht (die Krone schattet auf den Weg, an dem der Spieler laeuft).
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.28
-	trunk.bottom_radius = 0.42
-	trunk.height = 9.0
-	trunk.radial_segments = 10
-	trunk.rings = 2
-	trunks.mesh = trunk
-	var crowns := MultiMesh.new()
-	crowns.transform_format = MultiMesh.TRANSFORM_3D
-	crowns.use_colors = true
-	# Krone: 12 x 6 statt 8 x 4. Eine 8.4-m-Kugel aus 8 Segmenten hat Facetten
-	# von ueber einem Meter — aus der Naehe sieht das nach einem Ballon aus,
-	# nicht nach einer Baumkrone. 12 x 6 kostet das 2,4-fache an Dreiecken
-	# (144 statt 60 je Baum) und ist der Punkt, an dem Parkbaeume glaubwuerdig
-	# werden.
-	var crown := SphereMesh.new()
-	crown.radius = 4.2
-	crown.height = 7.5
-	crown.radial_segments = 12
-	crown.rings = 6
-	crowns.mesh = crown
 	var gesetzt: int = 0
 	var versuche: int = 0
+	var tree_a_xfs: Array[Transform3D] = []
+	var tree_b_xfs: Array[Transform3D] = []
+	var tree_c_xfs: Array[Transform3D] = []
+	var shrub_xforms: Array[Transform3D] = []
+	var flower_xforms: Array[Transform3D] = []
 	while gesetzt < ziel and versuche < ziel * 6:
 		versuche += 1
 		var px: float = _rng.randf_range(minp.x, maxp.x)
@@ -287,32 +279,41 @@ func _build_vegetation(root: Node3D, park: Dictionary, outline: Array,
 		if BerlinGeo.is_water(px, pz):
 			continue
 		var hoehe: float = BerlinGeo.elevation(px, pz)
-		var sc: float = _rng.randf_range(0.75, 1.45)
-		var t := Transform3D()
-		t.origin = Vector3(px - center.x, hoehe + 4.5 * sc, pz - center.z)
-		t = t.rotated(Vector3.UP, _rng.randf() * TAU)
-		t = t.scaled(Vector3(sc, sc, sc))
-		trunks.set_instance_count(gesetzt + 1)
-		trunks.set_instance_transform(gesetzt, t)
-		trunks.set_instance_color(gesetzt, _bark_color())
-		var k := Transform3D()
-		k.origin = Vector3(px - center.x, hoehe + 10.5 * sc, pz - center.z)
-		k = k.scaled(Vector3(sc, sc, sc))
-		crowns.set_instance_count(gesetzt + 1)
-		crowns.set_instance_transform(gesetzt, k)
-		crowns.set_instance_color(gesetzt, _leaf_color())
+		var sc: float = _rng.randf_range(0.75, 1.38)
+		var base_xf := Transform3D(Basis.IDENTITY.rotated(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * sc),
+			Vector3(px - center.x, hoehe, pz - center.z))
+		var pick: int = gesetzt % 3
+		if pick == 0:
+			tree_a_xfs.append(base_xf)
+		elif pick == 1:
+			tree_b_xfs.append(base_xf)
+		else:
+			tree_c_xfs.append(base_xf)
+		if kind != "freiflaeche" and (gesetzt % 4) == 0 and shrub_xforms.size() < 160:
+			shrub_xforms.append(Transform3D(Basis.IDENTITY.rotated(Vector3.UP, _rng.randf() * TAU),
+				Vector3(px - center.x + 1.8, hoehe, pz - center.z + 1.2)))
+		elif (gesetzt % 5) == 0 and flower_xforms.size() < 140:
+			flower_xforms.append(Transform3D(Basis.IDENTITY.rotated(Vector3.UP, _rng.randf() * TAU),
+				Vector3(px - center.x - 1.4, hoehe, pz - center.z - 1.1)))
 		gesetzt += 1
 	trees += gesetzt
-	var mi := MultiMeshInstance3D.new()
-	mi.name = "Trees"
-	mi.multimesh = trunks
-	mi.material_override = _bark_material()
-	root.add_child(mi)
-	var ki := MultiMeshInstance3D.new()
-	ki.name = "Crowns"
-	ki.multimesh = crowns
-	ki.material_override = _leaf_material()
-	root.add_child(ki)
+	var mesh_a: Mesh = BrandenburgBuilder.veg_mesh("park_common", "CommonTree_1.glb", 11.2)
+	var mesh_b: Mesh = BrandenburgBuilder.veg_mesh("park_birch", "BirchTree_1.glb", 11.8)
+	var mesh_c: Mesh = BrandenburgBuilder.veg_mesh(
+		"park_willow" if kind == "uferpark" else "park_pine",
+		"Willow_1.glb" if kind == "uferpark" else "PineTree_1.glb", 12.6)
+	BrandenburgBuilder.add_multimesh(root, "Trees", mesh_a, tree_a_xfs)
+	BrandenburgBuilder.add_multimesh(root, "TreesBirch", mesh_b, tree_b_xfs)
+	BrandenburgBuilder.add_multimesh(root, "TreesSpecial", mesh_c, tree_c_xfs)
+	if not shrub_xforms.is_empty():
+		var shrub_mesh: Mesh = BrandenburgBuilder.veg_mesh("park_bush1", "Bush_1.glb", 1.75)
+		if shrub_mesh == null:
+			shrub_mesh = StreetFurniture.bake_glb(
+				"res://assets/props/grass-trees.glb", 2.2, "park_shrub_glb")
+		BrandenburgBuilder.add_multimesh(root, "ParkShrubs", shrub_mesh, shrub_xforms, 180.0)
+	if not flower_xforms.is_empty():
+		var fl_mesh: Mesh = BrandenburgBuilder.veg_mesh("park_flowers", "Flowers.glb", 0.72)
+		BrandenburgBuilder.add_multimesh(root, "ParkMeadow", fl_mesh, flower_xforms, 140.0)
 
 
 ## Gewaesser im Park (Neuer See im Tiergarten, Karpfenteich in Treptow).
@@ -332,6 +333,15 @@ func _build_water(root: Node3D, park: Dictionary) -> void:
 	mi.position = Vector3(0.0, 0.04, 0.0)
 	mi.material_override = _water_material()
 	root.add_child(mi)
+	var lily_mesh: Mesh = BrandenburgBuilder.veg_mesh("park_lilypad", "Lilypad.glb", 0.22)
+	if lily_mesh != null:
+		var lxfs: Array[Transform3D] = []
+		for i: int in range(mini(14, int(radius * 0.35))):
+			var ang: float = float(i) * 0.85
+			var r_off: float = radius * (0.25 + 0.55 * fmod(float(i) * 0.37, 1.0))
+			lxfs.append(Transform3D(Basis.IDENTITY.rotated(Vector3.UP, ang),
+				Vector3(cos(ang) * r_off, 0.09, sin(ang) * r_off)))
+		BrandenburgBuilder.add_multimesh(root, "ParkLilypads", lily_mesh, lxfs, 140.0)
 
 
 ## Parkbeleuchtung & Baenke: echte Laternen und Parkbaenke entlang der Wege.
@@ -384,6 +394,31 @@ func _build_lighting(root: Node3D, park: Dictionary) -> void:
 		bmi.multimesh = b_mm
 		bmi.material_override = _vertex_wood_material()
 		root.add_child(bmi)
+	var kind_str: String = String(park.get("kind", ""))
+	var water_raw: Variant = park.get("water", {})
+	var has_water: bool = water_raw is Dictionary and not (water_raw as Dictionary).is_empty()
+	if not has_water and kind_str in ["stadtplatz", "volkspark", "stadtpark"]:
+		var fmesh: Mesh = StreetFurniture.bake_glb(
+			"res://assets/props/pavement-fountain.glb", 2.2, "park_fountain_glb")
+		if fmesh != null:
+			var cy: float = BerlinGeo.elevation(float(park["center_x"]), float(park["center_z"]))
+			var fbody := StaticBody3D.new()
+			fbody.name = "ParkFountain"
+			fbody.collision_layer = 1
+			fbody.collision_mask = 0
+			fbody.position = Vector3(0.0, cy, 0.0)
+			var fmi := MeshInstance3D.new()
+			fmi.mesh = fmesh
+			fmi.material_override = _vertex_metal_material()
+			fbody.add_child(fmi)
+			var fcs := CollisionShape3D.new()
+			var fcyl := CylinderShape3D.new()
+			fcyl.radius = 1.4
+			fcyl.height = 2.0
+			fcs.shape = fcyl
+			fcs.position = Vector3(0.0, 1.0, 0.0)
+			fbody.add_child(fcs)
+			root.add_child(fbody)
 	# EIN Licht statt 24: Godot rendert nur 8 gleichzeitig, 24 unsichtbare
 	# waeren eine Luege im Code.
 	var light := OmniLight3D.new()

@@ -364,6 +364,34 @@ func play(clip_id: String) -> bool:
 	return true
 
 
+## Direkten Clip-Namen aus AnimationLibrary_Godot_Standard.gltf abspielen
+## (inkl. bisher ungenutzter Clips wie Sitting_Idle_Loop, Pistol_Aim_Up, Push_Loop).
+func play_raw_clip(clip_name: String, loop: bool = true) -> bool:
+	if _animationen.is_empty():
+		return false
+	var anim: Animation = _animationen.get(clip_name, null) as Animation
+	if anim == null and clip_name.ends_with("_Loop"):
+		anim = _animationen.get(clip_name.substr(0, clip_name.length() - 5), null) as Animation
+	if anim == null:
+		return false
+	_animation = anim
+	_clip_id = clip_name
+	_length = maxf(anim.length, 0.01)
+	_loop = loop
+	_phase = 0.0
+	_read_tracks(anim)
+	_fuss_ruhe_aus_anim(anim)
+	return true
+
+
+func has_raw_clip(clip_name: String) -> bool:
+	if _animationen.has(clip_name):
+		return true
+	if clip_name.ends_with("_Loop"):
+		return _animationen.has(clip_name.substr(0, clip_name.length() - 5))
+	return false
+
+
 ## Nur die relevanten Spuren einlesen (13 statt 53) — Spart Arbeit pro Wechsel
 ## und blendet Fingerspuren aus, fuer die das Projektskelett keine Knochen hat.
 func _read_tracks(anim: Animation) -> void:

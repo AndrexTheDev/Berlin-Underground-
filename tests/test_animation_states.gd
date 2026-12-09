@@ -232,12 +232,20 @@ func test_npc_skelett_bewegt_sich_wirklich() -> void:
 	assert_gt(npcs.size(), 0, "NPCs sind da")
 	var bewegt: int = 0
 	for n: Node in npcs:
+		if not is_instance_valid(n):
+			continue
 		var a: HumanoidActor = n as HumanoidActor
+		if a == null or not is_instance_valid(a):
+			continue
 		var sk: Skeleton3D = a.get("skeleton") as Skeleton3D
+		if sk == null:
+			continue
 		var idx: int = sk.find_bone("thigh_l")
 		var vorher: Quaternion = sk.get_bone_pose_rotation(idx)
 		for i in 12:
 			await get_tree().physics_frame
+		if not is_instance_valid(a) or not is_instance_valid(sk):
+			continue
 		var nachher: Quaternion = sk.get_bone_pose_rotation(idx)
 		if vorher.angle_to(nachher) > 0.01:
 			bewegt += 1

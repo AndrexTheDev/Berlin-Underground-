@@ -66,6 +66,22 @@ func setup(p: Node3D, root: Node3D) -> void:
 	actor_root = root
 
 
+func effective_cost() -> int:
+	if player == null or not is_instance_valid(player) or GameState.factions == null:
+		return COST
+	var fid: String = GameState.factions.controlling_faction_at(player.global_position)
+	if fid.is_empty():
+		return COST
+	var tags: Array[String] = GameState.wardrobe.milieu_tags() if GameState.wardrobe != null else []
+	match GameState.factions.tier_of(fid, tags):
+		"allied":
+			return int(roundf(float(COST) * 0.65))
+		"respected":
+			return int(roundf(float(COST) * 0.80))
+		_:
+			return COST
+
+
 ## Kann der Spieler gerade rekrutieren? Gibt einen Grund als String zurueck
 ## ("" = ja, sonst die Absage fuer das HUD).
 func recruit_blocker() -> String:
@@ -73,8 +89,9 @@ func recruit_blocker() -> String:
 		return "Kein Spieler"
 	if members.size() >= MAX_MEMBERS:
 		return "Gang ist voll (%d/%d)" % [members.size(), MAX_MEMBERS]
-	if GameState.money < COST:
-		return "Zu wenig Geld (%d EUR noetig)" % COST
+	var price: int = effective_cost()
+	if GameState.money < price:
+		return "Zu wenig Geld (%d EUR noetig)" % price
 	return ""
 
 
@@ -83,7 +100,8 @@ func recruit_blocker() -> String:
 func recruit() -> bool:
 	if not recruit_blocker().is_empty():
 		return false
-	if not GameState.try_spend(COST):
+	var price: int = effective_cost()
+	if not GameState.try_spend(price):
 		return false
 	var actor := _spawn_member_actor()
 	if actor == null:
@@ -92,11 +110,14 @@ func recruit() -> bool:
 		"name": NAMES[_name_index % NAMES.size()],
 		"actor": actor,
 		"kills": 0,
-		"cost": COST,
+		"cost": price,
 	}
 	_name_index += 1
 	members.append(entry)
 	actor.died.connect(_on_member_died.bind(entry))
+	AudioDirector.play_at(&"gang_recruit", actor.global_position, 0.65, 1.0)
+	actor.play_action("handshake_deal", 2.0, false)
+	actor.speak_simlish("greet", 2.2)
 	member_recruited.emit(entry)
 	roster_changed.emit(members.size())
 	return true
@@ -237,6 +258,7 @@ func _spawn_member_actor() -> HumanoidActor:
 	actor.body_tint = Color(0.18, 0.30, 0.42).lerp(Color(0.42, 0.16, 0.20),
 		float(_name_index % 3) / 2.0)
 	actor.walk_speed = 3.4
+	actor.set_meta(&"gang_member", true)
 	root.add_child(actor)
 	var slot: Vector3 = _slot_position(members.size())
 	actor.global_position = slot + Vector3(0, 1.0, 0)

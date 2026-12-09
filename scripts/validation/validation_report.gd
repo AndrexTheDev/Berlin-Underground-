@@ -211,21 +211,20 @@ func to_json(meta: Dictionary = {}) -> String:
 ## Macht einen Messwert JSON-tauglich. Godot-Typen wie Vector3, StringName und
 ## Node-Referenzen wuerden `JSON.stringify` sonst stillschweigend verwerfen.
 func _json_safe(v: Variant) -> Variant:
+	var result: Variant = str(v)
 	if v is Vector3:
 		var v3: Vector3 = v
-		return [v3.x, v3.y, v3.z]
-	if v is Vector2:
+		result = [v3.x, v3.y, v3.z]
+	elif v is Vector2:
 		var v2: Vector2 = v
-		return [v2.x, v2.y]
-	if v is Vector2i:
+		result = [v2.x, v2.y]
+	elif v is Vector2i:
 		var v2i: Vector2i = v
-		return [v2i.x, v2i.y]
-	if v is StringName:
-		return String(v)
-	if v is Node:
-		return String((v as Node).name)
-	if v is Array or v is Dictionary:
-		return v
-	if v is int or v is float or v is bool or v is String:
-		return v
-	return str(v)
+		result = [v2i.x, v2i.y]
+	elif v is StringName:
+		result = String(v)
+	elif v is Node:
+		result = String((v as Node).name)
+	elif v is Array or v is Dictionary or v is int or v is float or v is bool or v is String:
+		result = v
+	return result

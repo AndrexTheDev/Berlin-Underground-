@@ -1,0 +1,282 @@
+{
+  "version": 2,
+  "note": "Ab-18 Substanzen (Tabak, Alkohol, Cannabis, Kokain, Ecstasy, Pep, Benzo) inkl. Animations-, Sound- und Shader-Parametern sowie Heilmittel.",
+  "substances": [
+    {
+      "id": "tobacco_cigarette",
+      "name": "Kippe / Tabak-Schachtel",
+      "category": "tobacco",
+      "price_eur": 8,
+      "anim": "smoke_cigarette",
+      "sound": "lighter_flick",
+      "inhale_sound": "smoke_inhale",
+      "cough_chance": 0.22,
+      "smoke_puff": true,
+      "onset_sec": 1.0,
+      "peak_sec": 26.0,
+      "comedown_sec": 8.0,
+      "reduce_comedown": 0.14,
+      "stamina_restore": 6.0,
+      "peak_effects": {
+        "speed_mult": 1.0,
+        "melee_damage_mult": 1.0,
+        "stamina_cost_mult": 0.96,
+        "pain_suppression": 0.18,
+        "spread_penalty_deg": -0.35,
+        "shader_chroma": 0.08,
+        "shader_vignette": 0.10,
+        "fov_delta": 0.0
+      }
+    },
+    {
+      "id": "cannabis_joint",
+      "name": "Kiez-Joint (Cannabis)",
+      "category": "cannabis",
+      "price_eur": 15,
+      "anim": "smoke_joint",
+      "sound": "lighter_flick",
+      "inhale_sound": "smoke_inhale",
+      "cough_chance": 0.34,
+      "smoke_puff": true,
+      "onset_sec": 1.8,
+      "peak_sec": 48.0,
+      "comedown_sec": 16.0,
+      "peak_effects": {
+        "speed_mult": 0.94,
+        "melee_damage_mult": 0.98,
+        "stamina_cost_mult": 0.92,
+        "pain_suppression": 0.38,
+        "spread_penalty_deg": -0.55,
+        "shader_chroma": 0.45,
+        "shader_vignette": 0.24,
+        "fov_delta": -2.5
+      },
+      "comedown_effects": {
+        "speed_mult": 0.95,
+        "stamina_regen_mult": 0.85,
+        "shader_desat": 0.12
+      }
+    },
+    {
+      "id": "cocaine_line",
+      "name": "Koka-Tütchen (Kokain)",
+      "category": "stimulant",
+      "price_eur": 65,
+      "anim": "snort_cocaine",
+      "sound": "snort_inhale",
+      "cough_chance": 0.08,
+      "smoke_puff": false,
+      "onset_sec": 0.8,
+      "peak_sec": 38.0,
+      "comedown_sec": 28.0,
+      "stamina_restore": 55.0,
+      "peak_effects": {
+        "speed_mult": 1.22,
+        "melee_damage_mult": 1.38,
+        "stamina_cost_mult": 0.35,
+        "pain_suppression": 0.62,
+        "spread_penalty_deg": 2.4,
+        "shader_chroma": 0.68,
+        "shader_vignette": 0.28,
+        "fov_delta": 7.5
+      },
+      "comedown_effects": {
+        "speed_mult": 0.86,
+        "stamina_regen_mult": 0.52,
+        "shader_desat": 0.45
+      }
+    },
+    {
+      "id": "ecstasy_pill",
+      "name": "Berliner Neon-Ecstasy (MDMA)",
+      "category": "ecstasy",
+      "price_eur": 28,
+      "anim": "swallow_pill",
+      "sound": "pill_swallow",
+      "cough_chance": 0.0,
+      "smoke_puff": false,
+      "onset_sec": 2.2,
+      "peak_sec": 44.0,
+      "comedown_sec": 24.0,
+      "stamina_restore": 32.0,
+      "peak_effects": {
+        "speed_mult": 1.12,
+        "melee_damage_mult": 1.18,
+        "stamina_cost_mult": 0.48,
+        "pain_suppression": 0.42,
+        "spread_penalty_deg": 2.2,
+        "shader_chroma": 0.92,
+        "shader_vignette": 0.36,
+        "fov_delta": 5.0
+      },
+      "comedown_effects": {
+        "speed_mult": 0.89,
+        "stamina_regen_mult": 0.58,
+        "shader_desat": 0.38
+      }
+    },
+    {
+      "id": "vodka_shot",
+      "name": "Flachmann Korn / Wodka",
+      "category": "alcohol_party",
+      "price_eur": 9,
+      "anim": "drink_alcohol",
+      "sound": "bottle_uncork",
+      "inhale_sound": "drink_gulp",
+      "cough_chance": 0.14,
+      "smoke_puff": false,
+      "onset_sec": 1.2,
+      "peak_sec": 34.0,
+      "comedown_sec": 18.0,
+      "peak_effects": {
+        "speed_mult": 0.92,
+        "melee_damage_mult": 1.16,
+        "stamina_cost_mult": 0.88,
+        "pain_suppression": 0.34,
+        "spread_penalty_deg": 2.6,
+        "shader_chroma": 0.62,
+        "shader_vignette": 0.32,
+        "fov_delta": 2.5
+      },
+      "comedown_effects": {
+        "speed_mult": 0.90,
+        "stamina_regen_mult": 0.68,
+        "shader_desat": 0.28
+      }
+    },
+    {
+      "id": "speed_pep",
+      "name": "Berliner Pep (Stimulans)",
+      "category": "stimulant",
+      "price_eur": 35,
+      "anim": "snort_cocaine",
+      "sound": "snort_inhale",
+      "onset_sec": 2.0,
+      "peak_sec": 42.0,
+      "comedown_sec": 24.0,
+      "peak_effects": {
+        "speed_mult": 1.18,
+        "melee_damage_mult": 1.30,
+        "stamina_cost_mult": 0.45,
+        "pain_suppression": 0.45,
+        "spread_penalty_deg": 2.2,
+        "shader_chroma": 0.55,
+        "shader_vignette": 0.25,
+        "fov_delta": 6.0
+      },
+      "comedown_effects": {
+        "speed_mult": 0.90,
+        "stamina_regen_mult": 0.60,
+        "shader_desat": 0.35
+      }
+    },
+    {
+      "id": "benzo_downer",
+      "name": "Beruhigungspillen (Downer)",
+      "category": "downer",
+      "price_eur": 30,
+      "anim": "swallow_pill",
+      "sound": "pill_swallow",
+      "onset_sec": 3.0,
+      "peak_sec": 45.0,
+      "comedown_sec": 18.0,
+      "peak_effects": {
+        "speed_mult": 0.94,
+        "melee_damage_mult": 0.95,
+        "stamina_cost_mult": 0.85,
+        "pain_suppression": 0.65,
+        "spread_penalty_deg": -0.4,
+        "shader_chroma": 0.15,
+        "shader_vignette": 0.45,
+        "fov_delta": -4.0
+      },
+      "comedown_effects": {
+        "speed_mult": 0.88,
+        "stamina_regen_mult": 0.70,
+        "shader_desat": 0.25
+      }
+    },
+    {
+      "id": "party_pill",
+      "name": "Club-Pille (Ecstasy/Party)",
+      "category": "ecstasy",
+      "price_eur": 25,
+      "anim": "swallow_pill",
+      "sound": "pill_swallow",
+      "onset_sec": 2.5,
+      "peak_sec": 38.0,
+      "comedown_sec": 22.0,
+      "peak_effects": {
+        "speed_mult": 1.08,
+        "melee_damage_mult": 1.15,
+        "stamina_cost_mult": 0.60,
+        "pain_suppression": 0.35,
+        "spread_penalty_deg": 2.8,
+        "shader_chroma": 0.85,
+        "shader_vignette": 0.35,
+        "fov_delta": 4.0
+      },
+      "comedown_effects": {
+        "speed_mult": 0.92,
+        "stamina_regen_mult": 0.65,
+        "shader_desat": 0.30
+      }
+    },
+    {
+      "id": "beer_spaeti",
+      "name": "Späti-Pils",
+      "category": "alcohol_party",
+      "price_eur": 4,
+      "anim": "drink_alcohol",
+      "sound": "bottle_uncork",
+      "inhale_sound": "drink_gulp",
+      "onset_sec": 1.0,
+      "peak_sec": 16.0,
+      "comedown_sec": 8.0,
+      "peak_effects": {
+        "speed_mult": 0.96,
+        "melee_damage_mult": 1.05,
+        "stamina_cost_mult": 0.95,
+        "pain_suppression": 0.15,
+        "spread_penalty_deg": 1.1,
+        "shader_chroma": 0.22,
+        "shader_vignette": 0.18,
+        "fov_delta": 1.5
+      },
+      "comedown_effects": {
+        "speed_mult": 0.97,
+        "stamina_regen_mult": 0.90,
+        "shader_desat": 0.10
+      }
+    },
+    {
+      "id": "bandage",
+      "name": "Verbandspäckchen",
+      "category": "medical",
+      "price_eur": 40,
+      "anim": "loot_pickup",
+      "sound": "zipper",
+      "heal_hp": 30.0,
+      "stop_bleeding": true,
+      "cure_limp": 0.6,
+      "cure_arm": 0.6,
+      "stamina_restore": 0.0,
+      "reduce_comedown": 0.0
+    },
+    {
+      "id": "spaeti_water",
+      "name": "Elektrolyt / Späti-Wasser",
+      "category": "medical",
+      "price_eur": 12,
+      "anim": "drink_alcohol",
+      "sound": "bottle_uncork",
+      "inhale_sound": "drink_gulp",
+      "heal_hp": 8.0,
+      "stop_bleeding": false,
+      "cure_limp": 0.0,
+      "cure_arm": 0.0,
+      "stamina_restore": 40.0,
+      "reduce_comedown": 0.55
+    }
+  ]
+}

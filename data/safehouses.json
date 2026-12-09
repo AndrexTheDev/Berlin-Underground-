@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "note": "Kaufbare Immobilien als Verstecke (Safehouses) in Berlin.",
+  "safehouses": [
+    {
+      "id": "sh_alex_unterschlupf",
+      "name": "Unterschlupf am Alex",
+      "district": "mitte",
+      "tier": 1,
+      "price_eur": 0,
+      "owned_by_default": true,
+      "world_pos": [-14.0, 0.0, 32.0],
+      "interior_kind": "room",
+      "interior_size": [7.0, 6.0],
+      "max_wanted_hide": 2,
+      "features": ["bed", "wardrobe", "stash", "save_desk"]
+    },
+    {
+      "id": "sh_kreuzberg_keller",
+      "name": "Hinterhof-Garage Oranienstraße",
+      "district": "kreuzberg",
+      "tier": 1,
+      "price_eur": 1400,
+      "owned_by_default": false,
+      "world_pos": [-220.0, 0.0, 1520.0],
+      "interior_kind": "room",
+      "interior_size": [8.0, 7.0],
+      "max_wanted_hide": 3,
+      "features": ["bed", "wardrobe", "stash", "save_desk"]
+    },
+    {
+      "id": "sh_neukoelln_bude",
+      "name": "Hinterhof-Wohnung Sonnenallee",
+      "district": "neukoelln",
+      "tier": 2,
+      "price_eur": 2200,
+      "owned_by_default": false,
+      "world_pos": [1050.0, 0.0, 3100.0],
+      "interior_kind": "room",
+      "interior_size": [10.0, 8.0],
+      "max_wanted_hide": 3,
+      "features": ["bed", "wardrobe", "stash", "save_desk"]
+    },
+    {
+      "id": "sh_friedrichshain_loft",
+      "name": "Altbau-Loft Warschauer Straße",
+      "district": "friedrichshain",
+      "tier": 3,
+      "price_eur": 4200,
+      "owned_by_default": false,
+      "world_pos": [1200.0, 0.0, 480.0],
+      "interior_kind": "two_floor",
+      "interior_size": [12.0, 10.0],
+      "max_wanted_hide": 4,
+      "features": ["bed", "wardrobe", "stash", "save_desk"]
+    }
+  ]
+}

@@ -16,14 +16,20 @@ signal pursuit_started(level: int)
 
 const RANGER_PER_STAR: Array[int] = [0, 1, 1, 2, 3, 4]
 const OFFICERS_PER_STAR: Array[int] = [0, 2, 3, 4, 6, 8]
+const K9_PER_STAR: Array[int] = [0, 0, 0, 1, 1, 2]
+const ROADBLOCKS_PER_STAR: Array[int] = [0, 0, 0, 0, 1, 2]
 const SPAWN_DISTANCE: float = 95.0
 const CONTACT_COOLDOWN: float = 18.0
 const DISMEMBER_CHANCE_PISTOL: float = 0.12
 const DISMEMBER_CHANCE_SHOTGUN: float = 0.8
+const K9_GLB_PATH := "res://assets/characters/animals/Husky.glb"
+const BARRIER_GLB_PATH := "res://assets/props/quaternius/Fence.glb"
 
 var player: Node3D = null
 var officers: Array[HumanoidActor] = []
 var police_cars: Array[VehicleController] = []
+var k9_units: Array[PoliceK9Unit] = []
+var roadblocks: Array[Node3D] = []
 var contact_timer: float = 0.0
 var _spawn_cooldown: float = 0.0
 var _rng := RandomNumberGenerator.new()
@@ -52,6 +58,7 @@ func _process(delta: float) -> void:
 		_spawn_cooldown = 1.5
 		_ensure_strength()
 	_tick_officers(delta)
+	_tick_k9(delta)
 	_tick_cars(delta)
 
 
@@ -66,13 +73,33 @@ func _prune() -> void:
 		if c != null and is_instance_valid(c):
 			kept_cars.append(c)
 	police_cars = kept_cars
+	var kept_k9: Array[PoliceK9Unit] = []
+	for dog: PoliceK9Unit in k9_units:
+		if dog != null and is_instance_valid(dog) and not dog.dead:
+			kept_k9.append(dog)
+	k9_units = kept_k9
+	var kept_rb: Array[Node3D] = []
+	for rb: Node3D in roadblocks:
+		if rb != null and is_instance_valid(rb):
+			kept_rb.append(rb)
+	roadblocks = kept_rb
 
 
 func _update_contact(delta: float) -> void:
 	if _has_sight_on_player():
 		contact_timer = 0.0
 		return
-	contact_timer += delta
+	var speed_mult: float = 1.0
+	if GameState.wardrobe != null:
+		speed_mult += GameState.wardrobe.concealment() * 0.8
+	if GameState.heat != null and GameState.factions != null and GameState.wardrobe != null:
+		var sig: String = GameState.wardrobe.outfit_signature()
+		var dist_name: String = GameState.factions.district_at(player.global_position)
+		if not GameState.heat.wanted_outfit_sig.is_empty() and GameState.heat.wanted_outfit_sig != sig:
+			speed_mult += 0.85
+		if not GameState.heat.last_crime_district.is_empty() and GameState.heat.last_crime_district != dist_name:
+			speed_mult += 0.70
+	contact_timer += delta * speed_mult
 	if contact_timer > CONTACT_COOLDOWN:
 		contact_timer = 0.0
 		GameState.set_wanted(maxi(GameState.wanted_level - 1, 0))
@@ -81,22 +108,36 @@ func _update_contact(delta: float) -> void:
 func _has_sight_on_player() -> bool:
 	if player == null:
 		return false
+	var conceal: float = GameState.wardrobe.concealment() if GameState.wardrobe != null else 0.0
+	var weather_sight: float = 1.0
+	if is_inside_tree():
+		var wn: Node = get_tree().get_first_node_in_group(&"weather_system")
+		if wn != null and wn.has_method("sight_multiplier"):
+			weather_sight = float(wn.call("sight_multiplier"))
+	var sight_limit: float = 45.0 * (1.0 - 0.35 * conceal) * weather_sight
 	for o in officers:
 		if o == null or not is_instance_valid(o) or o.is_dead():
 			continue
-		if o.global_position.distance_to(player.global_position) < 45.0:
+		if o.global_position.distance_to(player.global_position) < sight_limit \
+				and _clear_line_to_player(o.global_position):
 			return true
 	return false
 
 
 func _ensure_strength() -> void:
-	var level: int = GameState.wanted_level
+	var level: int = clampi(GameState.wanted_level, 0, RANGER_PER_STAR.size() - 1)
 	var target_officers: int = OFFICERS_PER_STAR[level]
 	var target_cars: int = RANGER_PER_STAR[level]
+	var target_k9: int = K9_PER_STAR[level]
+	var target_rb: int = ROADBLOCKS_PER_STAR[level]
 	while officers.size() < target_officers:
 		_spawn_officer(level)
 	while police_cars.size() < target_cars:
 		_spawn_car()
+	while k9_units.size() < target_k9:
+		_spawn_k9()
+	while roadblocks.size() < target_rb:
+		_spawn_roadblock()
 
 
 func _spawn_point() -> Vector3:
@@ -108,10 +149,12 @@ func _spawn_point() -> Vector3:
 func _spawn_officer(level: int) -> void:
 	var officer := HumanoidActor.new()
 	officer.is_police = true
-	officer.max_health = 130.0 + float(level) * 25.0
+	var is_sek: bool = level >= 5
+	officer.max_health = (260.0 if is_sek else 130.0 + float(level) * 25.0)
 	officer.health = officer.max_health
-	officer.body_tint = Color(0.12, 0.18, 0.30)
-	officer.name = "Officer_%d" % (_rng.randi() % 9999)
+	officer.body_tint = Color(0.06, 0.08, 0.11) if is_sek else Color(0.12, 0.18, 0.30)
+	officer.name = "%s_%d" % ["SEK" if is_sek else "Officer", _rng.randi() % 9999]
+	officer.set_meta(&"sek_unit", is_sek)
 	# Eigene Gruppe fuer Zeugen-Abfragen (Feuer, HUD): wer in der Naehe ist,
 	# ohne durch den Director zu greifen.
 	officer.add_to_group(&"police_officers")
@@ -122,6 +165,107 @@ func _spawn_officer(level: int) -> void:
 	if officers.size() == 1:
 		pursuit_started.emit(level)
 	AudioDirector.play_at(&"siren", officer.global_position, 0.6, 1.0)
+
+
+func _spawn_k9() -> void:
+	var dog := PoliceK9Unit.new()
+	dog.name = "PoliceK9_%d" % (_rng.randi() % 9999)
+	dog.collision_layer = 1 << 2
+	dog.collision_mask = 1
+	var col := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.28
+	cap.height = 0.85
+	col.shape = cap
+	col.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	col.position = Vector3(0.0, 0.38, 0.0)
+	dog.add_child(col)
+	var vis_added: bool = false
+	if ResourceLoader.exists(K9_GLB_PATH):
+		var ps: PackedScene = load(K9_GLB_PATH) as PackedScene
+		if ps != null:
+			var inst: Node3D = ps.instantiate() as Node3D
+			if inst != null:
+				inst.scale = Vector3.ONE * 0.42
+				dog.add_child(inst)
+				for ap: AnimationPlayer in inst.find_children("*", "AnimationPlayer", true, false):
+					for an: StringName in ap.get_animation_list():
+						if String(an).containsn("run") or String(an).containsn("gallop"):
+							var anim: Animation = ap.get_animation(an)
+							if anim != null:
+								anim.loop_mode = Animation.LOOP_LINEAR
+							ap.play(an)
+							break
+				vis_added = true
+	if not vis_added:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.32, 0.42, 0.72)
+		mi.mesh = bm
+		mi.position = Vector3(0.0, 0.35, 0.0)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.22, 0.24, 0.28)
+		mi.material_override = mat
+		dog.add_child(mi)
+	add_child(dog)
+	dog.global_position = _spawn_point()
+	k9_units.append(dog)
+	AudioDirector.play_at(&"dog_bark", dog.global_position, 0.65, 0.94)
+
+
+func _spawn_roadblock() -> void:
+	var angle: float = _rng.randf_range(-0.65, 0.65)
+	var fwd: Vector3 = -player.global_transform.basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() < 0.01:
+		fwd = Vector3.FORWARD
+	fwd = fwd.normalized().rotated(Vector3.UP, angle)
+	var spot: Vector3 = WorldBuilder.nearest_street_point(player.global_position + fwd * 62.0)
+	spot.y = WorldBuilder.ground_height(spot.x, spot.z)
+	var rb := StaticBody3D.new()
+	rb.name = "PoliceRoadblock_%d" % (_rng.randi() % 9999)
+	rb.collision_layer = 1
+	rb.collision_mask = 0
+	var col := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(7.2, 1.15, 0.9)
+	col.shape = box
+	col.position = Vector3(0.0, 0.58, 0.0)
+	rb.add_child(col)
+	var bar := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(7.0, 0.95, 0.45)
+	bar.mesh = bm
+	bar.position = Vector3(0.0, 0.52, 0.0)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.14, 0.28, 0.76)
+	mat.roughness = 0.45
+	bar.material_override = mat
+	rb.add_child(bar)
+	var stripe := MeshInstance3D.new()
+	var sm := BoxMesh.new()
+	sm.size = Vector3(7.04, 0.22, 0.48)
+	stripe.mesh = sm
+	stripe.position = Vector3(0.0, 0.66, 0.0)
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(0.95, 0.96, 0.98)
+	smat.emission_enabled = true
+	smat.emission = Color(0.18, 0.48, 1.0)
+	smat.emission_energy_multiplier = 1.4
+	stripe.material_override = smat
+	rb.add_child(stripe)
+	if ResourceLoader.exists(BARRIER_GLB_PATH):
+		var fps: PackedScene = load(BARRIER_GLB_PATH) as PackedScene
+		if fps != null:
+			for sx: float in [-2.2, 2.2]:
+				var fi: Node3D = fps.instantiate() as Node3D
+				if fi != null:
+					fi.position = Vector3(sx, 0.0, 0.55)
+					rb.add_child(fi)
+	add_child(rb)
+	rb.global_position = spot
+	rb.look_at(spot + fwd, Vector3.UP)
+	roadblocks.append(rb)
 
 
 func _spawn_car() -> void:
@@ -144,33 +288,48 @@ func _clear_line_to_player(from: Vector3) -> bool:
 
 
 func _tick_officers(_delta: float) -> void:
+	var hs: Variant = player.get("hostage_system") if player != null else null
+	var in_standoff: bool = hs != null and hs.has_method("is_holding_hostage") \
+		and bool(hs.call("is_holding_hostage")) and not bool(hs.get("standoff_aggravated"))
 	for o in officers:
 		if o == null or not is_instance_valid(o) or o.is_dead():
 			continue
 		var to_player: Vector3 = player.global_position - o.global_position
 		var dist: float = to_player.length()
 		var sees_player: bool = dist < SPAWN_DISTANCE and _clear_line_to_player(o.global_position)
+		o.is_hostile = true
+		o.has_gun = true
+		if in_standoff:
+			if dist > 14.5:
+				o.set_nav_direction(Vector3(to_player.x, 0.0, to_player.z).normalized(), 0.95)
+			elif dist < 10.5:
+				o.set_nav_direction(-Vector3(to_player.x, 0.0, to_player.z).normalized(), 0.70)
+			else:
+				o.clear_nav_direction()
+				if sees_player:
+					o.play_action("aim_pistol_idle", 0.5, false)
+					if _rng.randf() < _delta * 0.25:
+						o.speak_simlish("police", 2.0)
+			if not o.damaged.is_connected(_on_officer_damaged):
+				o.damaged.connect(_on_officer_damaged)
+			continue
 		if dist > 3.0:
-			# Frueher setzte die Polizei `o.global_position` direkt — die Beamten
-			# glitten mit 7 m/s durch Waende und Gebaeude. Jetzt laufen sie
-			# dieselbe Physik wie jeder Buerger.
 			var want: Vector3
 			if sees_player:
 				want = player.global_position
 			else:
-				# Keine Sichtlinie: der optimalen Route ueber die Strasse folgen
-				# statt in die Fassade zu laufen.
 				want = WorldBuilder.nearest_street_point(player.global_position, 12.0)
 			var move_dir: Vector3 = want - o.global_position
 			move_dir.y = 0.0
 			if move_dir.length() > 0.5:
-				# Beamte sind schneller als Buerger (sonst holen sie nie auf).
 				o.set_nav_direction(move_dir.normalized(), 1.55)
 			else:
 				o.clear_nav_direction()
-		# Schuesse: Reichweite 22 m, Feuerrate 1.2 s — nur mit Sichtlinie.
 		if sees_player and dist < 22.0 and _rng.randf() < _delta * 0.85:
 			var shotgun: bool = GameState.wanted_level >= 4
+			o.play_action("shoot_recoil", 0.35, false)
+			if _rng.randf() < 0.32:
+				o.speak_simlish("police", 2.0)
 			player.call("apply_hit", {
 				"damage": 14.0 if not shotgun else 34.0,
 				"position": player.global_position + Vector3.UP,
@@ -178,10 +337,51 @@ func _tick_officers(_delta: float) -> void:
 				"source": &"police",
 				"dismember": false,
 			})
+			AudioDirector.play_at(&"enemy_attack", o.global_position, 0.42, randf_range(0.92, 1.08))
 			AudioDirector.play_at(&"gunshot_pistol" if not shotgun else &"gunshot_shotgun", o.global_position, 0.7, 1.0)
 		# Verletzt der Spieler einen Beamten, eskaliert die Fahndung.
 		if not o.damaged.is_connected(_on_officer_damaged):
 			o.damaged.connect(_on_officer_damaged)
+
+
+func _tick_k9(delta: float) -> void:
+	if player == null or not is_instance_valid(player):
+		return
+	var hs: Variant = player.get("hostage_system")
+	var in_standoff: bool = hs != null and hs.has_method("is_holding_hostage") \
+		and bool(hs.call("is_holding_hostage")) and not bool(hs.get("standoff_aggravated"))
+	for dog: PoliceK9Unit in k9_units:
+		if dog == null or not is_instance_valid(dog) or dog.dead:
+			continue
+		var diff: Vector3 = player.global_position - dog.global_position
+		diff.y = 0.0
+		var dist: float = diff.length()
+		dog.bite_cd = maxf(dog.bite_cd - delta, 0.0)
+		dog.bark_cd = maxf(dog.bark_cd - delta, 0.0)
+		if dist > 0.2:
+			dog.look_at(dog.global_position + diff.normalized(), Vector3.UP)
+		if in_standoff and dist <= 9.5:
+			if dog.bark_cd <= 0.0:
+				dog.bark_cd = 2.6
+				AudioDirector.play_at(&"dog_bark", dog.global_position, 0.65, randf_range(0.92, 1.08))
+			continue
+		if dist > 1.55:
+			var step: Vector3 = diff.normalized() * 7.2 * delta
+			dog.global_position += step
+			dog.global_position.y = WorldBuilder.ground_height(dog.global_position.x, dog.global_position.z)
+		elif dog.bite_cd <= 0.0:
+			dog.bite_cd = 1.45
+			AudioDirector.play_at(&"dog_bark", dog.global_position, 0.72, 1.06)
+			player.call("apply_hit", {
+				"damage": 9.0,
+				"position": player.global_position + Vector3.UP * 0.5,
+				"direction": diff.normalized(),
+				"source": &"police_k9",
+				"dismember": false,
+			})
+		if dog.bark_cd <= 0.0 and dist < 24.0:
+			dog.bark_cd = 3.5
+			AudioDirector.play_at(&"dog_bark", dog.global_position, 0.52, randf_range(0.95, 1.12))
 
 
 func _tick_cars(_delta: float) -> void:
@@ -204,28 +404,55 @@ func _on_officer_damaged(_amount: float, _source: StringName) -> void:
 
 func _on_wanted_changed(level: int) -> void:
 	if level == 0:
-		for o in officers:
-			if o != null and is_instance_valid(o) and not o.is_dead():
-				o.queue_free()
-		officers.clear()
-		for c in police_cars:
-			if c != null and is_instance_valid(c):
-				c.queue_free()
-		police_cars.clear()
+		_cleanup_units()
 		contact_timer = 0.0
+		return
+	var gs: Node = get_node_or_null("/root/GameState")
+	if is_inside_tree() and gs != null and gs.has_method("emit_subtitle"):
+		var msg: String = ""
+		if level == 1:
+			msg = "Streife im Sektor alarmiert — Verdächtigen stellen!"
+		elif level == 3:
+			msg = "Verstärkung mit K9-Diensthund unterwegs!"
+		elif level == 4:
+			msg = "Straßensperren und Schrotflinten-Einheiten freigegeben!"
+		elif level >= 5:
+			msg = "SEK-Vollzugriff! Alle Einheiten zum Einsatzort!"
+		if not msg.is_empty():
+			gs.call("emit_subtitle", "Polizeifunk", msg, "police", 3.2, Vector3.ZERO)
+
+
+func _cleanup_units() -> void:
+	for o in officers:
+		if o != null and is_instance_valid(o):
+			o.queue_free()
+	officers.clear()
+	for c in police_cars:
+		if c != null and is_instance_valid(c):
+			c.queue_free()
+	police_cars.clear()
+	for dog: PoliceK9Unit in k9_units:
+		if dog != null and is_instance_valid(dog):
+			dog.queue_free()
+	k9_units.clear()
+	for rb: Node3D in roadblocks:
+		if rb != null and is_instance_valid(rb):
+			rb.queue_free()
+	roadblocks.clear()
 
 
 func officer_count() -> int:
 	return officers.size()
 
 
+func k9_count() -> int:
+	return k9_units.size()
+
+
+func roadblock_count() -> int:
+	return roadblocks.size()
+
+
 func reset() -> void:
-	for o in officers:
-		if o != null and is_instance_valid(o):
-			o.queue_free()
-	for c in police_cars:
-		if c != null and is_instance_valid(c):
-			c.queue_free()
-	officers.clear()
-	police_cars.clear()
+	_cleanup_units()
 	contact_timer = 0.0

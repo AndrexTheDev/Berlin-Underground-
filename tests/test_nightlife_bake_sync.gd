@@ -28,7 +28,6 @@ func before_all() -> void:
 		+ "'setback':b.BAR_SETBACK}))"
 	var exit_code: int = OS.execute("python3", ["-c", code], out, true)
 	if exit_code != 0 or out.is_empty():
-		pass # Der Test unten meldet das als Fehlschlag.
 		return
 	var parsed: Variant = JSON.parse_string(String(out[0]))
 	if parsed is Dictionary:

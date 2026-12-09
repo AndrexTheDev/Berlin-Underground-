@@ -1,0 +1,532 @@
+class_name WorldLandmarksBuilder
+extends RefCounted
+## Prozedurale & Asset-gestuetzte Berliner Welt-Requisiten pro Chunk und Park:
+##  * Kriegs-/Industrieruinen mit Backstein-Normalmap & begehbarem Schutt
+##  * Kaputte / ausgebrannte Autowracks (aus echten Fahrzeug-GLBs, ohne Raeder,
+##    mit rostiger/verrusster Optik & plünderbarem Kofferraum [E])
+##  * Begehbare Baumhaeuser auf Plattform + Pfosten + Dach + Leiter [E] + Kiste
+##  * Baustellen-Container, Skate-Rampen, Graffiti-Waende & Sperrmuellhaufen
+
+static var _mats: Dictionary = {}
+static var _meshes: Dictionary = {}
+static var _wreck_glbs: Dictionary = {}
+
+const WRECK_SKINS: Array[String] = [
+	"res://assets/vehicles/models/sedan.glb",
+	"res://assets/vehicles/models/van.glb",
+	"res://assets/vehicles/models/taxi.glb",
+	"res://assets/vehicles/models/suv.glb",
+	"res://assets/vehicles/models/truck.glb",
+]
+
+
+static func _mat(key: String, col: Color, rough: float = 0.85,
+		metal: float = 0.0, normal_kind: String = "panel") -> StandardMaterial3D:
+	if _mats.has(key):
+		return _mats[key] as StandardMaterial3D
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = rough
+	m.metallic = metal
+	m.normal_enabled = true
+	match normal_kind:
+		"brick":
+			m.albedo_texture = ProceduralTextures.cobblestone(128)
+			m.normal_texture = ProceduralTextures.cobblestone_normal(128)
+			m.normal_scale = 0.80
+		"plaster":
+			m.albedo_texture = ProceduralTextures.plaster(128)
+			m.normal_texture = ProceduralTextures.plaster_normal(128)
+			m.normal_scale = 0.65
+		"asphalt":
+			m.normal_texture = ProceduralTextures.asphalt_normal(128)
+			m.normal_scale = 0.70
+		_:
+			m.normal_texture = ProceduralTextures.panel_normal(64)
+			m.normal_scale = 0.45
+	_mats[key] = m
+	return m
+
+
+static func _box_mesh(key: String, size: Vector3) -> BoxMesh:
+	if _meshes.has(key):
+		return _meshes[key] as BoxMesh
+	var bm := BoxMesh.new()
+	bm.size = size
+	_meshes[key] = bm
+	return bm
+
+
+static func _cyl_mesh(key: String, r_top: float, r_bot: float, h: float) -> CylinderMesh:
+	if _meshes.has(key):
+		return _meshes[key] as CylinderMesh
+	var cm := CylinderMesh.new()
+	cm.top_radius = r_top
+	cm.bottom_radius = r_bot
+	cm.height = h
+	cm.radial_segments = 10
+	_meshes[key] = cm
+	return cm
+
+
+static func build_for_chunk(chunk_node: Node3D, coord: Vector2i,
+		footprints: Array[AABB], transit: TransitNetwork) -> int:
+	if chunk_node == null or not is_instance_valid(chunk_node):
+		return 0
+	var root := Node3D.new()
+	root.name = "WorldLandmarks"
+	chunk_node.add_child(root)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(Vector3i(coord.x, coord.y, 9104))
+	var origin: Vector3 = WorldBuilder.chunk_to_world(coord.x, coord.y)
+	var spread: float = WorldBuilder.get_chunk_size() * 0.42
+	var built: int = 0
+	var placed: Array[Vector2] = []
+	var target_count: int = 2 if ((abs(coord.x + coord.y) % 2) == 0) else 1
+
+	for attempt: int in range(18):
+		if built >= target_count:
+			break
+		var px: float = origin.x + rng.randf_range(-spread, spread)
+		var pz: float = origin.z + rng.randf_range(-spread, spread)
+		var pos := Vector3(px, 0.0, pz)
+		if not _is_spot_clear(pos, 5.2, footprints, transit, placed):
+			continue
+		pos.y = WorldBuilder.ground_height(px, pz)
+		var local_pos: Vector3 = pos - _chunk_origin(chunk_node)
+		var kind_roll: int = (abs(coord.x * 7 + coord.y * 13) + attempt) % 6
+		match kind_roll:
+			0:
+				build_car_wreck(root, local_pos, rng.randf_range(0.0, TAU), rng.randi())
+			1:
+				build_ruin(root, local_pos, rng.randf_range(0.0, TAU), rng)
+			2:
+				build_construction_site(root, local_pos, rng.randf_range(0.0, TAU))
+			3:
+				build_junk_pile(root, local_pos, rng.randf_range(0.0, TAU))
+			4:
+				if WorldBuilder.is_park(px, pz) or (abs(coord.x + coord.y) % 2 == 0):
+					build_treehouse_at(root, local_pos, rng.randf_range(0.0, TAU))
+				else:
+					build_skate_ramp(root, local_pos, rng.randf_range(0.0, TAU))
+			5:
+				build_berlin_wall_remnant(root, local_pos, rng.randf_range(0.0, TAU))
+		placed.append(Vector2(px, pz))
+		built += 1
+	return built
+
+
+static func _chunk_origin(chunk_node: Node3D) -> Vector3:
+	return chunk_node.global_transform.origin if chunk_node.is_inside_tree() else chunk_node.position
+
+
+static func _is_spot_clear(pos: Vector3, radius: float, footprints: Array[AABB],
+		transit: TransitNetwork, placed: Array[Vector2]) -> bool:
+	if WorldBuilder.is_river(pos.x, pos.z) or WorldBuilder.is_street(pos.x, pos.z):
+		return false
+	if WorldBuilder.is_reserved(pos.x, pos.z):
+		return false
+	if transit != null and ChunkPropSpawner.inside_transit_carve(transit, pos, radius):
+		return false
+	if ChunkPropSpawner.overlaps_footprint(footprints, pos, radius):
+		return false
+	var p2 := Vector2(pos.x, pos.z)
+	for existing: Vector2 in placed:
+		if existing.distance_to(p2) < 18.0:
+			return false
+	return true
+
+
+## 1. Verrostetes / ausgebranntes Autowrack mit durchsuchbarem Kofferraum ([E]).
+static func build_car_wreck(parent: Node3D, local_pos: Vector3, yaw: float,
+		seed_val: int = 0) -> Node3D:
+	var wreck := Node3D.new()
+	wreck.name = "CarWreck_%d" % abs(seed_val % 9999)
+	wreck.position = local_pos
+	wreck.rotation = Vector3(0.06, yaw, -0.09)
+	parent.add_child(wreck)
+
+	var body := StaticBody3D.new()
+	body.name = "WreckInteract_%d" % abs(seed_val % 9999)
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.85, 1.05, 4.10)
+	cs.shape = box
+	cs.position = Vector3(0.0, 0.45, 0.0)
+	body.add_child(cs)
+	body.set_meta(&"interactive", true)
+	body.set_meta(&"on_interact", Callable(WorldLandmarksBuilder, "_on_wreck_searched").bind(body))
+	wreck.add_child(body)
+
+	var rust_mat := _mat("wreck_rust", Color(0.24, 0.16, 0.12), 0.92, 0.35, "panel")
+	var model_path: String = WRECK_SKINS[abs(seed_val) % WRECK_SKINS.size()]
+	var used_glb: bool = false
+	if ResourceLoader.exists(model_path):
+		var ps: PackedScene = _wreck_glbs.get(model_path, null) as PackedScene
+		if ps == null:
+			ps = load(model_path) as PackedScene
+			if ps != null:
+				_wreck_glbs[model_path] = ps
+		if ps != null:
+			var vis := ps.instantiate() as Node3D
+			if vis != null:
+				vis.scale = Vector3.ONE * 1.22
+				vis.position = Vector3(0.0, -0.18, 0.0)
+				_strip_wheels_and_char(vis, rust_mat)
+				wreck.add_child(vis)
+				used_glb = true
+	if not used_glb:
+		_add_box_mesh(wreck, "Hull", _box_mesh("wreck_hull", Vector3(1.80, 0.68, 4.00)),
+			rust_mat, Vector3(0.0, 0.34, 0.0), Vector3.ZERO)
+		_add_box_mesh(wreck, "Cabin", _box_mesh("wreck_cab", Vector3(1.56, 0.56, 1.95)),
+			rust_mat, Vector3(0.0, 0.88, -0.15), Vector3(0.0, 0.0, 0.04))
+	# Ausgebrannte Motorhaube / Achsbruch-Requisit neben dem Wrack.
+	_add_box_mesh(wreck, "HoodLoose", _box_mesh("wreck_hood", Vector3(1.35, 0.06, 1.15)),
+		_mat("wreck_char", Color(0.11, 0.11, 0.12), 0.94, 0.25, "panel"),
+		Vector3(0.42, 0.72, 1.38), Vector3(-0.38, 0.20, 0.12))
+	return wreck
+
+
+static func _strip_wheels_and_char(root: Node, rust_mat: StandardMaterial3D) -> void:
+	for n: Node in root.find_children("*", "Node", true, false):
+		if String(n.name).to_lower().contains("wheel"):
+			if n is Node3D:
+				(n as Node3D).visible = false
+		elif n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			mi.material_override = rust_mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_end = 95.0
+
+
+static func _on_wreck_searched(who: Node3D, body: Node) -> void:
+	if body == null or not is_instance_valid(body):
+		return
+	var hud: Variant = who.get("_hud") if who != null else null
+	if body.get_meta(&"looted", false):
+		if hud != null and is_instance_valid(hud) and hud.has_method("show_toast"):
+			hud.call("show_toast", "Autowrack ist bereits ausgeschlachtet.", 1.8)
+		return
+	body.set_meta(&"looted", true)
+	var gs: Node = _resolve_gamestate(body)
+	var added_scrap: bool = false
+	if gs != null:
+		var loot_inv: Variant = gs.get("loot_inventory")
+		if loot_inv != null and loot_inv.has_method("add_item_by_id"):
+			added_scrap = bool(loot_inv.call("add_item_by_id", "scrap_metal", 1))
+		if not added_scrap and gs.has_method("add_money"):
+			gs.call("add_money", 28)
+	if body is Node3D and (body as Node3D).is_inside_tree():
+		AudioDirector.play_at(&"metal", (body as Node3D).global_position, 0.55, 0.88)
+	if hud != null and is_instance_valid(hud) and hud.has_method("show_toast"):
+		hud.call("show_toast",
+			"Wrack gepluendert: +1 Altmetall" if added_scrap else "Wrack gepluendert: +28 EUR", 2.2)
+
+
+## 2. Berliner Kriegs-/Industrieruine mit Backsteinmauern, Fensterbruch & Trümmern.
+static func build_ruin(parent: Node3D, local_pos: Vector3, yaw: float,
+		rng: RandomNumberGenerator) -> Node3D:
+	var ruin := Node3D.new()
+	ruin.name = "UrbanRuin"
+	ruin.position = local_pos
+	ruin.rotation.y = yaw
+	parent.add_child(ruin)
+
+	var brick := _mat("ruin_brick", Color(0.54, 0.33, 0.25), 0.90, 0.0, "brick")
+	var concrete := _mat("ruin_conc", Color(0.42, 0.43, 0.42), 0.92, 0.0, "asphalt")
+	var steel := _mat("ruin_steel", Color(0.32, 0.21, 0.16), 0.82, 0.45, "panel")
+
+	_add_solid_box(ruin, "WallNorth", Vector3(5.6, 3.2, 0.45), brick, Vector3(0.0, 1.6, -2.2))
+	_add_solid_box(ruin, "WallWest", Vector3(0.45, 2.5, 4.4), brick, Vector3(-2.6, 1.25, 0.0))
+	_add_solid_box(ruin, "WallEastStump", Vector3(0.45, 1.35, 2.6), brick, Vector3(2.6, 0.675, -0.9))
+	_add_box_mesh(ruin, "BeamFallen", _box_mesh("ruin_beam", Vector3(4.6, 0.22, 0.22)),
+		steel, Vector3(0.3, 1.45, -0.4), Vector3(0.18, 0.24, -0.52))
+	_add_solid_box(ruin, "RubbleHeap", Vector3(2.6, 0.65, 2.2), concrete,
+		Vector3(rng.randf_range(-0.6, 0.6), 0.32, 0.9))
+	return ruin
+
+
+## 3. Begehbares Baumhaus mit Plattform, Gelaender, Dach, Leiter [E] & Kiste.
+static func build_treehouse_at(parent: Node3D, local_pos: Vector3, yaw: float = 0.0) -> Node3D:
+	var th := Node3D.new()
+	th.name = "Treehouse"
+	th.position = local_pos
+	th.rotation.y = yaw
+	parent.add_child(th)
+
+	var bark := _mat("th_bark", Color(0.30, 0.21, 0.13), 0.92, 0.0, "plaster")
+	var wood := _mat("th_wood", Color(0.56, 0.40, 0.22), 0.80, 0.0, "plaster")
+	var leaf := _mat("th_leaf", Color(0.19, 0.38, 0.16), 0.88, 0.0, "plaster")
+	var tin := _mat("th_tin", Color(0.34, 0.42, 0.36), 0.72, 0.30, "panel")
+
+	# Stuetzender grosser Parkbaum + Krone
+	_add_solid_cyl(th, "Trunk", 0.48, 0.62, 6.2, bark, Vector3(-1.35, 3.1, -1.2))
+	_add_box_mesh(th, "CanopyMain", _box_mesh("th_canopy", Vector3(5.6, 2.6, 5.4)),
+		leaf, Vector3(-0.8, 6.3, -0.8), Vector3(0.04, 0.35, -0.05))
+	# Plattform in 3.2 m Hoehe + 4 Eckpfosten
+	_add_solid_box(th, "Deck", Vector3(3.4, 0.22, 3.4), wood, Vector3(0.0, 3.2, 0.0))
+	for sx: float in [-1.5, 1.5]:
+		for sz: float in [-1.5, 1.5]:
+			_add_solid_box(th, "Post_%d_%d" % [int(sx * 10), int(sz * 10)],
+				Vector3(0.18, 3.2, 0.18), wood, Vector3(sx, 1.6, sz))
+	# Bruestung + schraeges Wellblechdach
+	_add_solid_box(th, "RailBack", Vector3(3.4, 0.95, 0.14), wood, Vector3(0.0, 3.78, -1.62))
+	_add_solid_box(th, "RailLeft", Vector3(0.14, 0.95, 3.2), wood, Vector3(-1.62, 3.78, 0.0))
+	_add_solid_box(th, "RailRight", Vector3(0.14, 0.95, 3.2), wood, Vector3(1.62, 3.78, 0.0))
+	_add_box_mesh(th, "Roof", _box_mesh("th_roof", Vector3(3.7, 0.14, 3.8)),
+		tin, Vector3(0.0, 5.15, 0.0), Vector3(0.18, 0.0, 0.0))
+
+	# Leiter an der Vorderseite (+Z): Holme + Sprossen als 1 gemeinsames ArrayMesh.
+	var ladder_mi := MeshInstance3D.new()
+	ladder_mi.name = "LadderMesh"
+	ladder_mi.mesh = _ladder_mesh()
+	ladder_mi.material_override = wood
+	ladder_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ladder_mi.visibility_range_end = 95.0
+	th.add_child(ladder_mi)
+
+	_attach_ladder_interact(th, "LadderUp_Treehouse", Vector3(0.0, 1.1, 1.95), Vector3(0.0, 3.45, 0.4))
+	_attach_ladder_interact(th, "LadderDown_Treehouse", Vector3(0.0, 3.65, 1.48), Vector3(0.0, 0.25, 2.35))
+	_attach_treehouse_crate(th, Vector3(-0.95, 3.31, -0.95))
+	return th
+
+
+static func _attach_treehouse_crate(th: Node3D, local_pos: Vector3) -> void:
+	var crate := StaticBody3D.new()
+	crate.name = "TreehouseCrate"
+	crate.position = local_pos
+	crate.collision_layer = 1
+	crate.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.68, 0.48, 0.52)
+	cs.shape = box
+	cs.position = Vector3(0.0, 0.24, 0.0)
+	crate.add_child(cs)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _box_mesh("th_crate", Vector3(0.68, 0.48, 0.52))
+	mi.material_override = _mat("th_crate_mat", Color(0.50, 0.34, 0.16), 0.78, 0.0, "plaster")
+	mi.position = Vector3(0.0, 0.24, 0.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 95.0
+	crate.add_child(mi)
+	crate.set_meta(&"interactive", true)
+	crate.set_meta(&"on_interact", Callable(WorldLandmarksBuilder, "_on_treehouse_crate_looted").bind(crate))
+	th.add_child(crate)
+
+
+static func _on_treehouse_crate_looted(who: Node3D, crate: Node) -> void:
+	if crate == null or not is_instance_valid(crate):
+		return
+	var hud: Variant = who.get("_hud") if who != null else null
+	if crate.get_meta(&"looted", false):
+		if hud != null and is_instance_valid(hud) and hud.has_method("show_toast"):
+			hud.call("show_toast", "Baumhaus-Kiste ist leer.", 1.6)
+		return
+	crate.set_meta(&"looted", true)
+	var gs: Node = _resolve_gamestate(crate)
+	var item_ok: bool = false
+	if gs != null:
+		var loot_inv: Variant = gs.get("loot_inventory")
+		if loot_inv != null and loot_inv.has_method("add_item_by_id"):
+			item_ok = bool(loot_inv.call("add_item_by_id", "bandage", 1))
+		if gs.has_method("add_money"):
+			gs.call("add_money", 35)
+	if crate is Node3D and (crate as Node3D).is_inside_tree():
+		AudioDirector.play_at(&"wood", (crate as Node3D).global_position, 0.55, 1.04)
+	if hud != null and is_instance_valid(hud) and hud.has_method("show_toast"):
+		hud.call("show_toast",
+			"Baumhaus-Kiste: +1 Verband & +35 EUR" if item_ok else "Baumhaus-Kiste: +35 EUR", 2.2)
+
+
+static func _attach_ladder_interact(th: Node3D, node_name: String,
+		pos: Vector3, dest_local: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = pos
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var sph := SphereShape3D.new()
+	sph.radius = 0.55
+	cs.shape = sph
+	body.add_child(cs)
+	body.set_meta(&"interactive", true)
+	body.set_meta(&"on_interact", func(who: Node3D) -> void:
+		if who == null or not is_instance_valid(who):
+			return
+		if who.has_method("play_action"):
+			who.call("play_action", "climb_ladder", 0.95)
+		who.global_position = th.to_global(dest_local)
+		if who is CharacterBody3D:
+			(who as CharacterBody3D).velocity = Vector3.ZERO
+		if who.is_inside_tree():
+			AudioDirector.play_at(&"wood", who.global_position, 0.50, 1.05))
+	th.add_child(body)
+
+
+## 4. Baustellen-Container + Warnbake + Rohrstapel.
+static func build_construction_site(parent: Node3D, local_pos: Vector3, yaw: float) -> Node3D:
+	var site := Node3D.new()
+	site.name = "ConstructionSite"
+	site.position = local_pos
+	site.rotation.y = yaw
+	parent.add_child(site)
+	var blue := _mat("site_cont", Color(0.16, 0.34, 0.52), 0.72, 0.35, "panel")
+	var warn := _mat("site_warn", Color(0.90, 0.42, 0.12), 0.65, 0.0, "panel")
+	_add_solid_box(site, "Container", Vector3(2.4, 2.5, 5.2), blue, Vector3(0.0, 1.25, 0.0))
+	_add_solid_box(site, "BarrierA", Vector3(1.8, 0.95, 0.16), warn, Vector3(2.1, 0.48, -1.2))
+	_add_solid_box(site, "BarrierB", Vector3(1.8, 0.95, 0.16), warn, Vector3(2.1, 0.48, 1.2))
+	return site
+
+
+## 5. Fahrbare Kiez-Skate-Rampe mit Stahl-Coping.
+static func build_skate_ramp(parent: Node3D, local_pos: Vector3, yaw: float) -> Node3D:
+	var ramp := Node3D.new()
+	ramp.name = "SkateRamp"
+	ramp.position = local_pos
+	ramp.rotation.y = yaw
+	parent.add_child(ramp)
+	var ply := _mat("ramp_ply", Color(0.58, 0.44, 0.28), 0.78, 0.0, "plaster")
+	var steel := _mat("ramp_steel", Color(0.62, 0.64, 0.68), 0.45, 0.75, "panel")
+	_add_solid_box(ramp, "Slope", Vector3(3.2, 0.18, 3.0), ply,
+		Vector3(0.0, 0.55, 0.0), Vector3(-0.34, 0.0, 0.0))
+	_add_solid_box(ramp, "DeckTop", Vector3(3.2, 1.05, 1.2), ply, Vector3(0.0, 0.525, -1.9))
+	_add_box_mesh(ramp, "Coping", _cyl_mesh("ramp_coping", 0.045, 0.045, 3.22),
+		steel, Vector3(0.0, 1.07, -1.32), Vector3(0.0, 0.0, PI * 0.5))
+	return ramp
+
+
+## 6. Berliner Sperrmuell- & Graffiti-Mauer-Insel.
+static func build_junk_pile(parent: Node3D, local_pos: Vector3, yaw: float) -> Node3D:
+	var pile := Node3D.new()
+	pile.name = "KiezJunkPile"
+	pile.position = local_pos
+	pile.rotation.y = yaw
+	parent.add_child(pile)
+	var wall_mat := _mat("junk_wall", Color(0.56, 0.58, 0.56), 0.88, 0.0, "plaster")
+	var sofa_mat := _mat("junk_sofa", Color(0.48, 0.24, 0.22), 0.90, 0.0, "plaster")
+	var tire_mat := _mat("junk_tire", Color(0.12, 0.12, 0.14), 0.85, 0.0, "asphalt")
+	_add_solid_box(pile, "GraffitiWall", Vector3(3.8, 2.2, 0.28), wall_mat, Vector3(0.0, 1.1, -1.1))
+	_add_solid_box(pile, "OldSofa", Vector3(1.85, 0.72, 0.85), sofa_mat, Vector3(-0.3, 0.36, 0.2))
+	_add_solid_cyl(pile, "TireStack", 0.38, 0.38, 0.56, tire_mat, Vector3(1.15, 0.28, 0.35))
+	return pile
+
+
+## 7. Berliner Mauerrest-Segment mit L-Fuss, Betonpatina & Graffitistreifen.
+static func build_berlin_wall_remnant(parent: Node3D, local_pos: Vector3, yaw: float) -> Node3D:
+	var wall := Node3D.new()
+	wall.name = "BerlinWallRemnant"
+	wall.position = local_pos
+	wall.rotation.y = yaw
+	parent.add_child(wall)
+	var conc := _mat("wall_conc", Color(0.56, 0.56, 0.54), 0.90, 0.0, "asphalt")
+	var pipe := _mat("wall_pipe", Color(0.68, 0.66, 0.62), 0.65, 0.15, "panel")
+	var art := _mat("wall_art", Color(0.22, 0.64, 0.78), 0.82, 0.0, "plaster")
+	_add_solid_box(wall, "WallBase", Vector3(3.6, 0.30, 1.3), conc, Vector3(0.0, 0.15, 0.0))
+	_add_solid_box(wall, "WallSlab", Vector3(3.6, 3.25, 0.24), conc, Vector3(0.0, 1.78, 0.0))
+	_add_box_mesh(wall, "WallTopPipe", _cyl_mesh("wall_top_pipe", 0.16, 0.16, 3.62),
+		pipe, Vector3(0.0, 3.45, 0.0), Vector3(0.0, 0.0, PI * 0.5))
+	_add_box_mesh(wall, "WallMuralBand", _box_mesh("wall_mural", Vector3(3.2, 1.35, 0.04)),
+		art, Vector3(0.0, 1.65, 0.14), Vector3.ZERO)
+	return wall
+
+
+static func _ladder_mesh() -> ArrayMesh:
+	if _meshes.has("th_ladder_combined"):
+		return _meshes["th_ladder_combined"] as ArrayMesh
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for lx: float in [-0.32, 0.32]:
+		_append_box_tris(st, Vector3(lx, 1.72, 1.76), Vector3(0.08, 3.45, 0.08))
+	for r_i: int in range(8):
+		var ry: float = 0.38 + float(r_i) * 0.38
+		_append_box_tris(st, Vector3(0.0, ry, 1.76 - ry * 0.07), Vector3(0.62, 0.06, 0.06))
+	st.generate_normals()
+	var am: ArrayMesh = st.commit()
+	_meshes["th_ladder_combined"] = am
+	return am
+
+
+static func _append_box_tris(st: SurfaceTool, center: Vector3, size: Vector3) -> void:
+	var h: Vector3 = size * 0.5
+	var v: Array[Vector3] = [
+		center + Vector3(-h.x, -h.y, -h.z), center + Vector3(h.x, -h.y, -h.z),
+		center + Vector3(h.x, h.y, -h.z), center + Vector3(-h.x, h.y, -h.z),
+		center + Vector3(-h.x, -h.y, h.z), center + Vector3(h.x, -h.y, h.z),
+		center + Vector3(h.x, h.y, h.z), center + Vector3(-h.x, h.y, h.z),
+	]
+	var faces: Array[Array] = [
+		[0, 2, 1, 0, 3, 2], [4, 5, 6, 4, 6, 7],
+		[0, 1, 5, 0, 5, 4], [2, 3, 7, 2, 7, 6],
+		[0, 4, 7, 0, 7, 3], [1, 2, 6, 1, 6, 5],
+	]
+	for f: Array in faces:
+		for idx: int in f:
+			st.add_vertex(v[idx])
+
+
+static func _add_box_mesh(parent: Node3D, node_name: String, mesh: Mesh,
+		mat: Material, pos: Vector3, rot: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	mi.name = node_name
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	mi.rotation = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 95.0
+	parent.add_child(mi)
+
+
+static func _add_solid_box(parent: Node3D, node_name: String, size: Vector3,
+		mat: Material, pos: Vector3, rot: Vector3 = Vector3.ZERO) -> void:
+	var sb := StaticBody3D.new()
+	sb.name = node_name
+	sb.position = pos
+	sb.rotation = rot
+	sb.collision_layer = 1
+	sb.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	cs.shape = box
+	sb.add_child(cs)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _box_mesh("%s_%s" % [node_name, str(size)], size)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 95.0
+	sb.add_child(mi)
+	parent.add_child(sb)
+
+
+static func _add_solid_cyl(parent: Node3D, node_name: String, r_top: float,
+		r_bot: float, h: float, mat: Material, pos: Vector3) -> void:
+	var sb := StaticBody3D.new()
+	sb.name = node_name
+	sb.position = pos
+	sb.collision_layer = 1
+	sb.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = maxf(r_top, r_bot)
+	cyl.height = h
+	cs.shape = cyl
+	sb.add_child(cs)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _cyl_mesh("%s_%.2f_%.2f" % [node_name, r_top, h], r_top, r_bot, h)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.visibility_range_end = 95.0
+	sb.add_child(mi)
+	parent.add_child(sb)
+
+
+static func _resolve_gamestate(node: Node) -> Node:
+	if node == null or not node.is_inside_tree():
+		return null
+	return node.get_tree().root.get_node_or_null("GameState")

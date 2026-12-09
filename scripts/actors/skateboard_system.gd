@@ -64,6 +64,7 @@ var top_speed_reached: float = 0.0
 var _ride_speed: float = 0.0
 var _was_riding: bool = false
 var _crash_cooldown: float = 0.0
+var _roll_sound_t: float = 0.0
 ## Sekunden seit dem Anhaengen. Die Reissleine greift erst danach: beim
 ## Anfahren holt die Feder den Spieler erst ein und das Auto zieht weg
 ## (gemessen: Seil riss nach 0,4 s, das Anhaengen hielt nie).
@@ -172,7 +173,7 @@ func mount() -> bool:
 	board.freeze = true
 	board.collision_layer = 0
 	board.collision_mask = 0
-	AudioDirector.play_at(&"plastic", board.global_position, 0.4, 1.4)
+	AudioDirector.play_at(&"skateboard_ollie", board.global_position, 0.55, 1.05)
 	board_mounted.emit()
 	return true
 
@@ -229,6 +230,11 @@ func _tick_riding(delta: float) -> void:
 	# Geschwindigkeit messen (fuer HUD/Bremse/Tests).
 	_ride_speed = ((player as CharacterBody3D).velocity * Vector3(1, 0, 1)).length()
 	top_speed_reached = maxf(top_speed_reached, _ride_speed)
+	_roll_sound_t -= delta
+	if _ride_speed > 2.2 and _roll_sound_t <= 0.0:
+		_roll_sound_t = 0.28
+		AudioDirector.play_at(&"skateboard_roll", player.global_position,
+			clampf(_ride_speed / 12.0, 0.15, 0.48), randf_range(0.92, 1.12))
 
 
 ## Geschwindigkeitsfaktor fuer den Spieler (auf dem Board schneller).

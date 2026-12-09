@@ -53,6 +53,9 @@ func generate(chunk_coord: Vector2i) -> void:
 	chunk_root = Node3D.new()
 	chunk_root.name = "Geometry"
 	add_child(chunk_root)
+	if not WorldBuilder.is_valid_chunk(coord.x, coord.y):
+		prop_count = BrandenburgBuilder.build_brandenburg_chunk(chunk_root, coord, position)
+		return
 	_build_ground()
 	_build_side_streets()
 	_build_buildings()
@@ -275,6 +278,9 @@ func _ground_material() -> StandardMaterial3D:
 	# Fehlt die Datei (Thin-Repo), bleibt es beim prozeduralen Muster.
 	if not PbrTextures.apply(mat, "asphalt021"):
 		mat.albedo_texture = ProceduralTextures.asphalt(256, false)
+		mat.normal_enabled = true
+		mat.normal_texture = ProceduralTextures.asphalt_normal(256, false)
+		mat.normal_scale = 0.65
 	mat.albedo_color = Color(0.62, 0.63, 0.66)
 	mat.roughness = 0.94
 	mat.metallic = 0.0
@@ -306,6 +312,9 @@ func _side_street_material() -> StandardMaterial3D:
 	# Rautenmuster — vor allem bringt sie ein Normal mit.
 	if not PbrTextures.apply(mat, "bricks066"):
 		mat.albedo_texture = ProceduralTextures.cobblestone(256)
+		mat.normal_enabled = true
+		mat.normal_texture = ProceduralTextures.cobblestone_normal(256)
+		mat.normal_scale = 0.75
 	# Berliner Pflaster ist grau-braun, nicht sandgelb; die Textur bringt nur
 	# Korn und Fugen, die Farbe kommt hier.
 	mat.albedo_color = Color(0.52, 0.50, 0.47)
@@ -659,6 +668,9 @@ static func _sockel_material() -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	if not PbrTextures.apply(mat, "concrete012"):
 		mat.albedo_texture = ProceduralTextures.plaster(128)
+		mat.normal_enabled = true
+		mat.normal_texture = ProceduralTextures.plaster_normal(128)
+		mat.normal_scale = 0.55
 	mat.albedo_color = Color(0.32, 0.31, 0.29)
 	mat.roughness = 0.90
 	mat.uv1_scale = Vector3(3.0, 1.0, 3.0)
@@ -672,6 +684,9 @@ static func _attika_material() -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	if not PbrTextures.apply(mat, "concrete012"):
 		mat.albedo_texture = ProceduralTextures.plaster(128)
+		mat.normal_enabled = true
+		mat.normal_texture = ProceduralTextures.plaster_normal(128)
+		mat.normal_scale = 0.50
 	mat.albedo_color = Color(0.56, 0.54, 0.51)
 	mat.roughness = 0.85
 	mat.uv1_scale = Vector3(4.0, 1.0, 4.0)
@@ -774,12 +789,18 @@ func _facade_material(style: StringName) -> StandardMaterial3D:
 		&"klinker":
 			if not PbrTextures.apply(mat, "bricks066"):
 				mat.albedo_texture = ProceduralTextures.plaster(128)
+				mat.normal_enabled = true
+				mat.normal_texture = ProceduralTextures.plaster_normal(128)
 		&"plattenbau":
 			if not PbrTextures.apply(mat, "concrete012"):
 				mat.albedo_texture = ProceduralTextures.plaster(128)
+				mat.normal_enabled = true
+				mat.normal_texture = ProceduralTextures.plaster_normal(128)
 		_:
 			if not PbrTextures.apply(mat, "concrete012"):
 				mat.albedo_texture = ProceduralTextures.plaster(128)
+				mat.normal_enabled = true
+				mat.normal_texture = ProceduralTextures.plaster_normal(128)
 	mat.vertex_color_use_as_albedo = true
 	mat.roughness = 0.82
 	mat.metallic = 0.02
@@ -857,12 +878,17 @@ static func _road_marking_material() -> StandardMaterial3D:
 func _build_decor() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector2i(coord.x + 101, coord.y + 211))
-	var lamps: Array[Transform3D] = []
+	var lamps_single: Array[Transform3D] = []
+	var lamps_double: Array[Transform3D] = []
+	var all_lamp_xfs: Array[Transform3D] = []
 	var trees: Array[Transform3D] = []
 	var bollards: Array[Transform3D] = []
+	var signs_nopark: Array[Transform3D] = []
+	var signs_triangle: Array[Transform3D] = []
+	var signs_stop: Array[Transform3D] = []
 	var half: float = WorldBuilder.CHUNK_SIZE * 0.5
 	var attempts: int = 0
-	while (lamps.size() + trees.size() + bollards.size()) < MAX_DECO_INSTANCES_PER_CHUNK and attempts < 400:
+	while (all_lamp_xfs.size() + trees.size() + bollards.size()) < MAX_DECO_INSTANCES_PER_CHUNK and attempts < 400:
 		attempts += 1
 		var lx: float = rng.randf_range(-half, half)
 		var lz: float = rng.randf_range(-half, half)
@@ -870,44 +896,58 @@ func _build_decor() -> void:
 		var wz: float = position.z + lz
 		if WorldBuilder.is_river(wx, wz):
 			continue
-		var xf := Transform3D(Basis.IDENTITY, Vector3(lx, 0, lz))
 		if WorldBuilder.is_sidewalk(wx, wz):
+			var st_near: StreetGrid.Street = WorldBuilder._nearest_street(wx, wz)
+			var near_pt: Vector2 = StreetGrid.nearest_street_point(wx, wz, WorldBuilder.streets())
+			var to_street := Vector2(near_pt.x - wx, near_pt.y - wz)
+			var face_angle: float = atan2(to_street.x, to_street.y) if to_street.length_squared() > 0.01 else 0.0
 			if rng.randf() < 0.55:
-				# Fuss auf dem Buergersteig (`SIDEWALK_Y`): sowohl das gebackene
-				# Modell als auch `_lamp_mesh_far()` starten bei y = 0. Mit
-				# dem alten `4.6` schwebten alle Laternen ueber dem Gehweg.
-				lamps.append(Transform3D(Basis.IDENTITY,
-					Vector3(lx, WorldBuilder.SIDEWALK_Y, lz)))
+				var lamp_xf := Transform3D(Basis.IDENTITY.rotated(Vector3.UP, face_angle),
+					Vector3(lx, WorldBuilder.SIDEWALK_Y, lz))
+				if st_near != null and st_near.width >= 16.0:
+					lamps_double.append(lamp_xf)
+				else:
+					lamps_single.append(lamp_xf)
+				all_lamp_xfs.append(lamp_xf)
 			else:
-				bollards.append(Transform3D(Basis.IDENTITY, Vector3(lx, 0.5, lz)))
+				var sign_total: int = signs_nopark.size() + signs_triangle.size() + signs_stop.size()
+				if sign_total < 4 and rng.randf() < 0.14 and not WorldBuilder.inside_building(wx, wz):
+					var sxf := Transform3D(Basis.IDENTITY.rotated(Vector3.UP, face_angle),
+						Vector3(lx, WorldBuilder.SIDEWALK_Y, lz))
+					var sr: float = rng.randf()
+					if sr < 0.42:
+						signs_nopark.append(sxf)
+					elif sr < 0.78:
+						signs_triangle.append(sxf)
+					else:
+						signs_stop.append(sxf)
+				else:
+					bollards.append(Transform3D(Basis.IDENTITY, Vector3(lx, 0.5, lz)))
 		elif WorldBuilder.can_build_at(wx, wz) and rng.randf() < 0.18:
 			# y = 0, nicht 2.4: der Zylinder-Mittelpunkt lag bei 2.4, das
 			# geladene Modell hat seine Basis bereits auf 0.
 			trees.append(Transform3D(Basis.IDENTITY.rotated(Vector3.UP, rng.randf() * TAU), Vector3(lx, 0.0, lz)))
-	prop_count = lamps.size() + trees.size() + bollards.size()
+	prop_count = all_lamp_xfs.size() + trees.size() + bollards.size() \
+		+ signs_nopark.size() + signs_triangle.size() + signs_stop.size()
 	lamp_positions.clear()
-	for xf: Transform3D in lamps:
+	for xf: Transform3D in all_lamp_xfs:
 		# Lichtquelle sitzt am Laternenkopf (~4.4 m ueber Fuss), nicht am Boden.
 		lamp_positions.append(position + xf.origin + Vector3(0, 4.4, 0))
-	# Vertex-Farben: das gebackene Laternenmodell bringt Mast, Arm und
-	# Leuchtkopf mit eigener Farbe mit. `albedo_color` wirkt als Multiplikator
-	# — mit Weiss bleiben Gruen, Glas und warmes Lampenlicht erhalten (mit
-	# Dunkelgrau waere der Leuchtkopf fast schwarz).
-	#
-	# Zweistufig wie die Baeume: das Modell hat 1028 Dreiecke, bei 658
-	# Laternen auf 25 Kacheln waeren das 676.000 — mehr als die ganze Stadt.
-	# Bis LOD_NEAR (140 m) steht das Modell (Mast, Arm, Leuchtkopf), darueber
-	# ein Zylinder mit 24 Dreiecken. Bei 140 m ist eine Laterne ein senkrechter
-	# Strich; der Arm ist dort nicht mehr aufloesbar.
-	_add_multimesh("Lamps", lamps, _lamp_mesh(),
+	_add_multimesh("Lamps", lamps_single, _lamp_mesh(),
 		_vertex_mat(Color.WHITE, 0.6, 0.35), 0.0, LOD_NEAR)
-	_add_multimesh("LampsFar", lamps, _lamp_mesh_far(),
+	_add_multimesh("LampsDouble", lamps_double, _lamp_double_mesh(),
+		_vertex_mat(Color.WHITE, 0.6, 0.35), 0.0, LOD_NEAR)
+	_add_multimesh("LampsFar", all_lamp_xfs, _lamp_mesh_far(),
 		_simple_mat(Color(0.12, 0.12, 0.13), 0.6, 0.35), LOD_NEAR, LOD_FAR)
-	# Baeume zweistufig: das echte Modell bis LOD_NEAR (140 m), darueber ein
-	# billiger Kegel. Gemessen dominieren Baeume das Dreiecksbudget (962
-	# Instanzen x 380 Dreiecke = 365.000 auf 25 Kacheln). Bei 140 m ist von
-	# einem 4-m-Baum weniger als 40 px zu sehen — der Ersatz ist unsichtbar.
-	_add_multimesh("Trees", trees, _tree_mesh(), _simple_mat(Color(0.16, 0.28, 0.12), 0.9, 0.0), 0.0, LOD_NEAR)
+	_add_multimesh("SignsNoParking", signs_nopark, _sign_mesh("res://assets/props/street/Sign_NoParking.glb", "sign_nopark"),
+		_vertex_mat(Color.WHITE, 0.55, 0.35), 0.0, LOD_NEAR)
+	_add_multimesh("SignsTriangle", signs_triangle, _sign_mesh("res://assets/props/street/Sign_Triangle.glb", "sign_triangle"),
+		_vertex_mat(Color.WHITE, 0.55, 0.35), 0.0, LOD_NEAR)
+	_add_multimesh("SignsStop", signs_stop, _sign_mesh("res://assets/props/street/Sign_Stop.glb", "sign_stop"),
+		_vertex_mat(Color.WHITE, 0.55, 0.35), 0.0, LOD_NEAR)
+	var cc0_tree: Mesh = BrandenburgBuilder.veg_mesh("street_tree", "CommonTree_1.glb", TREE_HEIGHT * 1.35)
+	_add_multimesh("Trees", trees, cc0_tree if cc0_tree != null else _tree_mesh(),
+		_vertex_mat(Color.WHITE, 0.88, 0.0) if cc0_tree != null else _simple_mat(Color(0.16, 0.28, 0.12), 0.9, 0.0), 0.0, LOD_NEAR)
 	_add_multimesh("TreesFar", trees, _tree_mesh_far(), _simple_mat(Color(0.16, 0.28, 0.12), 0.9, 0.0), LOD_NEAR, LOD_FAR)
 	_add_multimesh("Bollards", bollards, _bollard_mesh(), _simple_mat(Color(0.20, 0.20, 0.22), 0.7, 0.5), 0.0, LOD_NEAR)
 
@@ -968,6 +1008,21 @@ func _lamp_mesh() -> Mesh:
 
 ## Hoehe der Laterne in Metern (Modell ist 1.09 m).
 const LAMP_HOEHE: float = 4.8
+
+
+func _lamp_double_mesh() -> Mesh:
+	var modell: Mesh = _backe_strassenmodell(
+		"res://assets/props/street/Streetlight_Double.glb", LAMP_HOEHE * 1.08, "lamp_double_glb")
+	if modell != null:
+		return modell
+	return _lamp_mesh()
+
+
+func _sign_mesh(pfad: String, cache_key: String) -> Mesh:
+	var modell: Mesh = _backe_strassenmodell(pfad, 2.35, cache_key)
+	if modell != null:
+		return modell
+	return _bollard_mesh()
 
 
 ## Laterne fuer die Ferne: nur der Mast. Bei 140 m Entfernung ist eine 4.8-m-

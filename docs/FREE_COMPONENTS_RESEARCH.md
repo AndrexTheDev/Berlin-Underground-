@@ -26,17 +26,25 @@ die einzige funktionierende Leitung.
 |---|---|---|---|---|
 | **ambientCG-PBR-Sets** (7 × Color/Normal/Roughness) | `petroulacl/fps-buildings-env-kit` (Sammelarchiv, Inhalte von ambientcg.com) | CC0-1.0 | 21 Karten à 512 px, 1,37 MB | Straßen, Pflaster, Klinker-, Putz- und Betonfassaden |
 | **Poly-Haven-HDRIs** (2) | dasselbe Archiv (Inhalte von polyhaven.com) | CC0-1.0 | 7,0 + 5,3 MB, 2K | HDRI-Himmel statt prozeduralem Verlauf |
+| **`peter-kish/gloot` (v3.0.2)** | GitHub (`peter-kish/gloot`) | MIT | 112 Dateien, 487 KB | Raster-Inventar (`GridConstraint`), Gewichts-Limit (`WeightConstraint`), `ProtoTree`, `CtrlInventoryGrid` |
+| **CC0-Möbel & Loot-Props** (34 GLBs) | Kenney 3D Furniture & Quaternius Showcase | CC0-1.0 | 17 + 17 GLBs (808 KB), texturlos | Begehbare Berliner Innenräume und greifbare Loot-Behälter/Items |
+| **CC0-Zusatzfahrzeuge** (6 GLBs) | `Arslan12216775/kenney_car-kit` (Kenney Car Kit 3.1) | CC0-1.0 | 6 GLBs (1,26 MB) | Feuerwehr, Sportwagen, Luxus-SUV, Pritschenwagen, Radlader, Rennwagen (`assets/vehicles/models/`) |
+| **CC0-Tiere & POI-Props** (12 GLBs) | `trebeljahr/quaternius-showcase` (`animals_pack`, `cyberpunk_pack`, `survival_pack`) | CC0-1.0 | 12 GLBs (1,8 MB) | Animierte Hunde/Füchse (`Husky`, `ShibaInu`, `Fox`) für Parkspaziergänger/Stadtleben, Leuchtschilder & Vorratsdosen |
+
+> **Verworfene Kandidaten der Erweiterungsrunde:** `benjaminpjones/catch-the-animal` (fehlende eigene LICENSE-Datei im Repo → ersetzt durch verifiziertes `trebeljahr/quaternius-showcase`), `thiagoamendola/godot-color-lut-shader` (Godot-3-Filter → ersetzt durch schlanken `mobile`/`gl_compatibility`-sicheren `shaders/style_harmonizer.gdshader`), `BobMervell/Verlet_rope_addon` (als Physik-Referenz analysiert; Verlet-Lasso direkt als performantes Modul `scripts/combat/lasso_system.gd` auf `ImmediateMesh` umgesetzt).
 
 Beides wird **nicht** eingecheckt, sondern über `tools/asset_fetch.py
 --targets pbr_berlin` geholt (Thin-Repo-Regel). Lizenznachweis und
-Dateiliste: `ASSETS_LICENSE_MANIFEST.md`, Abschnitt 2a3.
+Dateiliste: `ASSETS_LICENSE_MANIFEST.md`, Abschnitt 2a3. `addons/gloot/` sowie
+die texturlosen CC0-GLBs unter `assets/props/{loot,interior}/` sind unter
+ihren dokumentierten Ausnahmen in `.gitignore` und `ASSETS_LICENSE_MANIFEST.md`
+integriert.
 
 ### 2.2 Geprüft und verworfen
 
 | Kandidat | Sterne | Lizenz | Warum nicht |
 |---|---|---|---|
 | `nathanhoad/godot_dialogue_manager` | 4022 | MIT | Ein ausgezeichnetes Dialogsystem — aber unser Missionssystem ist **datengetrieben über JSON** und hat keine Dialogbäume. Ein Dialog-Addon ohne Dialogcontent wäre eine weitere Abhängigkeit ohne Wirkung. **Wenn** Dialoge kommen (GTA-5-Vergleich: „Strangers & Freaks"), ist das der erste Kandidat. |
-| `peter-kish/gloot` (Inventar) | 997 | MIT | Wir haben kein Inventar — Waffen laufen über `GameState.WEAPONS` und die Werkbank. Ein Inventar-Addon ohne Gegenstände zum Einsortieren ist toter Code. |
 | `alfredbaudisch/GodotDynamicInventorySystem` | 673 | NOASSERTION | Lizenz unklar (API meldet keine SPDX-ID) → nach der strikten CC0/MIT-Regel nicht übernehmbar, solange die LICENSE-Datei nicht eindeutig ist. |
 | `TheWalruzz/godot-questify`, `Rubonnek/quest-manager`, `Chevifier/QuestManager` | 256 / 202 / 158 | MIT | Unser `MissionSystem` ist 200 Zeilen, vollständig getestet und an die eigenen Objective-Typen gebunden (`reach`, `kill_count`, `ride_transit`, …). Ein graphbasierter Quest-Editor würde die Daten aus `data/missions.json` in ein fremdes Format zwingen. **Verworfen zugunsten Eigenbau** — die Erweiterung dieser Runde (4 neue Objective-Typen, 4 neue Missionen) kostete weniger als eine Migration. |
 | `AdamKormos/SaveMadeEasy` | 219 | MIT | `SaveSystem` existiert, ist getestet und schreibt `GameState` + Missionen. Kein Bedarf. |

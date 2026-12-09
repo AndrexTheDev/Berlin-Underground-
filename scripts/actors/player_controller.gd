@@ -1,5 +1,8 @@
 class_name PlayerController
 extends CharacterBody3D
+
+const PlayerCombatHelper = preload("res://scripts/actors/player_combat_helper.gd")
+
 ## GTA-artiger Third-Person-Charakter mit HL2-Physikinteraktion.
 ##
 ## Low-End-Annahmen:
@@ -26,48 +29,25 @@ var camera: Camera3D = null
 var spring_arm: SpringArm3D = null
 var carry: GravityCarryComponent = null
 var weapon_holder: Node3D = null
-## Werkbank-Referenz: liefert die montierten Aufsaetze fuer das Sichtmodell.
-## Wird von `main.gd` gesetzt; `null` ist erlaubt (dann ohne Aufsaetze).
 var workbench: Workbench = null
-## Position des Sichtmodells vor der Kamera (rechts unten im Bild).
 const VIEW_MODEL_OFFSET := Vector3(0.22, -0.20, -0.42)
 var current_vehicle: Node3D = null
-## Das U-Bahn-System (`TransitRide`), gesetzt von `main.gd`. Ohne diese Referenz
-## konnte der Spieler nicht einsteigen — das Netz war reine Kulisse.
 var transit_ride: Node3D = null
-## Ego-Ansicht (Taste V). Standard ist die dritte Person; der Umschalter ist
-## rein optional und aendert NUR das Kamera-Rig, nicht die Blickachsen.
+var public_transit: PublicTransitSystem = null
+var sandbox_tool: GmodSandboxTool = null
 var first_person: bool = false
 
-## Wie angeheitert der Spieler ist (0 = nuechtern, 1 = Vollrausch). Steigt mit
-## jedem Getraenke-Kauf an der Theke und baut sich ab. Bewusst KEIN
-## Promille-System mit Gesundheitsfolgen: das Projekt hat keins, und ein
-## erfundener Wert waere eine Mechanik, die niemand pruefen kann.
-## Wirkung (alle drei sichtbar, alle drei umkehrbar):
-##   * der Sichtschwenk bekommt eine leichte Wellenbewegung (Kamera-Roll),
-##   * die Maus reagiert traeger,
-##   * die Kapsel laeuft etwas langsamer.
 var buzz: float = 0.0
-## Abbau je Sekunde. 0,25 pro Drink, 0,02/s -> ein Drink haelt ~12 s.
 const BUZZ_DECAY: float = 0.02
 const BUZZ_PER_DRINK: float = 0.25
-
 var _base_sensitivity: float = 0.0
 var _buzz_phase: float = 0.0
 
-## Kamera-Abstand in der dritten Person (negativ = vor dem Pivot, siehe
-## `_build_camera`). In der Ego-Ansicht sitzt die Kamera im Kopf: 0.0.
 const THIRD_PERSON_SPRING: float = -3.4
 const FIRST_PERSON_SPRING: float = 0.0
-## Radius der Charakterkapsel. In der Ego-Ansicht muss die Near-Plane INNERHALB
-## der Kapsel liegen, sonst sieht man beim Anlehnen an eine Wand durch sie
-## hindurch (0,05 m < 0,36 m).
 const FIRST_PERSON_NEAR: float = 0.05
 const THIRD_PERSON_NEAR: float = 0.05
-## Trageabstand der dritten Person (vorher fest in GravityCarryComponent).
 const THIRD_PERSON_CARRY_DISTANCE: float = 2.6
-## Trageabstand in der Ego-Ansicht: naeher, sonst schwebt das Objekt dort, wo
-## in der dritten Person die Kamera war.
 const FIRST_PERSON_CARRY_DISTANCE: float = 1.3
 
 var _pitch: float = 0.0
@@ -77,26 +57,39 @@ var _shoot_ray: RayCast3D = null
 var _interact_ray: RayCast3D = null
 var _hud: Node = null
 var _body_mesh: MeshInstance3D = null
-## Knoten mit dem echten Charaktermodell (Scitizia, CC0).
 var _modell_root: Node3D = null
 var _spieler_modell = null
 var _muzzle_light: OmniLight3D = null
 var _muzzle_mesh: MeshInstance3D = null
 var _muzzle_timer: float = 0.0
 var _spark_particles: CPUParticles3D = null
-## Postal-2-Mechanik "Pinkeln" (Taste Q). Optional: ohne das System laeuft das
-## Spiel unveraendert weiter, `urination` bleibt dann null.
 var urination: UrinationSystem = null
-## Postal-2-Mechanik "brennbare Benzinspur" (Tasten G/H). Optional.
 var fire_system: FireSystem = null
-## Postal-2-Mechanik "Skateboard" (Taste B besteigen, X anhaengen/lösen).
 var skateboard: SkateboardSystem = null
-## Kanister-Vorrat: ohne Kanister legt man keine Spur. Wird durch Aufheben
-## eines Benzinkanisters in der Welt aufgefuellt (E auf den Kanister).
 var fuel_canisters: int = 0
+var alcohol_bottles: int = 1
+var active_fuel_kind: int = 0
+var lasso: LassoSystem = null
+var dual_wield: DualWieldSystem = null
+var melee_combat: MeleeCombatSystem = null
+var hostage_system: HostageSystem = null
+var special_ability: SpecialAbilitySystem = null
+var swear_system: SwearSystem = null
+var _swear_hold_t: float = 0.0
+var _swear_wheel_opened: bool = false
+var train_surf: Node = null
 var _fuel_was_laying: bool = false
 ## Merkt sich, ob die Anhaengen-Taste gedrueckt war (siehe Skateboard-Zweig).
 var _skate_tow_was_pressed: bool = false
+var _was_on_floor: bool = true
+var _last_air_vy: float = 0.0
+var tactical_inventory: Dictionary = {"flash": 0, "smoke": 0}
+var active_grenade_kind: String = "frag"
+var cutscene_locked: bool = false
+var _player_action: String = ""
+var _player_action_t: float = 0.0
+var _player_action_dur: float = 0.0
+var _player_speech: NpcSpeechBubble = null
 
 
 func _ready() -> void:
@@ -110,17 +103,45 @@ func _ready() -> void:
 	_build_urination()
 	_build_fire_system()
 	_build_skateboard()
+	_build_lasso_and_dual()
+	special_ability = SpecialAbilitySystem.new()
+	special_ability.name = "SpecialAbility"
+	add_child(special_ability)
+	special_ability.setup(self)
+	swear_system = SwearSystem.new()
+	swear_system.name = "SwearSystem"
+	add_child(swear_system)
+	swear_system.setup(self)
+	_player_speech = NpcSpeechBubble.new()
+	_player_speech.name = "SimlishBubble"
+	add_child(_player_speech)
 	health = max_health
-	# Sichtmodell beim Waffenwechsel neu bauen — sonst zeigte die Hand nach
-	# dem Wechsel weiter die alte Waffe (vorher gab es gar kein Modell, nur
-	# das HUD-Label). `refresh_view_model()` ist idempotent und raeumt die
-	# Kinder selbst auf.
 	GameState.weapon_changed.connect(_on_weapon_changed_view_model)
+	GameState.offhand_weapon_changed.connect(_on_offhand_changed_view_model)
+	GameState.rpg_state_changed.connect(refresh_wardrobe_visuals)
 	refresh_view_model()
+	refresh_wardrobe_visuals()
+
+
+func _on_offhand_changed_view_model(_index: int, _weapon: Dictionary) -> void:
+	if dual_wield != null:
+		dual_wield.refresh_model()
+	if is_inside_tree():
+		AudioDirector.play_at(&"weapon_switch", global_position, 0.35, randf_range(1.04, 1.15))
 
 
 func _on_weapon_changed_view_model(_index: int, _weapon: Dictionary) -> void:
 	refresh_view_model()
+	if is_inside_tree():
+		AudioDirector.play_at(&"weapon_switch", global_position, 0.45, randf_range(0.95, 1.06))
+
+
+func refresh_wardrobe_visuals() -> void:
+	if not is_inside_tree() or _modell_root == null or not is_instance_valid(_modell_root):
+		return
+	GameState.ensure_rpg_systems()
+	if GameState.wardrobe != null:
+		GameState.wardrobe.apply_visual_accessories(_modell_root)
 
 
 func _build_body() -> void:
@@ -131,10 +152,7 @@ func _build_body() -> void:
 	shape.shape = capsule
 	shape.position = Vector3(0, 0.9, 0)
 	add_child(shape)
-	# Echtes Charaktermodell (Scitizia, CC0) statt einer Kapsel. Die Kollision
-	# bleibt die Kapsel — sie ist das, was die Steuerung fuehlt; das Modell ist
-	# reine Anzeige und haengt an einem eigenen Knoten, damit
-	# `refresh_view_model()` (Waffe in der Hand) unveraendert funktioniert.
+	# Echtes Charaktermodell (Scitizia, CC0), Kapsel bleibt fuer Physik.
 	_modell_root = Node3D.new()
 	_modell_root.name = "Figur"
 	_modell_root.rotation.y = PI
@@ -170,27 +188,13 @@ func _build_camera() -> void:
 	add_child(camera_pivot)
 	spring_arm = SpringArm3D.new()
 	spring_arm.name = "SpringArm"
-	# NEGATIVE Laenge: der SpringArm zieht die Kamera dann in Blickrichtung
-	# VOR den Pivot statt dahinter. Godot zieht bei positiver Laenge entlang
-	# -Z, die Kamera schaut aber in +Z — bei +3,4 sass sie hinter dem Spieler
-	# und jeder Ray startete HINTER ihm. Gemessen: der Greif-Ray begann bei
-	# z = 29,4 (Spieler bei 26) und traf auf dem Weg nach vorn zuerst den
-	# eigenen Koerper. Bei -3,4 sitzt die Kamera auf Schritthoehe vor der
-	# Brust, das Zielkreuz entspricht dem Strahl und es gibt keine
-	# Selbsttreffer mehr (Kamera-Pivot ist der Kopf, nicht die Kapsel).
+	# Negative Laenge zieht die Kamera in Blickrichtung hinter den Pivot.
 	spring_arm.spring_length = -3.4
 	spring_arm.margin = 0.25
 	spring_arm.collision_mask = (1 << 0) | (1 << 1) | (1 << 5)
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.28
 	spring_arm.shape = sphere
-	# Ohne diese Ausnahme kollidiert der SpringArm mit der EIGENEN Kapsel und
-	# zieht die Kamera auf 0 m zurueck — sie sass damit direkt im Kopf des
-	# Spielers (gemessen: Kamera = Pivot = (0, 1.55, 0), statt 3,4 m dahinter).
-	# Folge: die dritte Person existierte nicht, der Spieler stand in seiner
-	# eigenen Kamera, und jede Blickrichtungsrechnung ueber `-basis.z` zeigte
-	# von der Kapsel weg nach hinten. Genau daran scheiterten Schiessen und
-	# Greifen (der Ray traf entweder den Spieler selbst oder ins Nichts).
 	spring_arm.add_excluded_object(get_rid())
 	camera_pivot.add_child(spring_arm)
 	camera = Camera3D.new()
@@ -268,73 +272,37 @@ func _build_muzzle_flash() -> void:
 ## `WeaponBuilder`), damit keine Binaerdatei im Repo liegt. Wird bei jedem
 ## Waffenwechsel und nach jeder Werkbank-Aenderung neu gebaut.
 func refresh_view_model() -> void:
-	if weapon_holder == null:
-		return
-	for child: Node in weapon_holder.get_children():
-		# Erst abhaengen, dann freigeben: `queue_free()` allein laesst das alte
-		# Modell bis zum Frameende im Baum — beim Waffenwechsel standen kurz
-		# zwei Waffen in der Hand (im Test gemessen: 2 Kinder direkt nach dem
-		# Neuaufbau, 1 nach einem Frame).
-		weapon_holder.remove_child(child)
-		child.queue_free()
-	var weapon: Dictionary = GameState.current_weapon()
-	var id: String = String(weapon.get("id", ""))
-	var model: Node3D = null
-	if bool(weapon.get("melee", false)):
-		# Kombiwaffe: beide Teile zusammenbauen; einfache Nahkampfwaffe: nur
-		# das Teil mit passender ID, sonst ein neutraler Klotz.
-		var combo: Variant = weapon.get("combo_of", null)
-		if combo is Array and (combo as Array).size() == 2:
-			model = _build_combo_model(String((combo as Array)[0]), String((combo as Array)[1]))
-		else:
-			model = _build_simple_melee(id)
-	else:
-		model = WeaponBuilder.build_firearm(id)
-		_attach_mounted(model, id)
-	weapon_holder.add_child(model)
-	model.position = VIEW_MODEL_OFFSET
-	model.rotation = Vector3(0.0, PI, 0.0)
-
-
-## Montierte Aufsaetze an die Marker der Waffe haengen. Quelle ist der
-## Werkbank-Zustand, den `main.gd` hier hereinreicht (`workbench`).
-func _attach_mounted(model: Node3D, weapon_id: String) -> void:
-	if workbench == null:
-		return
-	for entry: Dictionary in workbench.attachment_data(weapon_id):
-		var slot: String = String(entry.get("slot", ""))
-		var marker: Node3D = model.get_node_or_null(
-			NodePath("Socket_%s" % slot.capitalize())) as Node3D
-		if marker == null:
-			continue
-		var piece: Node3D = WeaponBuilder.build_attachment(String(entry.get("id", "")))
-		marker.add_child(piece)
+	PlayerCombatHelper.rebuild_view_model(weapon_holder, workbench, VIEW_MODEL_OFFSET)
 
 
 func _build_combo_model(handle_id: String, head_id: String) -> Node3D:
-	if workbench == null:
-		return WeaponBuilder.build_melee_part({"id": handle_id, "role": "handle"})
-	var handle: Dictionary = workbench.database.part(handle_id)
-	var head: Dictionary = workbench.database.part(head_id)
-	if handle.is_empty() or head.is_empty():
-		return WeaponBuilder.build_melee_part({"id": handle_id, "role": "handle"})
-	return WeaponBuilder.build_combo(handle, head)
+	return PlayerCombatHelper.build_combo_model(workbench, handle_id, head_id)
 
 
 func _build_simple_melee(weapon_id: String) -> Node3D:
-	# Die drei Start-Nahkampfwaffen heissen wie Teile, die es in der Werkbank
-	# gibt — dann sieht die Machete auch wie eine Machete aus.
-	var map := {"machete": "part_machete", "shovel": "part_broom", "fists": ""}
-	var part_id: String = String(map.get(weapon_id, ""))
-	if part_id.is_empty():
-		var dummy := Node3D.new()
-		dummy.name = "Fists"
-		return dummy
-	if workbench != null:
-		var part: Dictionary = workbench.database.part(part_id)
-		if not part.is_empty():
-			return WeaponBuilder.build_melee_part(part)
-	return WeaponBuilder.build_melee_part({"id": part_id, "role": "head"})
+	return PlayerCombatHelper.build_simple_melee(workbench, weapon_id)
+
+
+func _build_lasso_and_dual() -> void:
+	lasso = LassoSystem.new()
+	lasso.name = "LassoSystem"
+	add_child(lasso)
+	lasso.setup(self)
+	dual_wield = DualWieldSystem.new()
+	dual_wield.name = "DualWieldSystem"
+	add_child(dual_wield)
+	dual_wield.setup(self, camera)
+	melee_combat = MeleeCombatSystem.new()
+	melee_combat.name = "MeleeCombatSystem"
+	add_child(melee_combat)
+	melee_combat.setup(self, camera)
+	hostage_system = HostageSystem.new()
+	hostage_system.name = "HostageSystem"
+	add_child(hostage_system)
+	hostage_system.setup(self)
+	sandbox_tool = GmodSandboxTool.new()
+	add_child(sandbox_tool)
+	sandbox_tool.setup(self, camera)
 
 
 func _build_urination() -> void:
@@ -366,16 +334,12 @@ func _build_rays() -> void:
 	_shoot_ray.target_position = Vector3(0, 0, -120)
 	_shoot_ray.collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3) | (1 << 5)
 	_shoot_ray.collide_with_areas = true
-	# Der Ray haengt in der Kamera und startet an deren Ursprung (Hoehe 1.55),
-	# also im Inneren der eigenen Kapsel (Radius 0.36 / Hoehe 1.8, Layer 3).
-	# Ohne Ausnahme trifft JEDER Schuss den Spieler selbst: gemessen war der
-	# erste Treffer "Player" — Schaden an NPCs war damit unmoeglich.
 	_shoot_ray.add_exception(self)
 	camera.add_child(_shoot_ray)
 	_interact_ray = RayCast3D.new()
 	_interact_ray.enabled = false
 	_interact_ray.target_position = Vector3(0, 0, -3.4)
-	_interact_ray.collision_mask = (1 << 0) | (1 << 5) | (1 << 1)
+	_interact_ray.collision_mask = (1 << 0) | (1 << 4) | (1 << 5) | (1 << 1)
 	_interact_ray.add_exception(self)
 	camera.add_child(_interact_ray)
 
@@ -392,25 +356,31 @@ func _tick_buzz(delta: float) -> void:
 		buzz = maxf(0.0, buzz - BUZZ_DECAY * delta)
 	if _base_sensitivity <= 0.0:
 		_base_sensitivity = mouse_sensitivity
+	var status_alc: float = GameState.body_status.alc_level if GameState.body_status != null else 0.0
+	var eff_alc: float = maxf(buzz, status_alc)
+	var leg_pen: float = GameState.body_status.leg_injury if GameState.body_status != null else 0.0
 	# Traeger reagieren: bei Vollrausch 55 % der normalen Empfindlichkeit.
-	mouse_sensitivity = _base_sensitivity * (1.0 - 0.45 * buzz)
+	mouse_sensitivity = _base_sensitivity * (1.0 - 0.45 * eff_alc)
 	if camera != null:
-		if buzz > 0.01:
-			_buzz_phase += delta * (2.2 + buzz * 1.6)
-			# Roll um die Blickachse: das ist der Unterschied zwischen "Kamera
-			# schwankt" und "Welt dreht sich". Maximal 2,4 Grad — mehr wird
-			# schlecht lesbar.
-			camera.rotation.z = sin(_buzz_phase) * deg_to_rad(2.4) * buzz
+		if eff_alc > 0.01:
+			_buzz_phase += delta * (2.2 + eff_alc * 1.6)
+			camera.rotation.z = sin(_buzz_phase) * deg_to_rad(2.4) * eff_alc
+		elif leg_pen > 0.25 and Vector2(velocity.x, velocity.z).length() > 0.8:
+			_buzz_phase += delta * 6.5
+			camera.rotation.z = sin(_buzz_phase) * deg_to_rad(1.1) * leg_pen
 		elif absf(camera.rotation.z) > 0.0005:
 			camera.rotation.z = 0.0
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if current_vehicle != null:
+	if current_vehicle != null and not (current_vehicle is TransitVehicle):
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var motion: InputEventMouseMotion = event
-		rotate_y(-motion.relative.x * mouse_sensitivity)
+		if current_vehicle is TransitVehicle:
+			camera_pivot.rotate_y(-motion.relative.x * mouse_sensitivity)
+		else:
+			rotate_y(-motion.relative.x * mouse_sensitivity)
 		_pitch = clampf(_pitch - motion.relative.y * mouse_sensitivity, deg_to_rad(-72.0), deg_to_rad(70.0))
 		camera_pivot.rotation.x = _pitch
 
@@ -469,68 +439,132 @@ func _physics_process(delta: float) -> void:
 	direction = direction.normalized() if direction.length_squared() > 0.001 else Vector3.ZERO
 
 	var target_speed: float = walk_speed
-	# Skateboard: schneller, aber traeger. `speed_factor()`/`accel_factor()`
-	# liefern 1.0, wenn man zu Fuss unterwegs ist — kein Sonderfall hier.
 	var ride_speed: float = 1.0
 	var ride_accel: float = 1.0
 	if skateboard != null:
 		ride_speed = skateboard.speed_factor()
 		ride_accel = skateboard.accel_factor()
-	if Input.is_action_pressed("sprint"):
+	var wants_sprint: bool = Input.is_action_pressed("sprint") and direction.length_squared() > 0.01
+	var exhaust_block: bool = false
+	if GameState.body_status != null:
+		exhaust_block = GameState.body_status.is_exhausted()
+		var cold_lvl: float = 0.0
+		var weather_node: Node = get_parent().get_node_or_null("Weather") if get_parent() != null else null
+		if weather_node != null and "current_state" in weather_node:
+			if int(weather_node.get("current_state")) > 0:
+				cold_lvl = 0.55
+		var wr: float = GameState.wardrobe.weather_resist() if GameState.wardrobe != null else 0.0
+		var body_res: Dictionary = GameState.body_status.tick(
+			delta, wants_sprint and not exhaust_block, cold_lvl, wr)
+		var bleed_loss: float = float(body_res.get("bleed_hp_loss", 0.0))
+		if bleed_loss > 0.0 and health > 1.0:
+			health = maxf(1.0, health - bleed_loss)
+	if wants_sprint and not exhaust_block:
 		target_speed = sprint_speed
 	elif input_dir.length() > 0.6:
 		target_speed = run_speed
 	target_speed *= ride_speed
-	# Angeheitert laeuft man langsamer (bis 25 % bei Vollrausch). Der Sprint
-	# bleibt schneller als der Schritt — sonst waere der Rueckweg aus dem Club
-	# eine Strafe statt einer Folge.
-	target_speed *= (1.0 - 0.25 * buzz)
-
-	# Hängt ein Fahrzeug am Board (Skateboard-Skit), gehört die horizontale
-	# Geschwindigkeit dem SkateboardSystem: es regelt sie per Feder auf den
-	# Sollpunkt hinter dem Heck. Das Geh-Modell zieht die Geschwindigkeit sonst
-	# jeden Frame gegen 0 zurück — gemessen blieb der Spieler damit exakt im
-	# Gleichstand mit dem Auto und der Federabstand (Soll 2,2 m) blieb 5,2 m.
+	var status_alc: float = GameState.body_status.alc_level if GameState.body_status != null else 0.0
+	var eff_alc: float = maxf(buzz, status_alc)
+	target_speed *= (1.0 - 0.25 * eff_alc)
+	if GameState.wardrobe != null:
+		target_speed *= GameState.wardrobe.mobility_mod()
+	if GameState.body_status != null:
+		target_speed *= GameState.body_status.speed_multiplier()
+	if cutscene_locked:
+		velocity.x = 0.0
+		velocity.z = 0.0
+		move_and_slide()
+		_update_player_visual(delta)
+		return
 	if skateboard == null or not skateboard.is_towed():
 		var horizontal: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
 		var accel: float = (34.0 if is_on_floor() else 34.0 * air_control) * ride_accel
 		horizontal = horizontal.move_toward(direction * target_speed, accel * delta)
 		velocity.x = horizontal.x
 		velocity.z = horizontal.z
-
-	# Solange ein Fahrzeug den Spieler zieht (Skateboard-Skit), macht das
-	# SkateboardSystem den Schritt: es ruft `move_and_slide()` selbst auf und
-	# braucht die Feder-Geschwindigkeit dafuer in `velocity`.
 	if skateboard != null and skateboard.is_towed():
+		_update_player_visual(delta)
 		return
+	var jump_keys: Array[StringName] = [&"jump", &"jump_b", &"jump_c"]
 	if is_on_floor() and Input.is_action_just_pressed("jump"):
 		velocity.y = jump_velocity
-		AudioDirector.play_at(&"footstep", global_position, 0.35, 1.4)
+		AudioDirector.play_at(jump_keys[randi() % jump_keys.size()],
+			global_position, 0.45, randf_range(0.95, 1.08))
+	if not is_on_floor():
+		_last_air_vy = velocity.y
 	_update_footstep_sound(delta)
 	move_and_slide()
+	if is_on_floor() and not _was_on_floor and _last_air_vy < -5.2:
+		AudioDirector.play_at(&"land", global_position, 0.48, randf_range(0.92, 1.05))
+		_last_air_vy = 0.0
+	_was_on_floor = is_on_floor()
 	_update_player_visual(delta)
-	# Absturzschutz: unter y = -50 wird der Spieler zurueckgesetzt (kein Softlock).
 	if global_position.y < -50.0:
 		global_position = WorldBuilder.player_spawn()
+
+
+func play_action(action_id: String, duration: float = 0.8) -> void:
+	if not NpcActionLibrary.has_action(action_id):
+		return
+	_player_action = action_id
+	_player_action_t = 0.0
+	_player_action_dur = duration
+
+
+func on_substance_consumed(res: Dictionary) -> void:
+	PlayerCombatHelper.on_substance_consumed(self, res)
+
+
+func speak_simlish(mood: String = "chat", duration: float = 2.2) -> Dictionary:
+	var sv: int = get_instance_id() + int(float(Time.get_ticks_msec()) / 137.0)
+	var data: Dictionary = _player_speech.say_mood(sv, mood, duration) if _player_speech != null else SimlishVoice.generate_utterance(sv, mood)
+	if is_inside_tree():
+		AudioDirector.play_simlish_at(mood, global_position, sv, 0.62)
+	if _spieler_modell != null and _spieler_modell.face != null:
+		_spieler_modell.face.trigger_talk(float(data.get("duration", 2.0)))
+	return data
 
 
 func _update_player_visual(delta: float) -> void:
 	if _spieler_modell == null:
 		return
 	var state_id: String = "idle"
+	var spd: float = Vector2(velocity.x, velocity.z).length()
 	if current_vehicle != null:
 		state_id = "drive"
 	elif not is_on_floor():
 		state_id = "jump"
+	elif spd > 7.5:
+		state_id = "sprint"
+	elif spd > 4.2:
+		state_id = "run"
+	elif spd > 0.5:
+		state_id = "walk"
+	var act: String = ""
+	if _player_action_dur > 0.0:
+		_player_action_t += delta
+		if _player_action_t >= _player_action_dur:
+			_player_action = ""
+			_player_action_dur = 0.0
+		else:
+			act = _player_action
+	if act.is_empty():
+		if skateboard != null and (skateboard.is_riding() or skateboard.is_towed()):
+			act = "skate_crouch"
+		elif urination != null and urination.active:
+			act = "urinate_stance"
+		elif not first_person:
+			var wid: String = String(GameState.current_weapon().get("id", "fists"))
+			if wid in ["pistol", "smg"]:
+				act = "aim_pistol_walk" if spd > 0.5 else "aim_pistol_idle"
+			elif wid in ["rifle", "shotgun", "sniper", "launcher"]:
+				act = "aim_rifle_idle"
+	if not act.is_empty():
+		_spieler_modell.apply_action_pose(NpcActionLibrary.evaluate(act, _player_action_t, _step_accum * 4.0), 1.0)
 	else:
-		var spd: float = Vector2(velocity.x, velocity.z).length()
-		if spd > 7.5:
-			state_id = "sprint"
-		elif spd > 4.2:
-			state_id = "run"
-		elif spd > 0.5:
-			state_id = "walk"
-	_spieler_modell.spiele_zustand(state_id)
+		_spieler_modell.clear_action_pose()
+		_spieler_modell.spiele_zustand(state_id)
 	_spieler_modell.update_face(delta, state_id, health <= 0.0)
 
 
@@ -544,12 +578,32 @@ func _process(delta: float) -> void:
 			_muzzle_mesh.visible = _muzzle_timer > 0.0
 			_muzzle_mesh.rotation.z += delta * 24.0
 	_weapon_cooldown = maxf(_weapon_cooldown - delta, 0.0)
+	if special_ability != null:
+		if Input.is_action_just_pressed("special_ability"):
+			special_ability.toggle()
+		if camera != null and current_vehicle == null:
+			var sub_fov: float = 0.0
+			if GameState.body_status != null:
+				sub_fov = GameState.body_status.stim_level * 6.5 \
+					+ GameState.body_status.ecstasy_level * 4.5 \
+					- GameState.body_status.weed_level * 3.0
+			camera.fov = lerpf(camera.fov, 74.0 + special_ability.fov_offset() + sub_fov, 0.25)
+	if sandbox_tool != null and InputMap.has_action(&"sandbox_activate") and Input.is_action_just_pressed("sandbox_activate"):
+		var thr_on: bool = sandbox_tool.toggle_thrusters()
+		if _hud != null and _hud.has_method("show_toast"):
+			_hud.call("show_toast", "Thruster & Kanonen: %s" % ("AN" if thr_on else "AUS"), 1.6)
+	if sandbox_tool != null and InputMap.has_action(&"sandbox_mode") and Input.is_action_just_pressed("sandbox_mode"):
+		if String(GameState.current_weapon().get("id", "")) == "sandbox_tool":
+			var mi: Dictionary = sandbox_tool.cycle_mode(1)
+			if _hud != null and _hud.has_method("show_toast"):
+				_hud.call("show_toast", "Toolgun: %s" % String(mi["label"]), 1.8)
+		else:
+			GameState.select_weapon_index(GameState.weapon_index_of("sandbox_tool"))
 	if current_vehicle != null:
-		# Im Fahrzeug: Eingaben gehen ans Fahrzeug, nicht an die Waffe.
-		# Ohne diesen Block blieb `set_inputs()` ungerufen und das Fahrzeug
-		# stand still — Gas, Lenkung und Handbremse waren definiert, aber
-		# niemand las sie.
-		_drive_vehicle()
+		if current_vehicle is TransitVehicle:
+			(current_vehicle as TransitVehicle).handle_passenger_input(self, delta)
+		else:
+			_drive_vehicle()
 		return
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and Input.is_action_just_pressed("fire"):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -560,64 +614,62 @@ func _process(delta: float) -> void:
 		_try_enter_vehicle()
 	if Input.is_action_pressed("fire") and _weapon_cooldown <= 0.0:
 		_fire()
-	# Nachladen. Die Action war definiert, aber nie gelesen: es gab nicht einmal
-	# eine `reload()`-Funktion in `GameState`. Ohne Taste laedt `consume_ammo`
-	# nur automatisch nach, wenn das Magazin leer ist.
-	# Zielwurf. `alt_fire` war definiert und nie gelesen — die Geste fehlte
-	# komplett. Bewusst KEIN zweiter Schuss: der primaere Feuerknopf schiesst
-	# geradeaus, dieser hier wirft einen koerperlichen Gegenstand im Bogen
-	# dorthin, wo der Strahl auftrifft.
-	if Input.is_action_just_pressed("alt_fire"):
-		_throw_at_aim()
 	if Input.is_action_just_pressed("reload"):
 		if GameState.reload():
-			AudioDirector.play_at(&"footstep", global_position, 0.4, 0.8)
+			play_action("reload_weapon", 1.1)
+			AudioDirector.play_at(&"reload", global_position, 0.55, randf_range(0.96, 1.04))
 	if Input.is_action_just_pressed("weapon_next"):
 		GameState.cycle_weapon(1)
 	if Input.is_action_just_pressed("weapon_prev"):
 		GameState.cycle_weapon(-1)
 	if Input.is_action_just_pressed("toggle_view"):
 		set_first_person(not first_person)
-	# Debug-Overlay. Die Action war definiert, aber nie gelesen; ohne sie gab
-	# es keine Moeglichkeit, Frame-Zeit und Draw Calls im laufenden Spiel zu
-	# sehen.
 	if Input.is_action_just_pressed("toggle_debug") and _hud != null:
 		if _hud.has_method("toggle_debug"):
 			_hud.call("toggle_debug")
 	if Input.is_action_just_pressed("urinate") and urination != null:
 		urination.try_start()
+	_handle_swear_and_wheels(delta)
+	if dual_wield != null:
+		dual_wield.handle_input(self, delta, lasso, _hud)
+	elif Input.is_action_just_pressed("alt_fire"):
+		if not bool(GameState.current_weapon().get("melee", false)):
+			_throw_at_aim()
+	if melee_combat != null:
+		var is_melee_cur: bool = bool(GameState.current_weapon().get("melee", false))
+		var off_empty: bool = GameState.current_offhand_weapon().is_empty()
+		var no_lasso: bool = lasso == null or not lasso.is_dragging()
+		melee_combat.set_blocking(is_melee_cur and off_empty and no_lasso and Input.is_action_pressed("alt_fire"))
+		if Input.is_action_just_pressed("melee_grapple"):
+			if hostage_system != null and hostage_system.is_holding_hostage():
+				hostage_system.release_hostage(true)
+			else:
+				melee_combat.try_grapple_or_shove()
+		if Input.is_action_just_pressed("throw_melee"):
+			if carry != null and carry.is_holding():
+				carry.release(true)
+			elif is_melee_cur:
+				melee_combat.throw_melee_weapon(GameState.current_weapon())
+		if Input.is_action_just_pressed("dodge"):
+			var sx: float = Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
+			var sz: float = Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")
+			melee_combat.try_dodge(transform.basis.x * sx + transform.basis.z * sz)
+	if hostage_system != null:
+		if Input.is_action_just_pressed("take_hostage"):
+			hostage_system.try_toggle_hostage()
+		elif hostage_system.is_holding_hostage() and Input.is_action_just_pressed("alt_fire"):
+			hostage_system.execute_hostage()
 	if fire_system != null:
-		# GEDRUECKT HALTEN vergiesst die Spur. Der Kanister wird erst beim
-		# Loslassen verbraucht — und `stop_trail()` nur dann, wenn er ueberhaupt
-		# verbraucht wurde. Vorher stoppte der Aufruf die Spur nach dem ersten
-		# Segment (gemessen: 0,5 m statt 14 m), weil `is_laying()` durch das
-		# Loslassen im naechsten Frame false war, ohne dass der Vorrat sank.
-		if Input.is_action_pressed("lay_fuel") and fuel_canisters > 0:
-			if not fire_system.is_laying():
-				if not fire_system.start_trail():
-					fuel_canisters = 0
-			fire_system.tick(get_process_delta_time())
-			_fuel_was_laying = true
-		elif _fuel_was_laying:
-			fire_system.stop_trail()
-			fuel_canisters = maxi(fuel_canisters - 1, 0)
-			_fuel_was_laying = false
-		if Input.is_action_just_pressed("ignite_fuel"):
-			fire_system.ignite_nearest()
+		fire_system.handle_player_input(self, delta)
 	if skateboard != null:
 		if Input.is_action_just_pressed("skateboard"):
 			if skateboard.is_riding() or skateboard.is_towed():
 				skateboard.dismount()
 			else:
 				skateboard.mount()
-		# Anhaengen: Taste HALTEN, loslassen loest wieder.
 		if skateboard.is_riding() and Input.is_action_pressed("skate_tow"):
 			skateboard.try_attach()
 		elif skateboard.is_towed() and not Input.is_action_pressed("skate_tow"):
-			# Nur loesen, wenn die Taste WIRKLICH gedrueckt war und wieder
-			# losgelassen wurde. Ohne diese Bedingung loeste der erste Frame
-			# nach dem Anhaengen sofort wieder (Taste nie gedrueckt) — gemessen:
-			# das Anhaengen hielt exakt einen Frame.
 			if _skate_tow_was_pressed:
 				skateboard.detach()
 				_skate_tow_was_pressed = false
@@ -626,27 +678,30 @@ func _process(delta: float) -> void:
 
 
 func _try_interact() -> void:
+	if lasso != null and lasso.try_hogtie_bound_target():
+		return
 	if carry.is_holding():
 		carry.release(false)
 		return
-	# Benzinkanister zuerst: er ist klein und liegt am Boden, wo der Trage-Ray
-	# ihn sonst aufhebt statt ihn zu "benutzen".
-	if _try_pickup_canister():
+	if _try_pickup_canister() or carry.try_grab():
 		return
-	if carry.try_grab():
-		return
+	var hit_handled: bool = false
 	_interact_ray.force_raycast_update()
 	if _interact_ray.is_colliding():
 		var collider: Object = _interact_ray.get_collider()
 		interacted.emit(collider)
 		if collider != null and collider.has_method("on_interact"):
 			collider.call("on_interact", self)
-			return
-		# Ein Objekt darf seine Interaktion auch als Callable anmelden. Der
-		# Interaktions-Ray trifft bei zusammengesetzten Objekten den
-		# `StaticBody3D` (z. B. Werkbank), nicht die Wurzel mit der Logik —
-		# also nach oben suchen, bis jemand den Aufruf uebernimmt.
-		_call_meta_interact(collider)
+			hit_handled = true
+		else:
+			hit_handled = _call_meta_interact(collider)
+		if not hit_handled and collider != null and collider.has_method("interact_talk"):
+			collider.call("interact_talk", self)
+			play_action("wave_hello", 1.2)
+			speak_simlish("greet", 1.8)
+			hit_handled = true
+	if not hit_handled and train_surf != null and train_surf.has_method("mount_nearest_train_roof"):
+		train_surf.call("mount_nearest_train_roof", self)
 
 
 ## Sucht an `node` und seinen Eltern ein Meta `on_interact` (Callable) und
@@ -655,34 +710,74 @@ func _call_meta_interact(node: Object) -> bool:
 	var current: Node = node as Node
 	var tiefe: int = 0
 	while current != null and tiefe < 4:
-		var handler: Variant = current.get_meta(&"on_interact", null)
-		if handler is Callable and (handler as Callable).is_valid():
-			(handler as Callable).call(self)
-			return true
+		if current.has_meta(&"on_interact"):
+			var handler: Variant = current.get_meta(&"on_interact")
+			if handler is Callable and (handler as Callable).is_valid():
+				(handler as Callable).call(self)
+				return true
 		current = current.get_parent()
 		tiefe += 1
 	return false
 
 
-## Kanister im Blickfeld (3,4 m) aufheben. Gibt true zurueck, wenn einer
-## aufgehoben wurde — dann wird nicht zusaetzlich getragen/geprueft.
+## Kanister oder losen Loot-Gegenstand im Blickfeld (3,4 m) aufheben.
+## Gibt true zurueck, wenn etwas aufgehoben wurde — dann wird nicht
+## zusaetzlich getragen/geprueft.
 func _try_pickup_canister() -> bool:
 	_interact_ray.force_raycast_update()
 	if not _interact_ray.is_colliding():
 		return false
 	var collider: Object = _interact_ray.get_collider()
+	if collider is LootPickupProp:
+		(collider as LootPickupProp).pickup_by(self)
+		return true
 	if not (collider is PhysicsProp3D):
 		return false
 	var prop: PhysicsProp3D = collider
 	if prop.prop_id != &"canister":
 		return false
-	var handler: Variant = prop.get_meta(&"on_interact", null)
-	if handler is Callable and (handler as Callable).is_valid():
-		(handler as Callable).call(self)
+	if prop.has_meta(&"on_interact"):
+		var handler: Variant = prop.get_meta(&"on_interact")
+		if handler is Callable and (handler as Callable).is_valid():
+			(handler as Callable).call(self)
+		else:
+			pickup_canister()
 	else:
 		pickup_canister()
 	prop.queue_free()
 	return true
+
+
+func get_interact_hint() -> String:
+	if hostage_system != null and hostage_system.is_holding_hostage():
+		return hostage_system.get_interact_prompt()
+	if lasso != null and (lasso.is_dragging() or lasso.has_tethers() or not lasso.pending_anchor.is_empty()):
+		return lasso.get_interact_prompt()
+	if sandbox_tool != null and String(GameState.current_weapon().get("id", "")) == "sandbox_tool":
+		return sandbox_tool.get_hud_status()
+	if _interact_ray == null:
+		return public_transit.get_nearest_prompt(global_position) if public_transit != null else ""
+	_interact_ray.force_raycast_update()
+	if not _interact_ray.is_colliding():
+		return ""
+	var collider: Object = _interact_ray.get_collider()
+	var current: Node = collider as Node
+	var tiefe: int = 0
+	var result: String = ""
+	while current != null and tiefe < 4 and result.is_empty():
+		if current.has_method("get_interact_prompt"):
+			result = String(current.call("get_interact_prompt"))
+		elif current.has_meta(&"on_interact"):
+			var handler: Variant = current.get_meta(&"on_interact")
+			if handler is Callable and (handler as Callable).is_valid():
+				result = NpcDialogueHelper.interact_hint_for_node(current)
+		else:
+			result = NpcDialogueHelper.interact_prompt_for(current)
+		current = current.get_parent()
+		tiefe += 1
+	if result.is_empty() and public_transit != null:
+		result = public_transit.get_nearest_prompt(global_position)
+	return result
 
 
 func _try_enter_vehicle() -> void:
@@ -700,9 +795,8 @@ func _try_enter_vehicle() -> void:
 		if node != null and node.has_method("enter_driver"):
 			enter_vehicle(node as Node3D)
 			return
-	# Kein Auto in Reichweite — vielleicht steht der Spieler auf einem
-	# U-Bahn-Bahnsteig. Ohne diesen Zweig war das ganze Netz Kulisse: man lief
-	# die Treppe hinunter und stand vor einem Bahnsteig ohne Zug.
+	if public_transit != null and public_transit.try_board_nearest(self):
+		return
 	if transit_ride != null and transit_ride.has_method("board"):
 		if bool(transit_ride.call("board", self)):
 			return
@@ -735,6 +829,8 @@ func exit_vehicle() -> void:
 		global_position = exit_pos + Vector3(1.4, 0.6, 0.0)
 	else:
 		global_position = vehicle.global_position + Vector3(2.2, 1.0, 0.0)
+	if camera_pivot != null:
+		camera_pivot.rotation.y = 0.0
 	velocity = Vector3.ZERO
 	exited_vehicle.emit(vehicle)
 
@@ -773,8 +869,51 @@ func _drive_vehicle() -> void:
 	# Rueckwaerts ist kein Bremsen: `brake` wirkt nur, wenn nicht beschleunigt
 	# wird. Sonst blockierte die Bremse das Gas aus derselben Achse.
 	var brake: float = 1.0 if Input.is_action_pressed("jump") and is_zero_approx(throttle) else 0.0
+	if special_ability != null:
+		steer *= special_ability.driving_steer_multiplier()
 	vehicle.call("set_inputs", throttle, steer, brake,
 		Input.is_action_pressed("handbrake"))
+	if Input.is_action_just_pressed("vehicle_lights") and vehicle.has_method("toggle_headlights"):
+		vehicle.call("toggle_headlights")
+	if (Input.is_action_just_pressed("urinate") or Input.is_action_just_pressed("ignite_fuel")) \
+			and vehicle.has_method("honk"):
+		vehicle.call("honk")
+	if Input.is_action_just_pressed("vehicle_radio") and vehicle.has_method("cycle_radio"):
+		var st_name: String = String(vehicle.call("cycle_radio"))
+		if _hud != null and _hud.has_method("show_toast"):
+			_hud.call("show_toast", "Radio: %s" % st_name, 1.8)
+	if Input.is_action_just_pressed("skateboard") and vehicle.has_method("next_radio_track"):
+		var tr_name: String = String(vehicle.call("next_radio_track"))
+		if _hud != null and _hud.has_method("show_toast"):
+			_hud.call("show_toast", "Track: %s" % tr_name, 1.8)
+	if Input.is_action_just_pressed("reload"):
+		repair_current_vehicle()
+	if lasso != null and lasso.has_tethers() and Input.is_action_just_pressed("ignite_fuel"):
+		lasso.release_lasso()
+	_handle_swear_and_wheels(get_physics_process_delta_time())
+
+
+func repair_current_vehicle() -> bool:
+	if current_vehicle == null or not (current_vehicle is VehicleController):
+		return false
+	var vc := current_vehicle as VehicleController
+	if vc.vehicle_health >= 99.0 and not vc._is_wrecked:
+		return false
+	var used_scrap: bool = false
+	if GameState.loot_inventory != null and GameState.loot_inventory.count_item("scrap_metal") > 0:
+		used_scrap = GameState.loot_inventory.remove_item_amount("scrap_metal", 1)
+	if not used_scrap and not GameState.try_spend(80):
+		if _hud != null and _hud.has_method("show_toast"):
+			_hud.call("show_toast", "Reparatur kostet 1x Altmetall oder 80 EUR", 2.0)
+		AudioDirector.play_ui(&"ui_error", 0.40)
+		return false
+	vc.repair_vehicle()
+	GameState.record_stat("vehicles_repaired", 1)
+	AudioDirector.play_ui(&"ui_confirm", 0.48)
+	if _hud != null and _hud.has_method("show_toast"):
+		_hud.call("show_toast",
+			"Fahrzeug repariert! (%s)" % ("1x Altmetall" if used_scrap else "80 EUR"), 2.2)
+	return true
 
 
 func get_camera() -> Camera3D:
@@ -782,27 +921,15 @@ func get_camera() -> Camera3D:
 
 
 ## Umschalten zwischen dritter Person und Ego-Ansicht.
-##
-## Bewusst NUR das Rig: `_forward()` und alle vier Aufrufstellen (Schiessen,
-## Nahkampf, Trageposition, Wurf) haengen an der Kamera-Blickachse und bleiben
-## unveraendert. Genau daran sind fruehere Kamera-Fixes gescheitert.
 func set_first_person(enabled: bool) -> void:
 	first_person = enabled
 	if spring_arm != null:
 		spring_arm.spring_length = FIRST_PERSON_SPRING if enabled else THIRD_PERSON_SPRING
-		# In der Ego-Ansicht darf der SpringArm die Kamera nicht am Kopf
-		# "herausziehen"; der Shape-Cast wuerde bei 0 Laenge ohnehin nichts tun.
 		spring_arm.collision_mask = 0 if enabled else ((1 << 0) | (1 << 1) | (1 << 5))
 	if camera != null:
 		camera.near = FIRST_PERSON_NEAR if enabled else THIRD_PERSON_NEAR
-	# Der eigene Koerper wird unsichtbar, die Kapsel bleibt kollidierbar.
-	# `visible` auf dem CharacterBody wuerde auch Kamera und Waffe abschalten,
-	# deshalb nur das Koerper-Mesh.
 	if _body_mesh != null:
 		_body_mesh.visible = not enabled
-	# Mit echtem Modell gibt es kein Kapsel-Mesh mehr; dann verschwindet der
-	# ganze Figur-Knoten. Die Kollisionskapsel bleibt in beiden Faellen
-	# unangetastet — sonst waere die Ego-Ansicht ein Durch-die-Wand-Cheat.
 	if _modell_root != null:
 		_modell_root.visible = not enabled
 	if carry != null:
@@ -822,7 +949,15 @@ func is_first_person() -> bool:
 ##
 ## Gibt `false` zurueck, wenn nichts getroffen wurde — dann fliegt der Koerper
 ## geradeaus so weit wie moeglich.
-func _throw_at_aim() -> bool:
+func grant_tactical(kind: String, amount: int) -> void:
+	if not (kind in ["flash", "smoke"]) or amount <= 0:
+		return
+	tactical_inventory[kind] = int(tactical_inventory.get(kind, 0)) + amount
+	active_grenade_kind = kind
+
+
+func _throw_at_aim(explosive_fuse_sec: float = 0.0, damage: float = 140.0,
+		grenade_kind: String = "frag") -> bool:
 	if _shoot_ray == null or camera == null:
 		return false
 	_shoot_ray.force_raycast_update()
@@ -837,120 +972,138 @@ func _throw_at_aim() -> bool:
 	if reach < 0.5:
 		return false
 	var dir: Vector3 = (target - camera.global_position).normalized()
-	return _hurl_body(camera.global_position + dir * 0.6, target)
+	return _hurl_body(camera.global_position + dir * 0.6, target,
+		explosive_fuse_sec, damage, grenade_kind)
 
 
-## Erzeugt den geworfenen Koerper und gibt ihm die Bahngeschwindigkeit fuer
-## `target`. Getrennt von `_throw_at_aim()`, damit ein Test die Ballistik
-## pruefen kann, ohne einen Strahl im Sichtfeld zu brauchen.
-func _hurl_body(from: Vector3, target: Vector3) -> bool:
-	var flat: Vector3 = Vector3(target.x - from.x, 0.0, target.z - from.z)
-	var distance: float = flat.length()
-	if distance < 0.3:
-		flat = Vector3(0.0, 0.0, -1.0)
-		distance = 1.0
-	var gravity: float = float(ProjectSettings.get_setting("physics/3d/default_gravity", 9.8))
-	var horizontal: Vector3 = flat.normalized()
-	var body := RigidBody3D.new()
-	body.mass = 0.8
-	body.gravity_scale = 1.0
-	var shape := SphereShape3D.new()
-	shape.radius = 0.14
-	var cs := CollisionShape3D.new()
-	cs.shape = shape
-	body.add_child(cs)
-	var hat_grenade: bool = false
-	const GRENADE_PATH := "res://assets/weapons/grenade.glb"
-	if ResourceLoader.exists(GRENADE_PATH):
-		var ps: PackedScene = load(GRENADE_PATH) as PackedScene
-		if ps != null:
-			var gnode: Node3D = ps.instantiate() as Node3D
-			if gnode != null:
-				gnode.scale = Vector3.ONE * 1.8
-				gnode.position = Vector3(0.0, -0.12, 0.0)
-				body.add_child(gnode)
-				hat_grenade = true
-	if not hat_grenade:
-		var mesh_instance := MeshInstance3D.new()
-		var sphere := SphereMesh.new()
-		sphere.radius = 0.14
-		sphere.height = 0.28
-		mesh_instance.mesh = sphere
-		body.add_child(mesh_instance)
-	body.collision_layer = 1 << 4
-	body.collision_mask = (1 << 0) | (1 << 1) | (1 << 2)
-	# In die Welt haengen, sonst hat der Koerper keine Physik.
-	var host: Node = get_parent() if get_parent() != null else self
-	host.add_child(body)
-	body.global_position = from
-	# Exakte Ballistik statt 45-Grad-Naeherung: die Formel `v = sqrt(d*g)` gilt
-	# nur fuer gleiche Start- und Zielhoehe. Der Spieler wirft aus Augenhoehe
-	# auf ein Ziel am Boden — gemessen flog der Koerper dadurch bei 3 m Entfernung
-	# 0,86 m zu weit, und dieser Fehler waechst mit der Hoehendifferenz.
-	#
-	# Stattdessen wird die Flugzeit gewaehlt und daraus die Geschwindigkeit
-	# geloest. Beides exakt:
-	#   vx = d / t                       (waagerecht)
-	#   vy = (dy + 0,5 * g * t^2) / t    (senkrecht, dy = Zielhoehe - Starthoehe)
-	# Die Flugzeit waechst mit der Distanz, damit der Bogen bei nahen Zielen
-	# flach und bei fernen weit bleibt — so wirft ein Mensch.
-	var flight_time: float = clampf(0.45 + distance / 26.0, 0.45, 2.0)
-	var dy: float = target.y - from.y
-	var vx: float = distance / flight_time
-	var vy: float = (dy + 0.5 * maxf(gravity, 1.0) * flight_time * flight_time) / flight_time
-	body.linear_velocity = horizontal * vx + Vector3.UP * vy
-	# Drall: bewusst nur wenig. Vorher waren es bis zu 6 rad/s um alle drei
-	# Achsen; beim Aufprall drehte der Koerper seitlich weg (gemessen 1,4 m
-	# Ablage bei 16 m Wurf).
-	body.angular_velocity = Vector3(randf_range(-1.5, 1.5), randf_range(-1.5, 1.5),
-		randf_range(-1.5, 1.5))
-	return true
+func _hurl_body(from: Vector3, target: Vector3,
+		explosive_fuse_sec: float = 0.0, damage: float = 140.0,
+		grenade_kind: String = "frag") -> bool:
+	return PlayerCombatHelper.hurl_body(self, from, target, explosive_fuse_sec, damage, grenade_kind)
+
+
+func _detonate_grenade(body: RigidBody3D, damage: float,
+		grenade_kind: String = "frag") -> void:
+	TacticalGrenade.detonate(body, damage, grenade_kind, self)
+
+
+func _use_lasso_action() -> void:
+	if lasso == null:
+		return
+	if lasso.is_dragging():
+		lasso.reel_in(0.85)
+	else:
+		lasso.throw_lasso()
+
+
+func _throw_or_launch_weapon(weapon: Dictionary) -> void:
+	var wid: String = String(weapon.get("id", ""))
+	if wid == "launcher":
+		play_action("shoot_recoil", 0.45)
+		AudioDirector.play_at(&"gunshot_rocket", camera.global_position, 0.95, randf_range(0.95, 1.05))
+		_trigger_muzzle_flash()
+		_shoot_ray.force_raycast_update()
+		var blast_pt: Vector3 = _shoot_ray.get_collision_point() if _shoot_ray.is_colliding() \
+			else (camera.global_position - camera.global_transform.basis.z * 42.0)
+		DualWieldSystem.trigger_rocket_blast(self, blast_pt, self, float(weapon.get("damage", 160.0)), fire_system)
+		return
+	play_action("throw_overhand", 0.65)
+	AudioDirector.play_at(&"grenade_pin", camera.global_position, 0.48, 1.0)
+	AudioDirector.play_at(&"grenade_throw", camera.global_position, 0.60, randf_range(0.92, 1.08))
+	var gkind: String = "frag"
+	if active_grenade_kind != "frag" and int(tactical_inventory.get(active_grenade_kind, 0)) > 0:
+		gkind = active_grenade_kind
+		tactical_inventory[gkind] = int(tactical_inventory.get(gkind, 1)) - 1
+		if int(tactical_inventory[gkind]) <= 0:
+			active_grenade_kind = "frag"
+	_throw_at_aim(1.35, float(weapon["damage"]), gkind)
 
 
 func _fire() -> void:
+	if carry != null and carry.is_holding():
+		carry.release(true)
+		_weapon_cooldown = 0.25
+		return
 	var weapon: Dictionary = GameState.current_weapon()
 	var weapon_id: String = String(weapon["id"])
-	if not GameState.consume_ammo(String(weapon["id"]), 1):
-		AudioDirector.play_at(&"melee_swing", global_position, 0.3, 0.7)
-		return
-	# Feuerrate kommt aus den Waffendaten (`cooldown`), nicht aus Literalen
-	# hier. Vorher standen 0.28/0.09/0.85 s in dieser Funktion und der Schaden
-	# in `GameState.WEAPONS` — gemessen ergab das 39 DPS fuer die Pistole und
-	# 131 fuer die Machete.
-	var cooldown: float = float(weapon.get("cooldown", 0.28))
-	if bool(weapon["melee"]):
-		_weapon_cooldown = cooldown
-		AudioDirector.play_at(&"melee_swing", global_position, 0.6, 1.0)
-		_melee_hit(weapon)
-		return
+	if weapon_id == "lasso":
+		_weapon_cooldown = float(weapon.get("cooldown", 0.45))
+		play_action("throw_overhand", 0.55)
+		_use_lasso_action()
+	elif weapon_id == "sandbox_tool" and sandbox_tool != null:
+		if Input.is_action_just_pressed("fire"):
+			_weapon_cooldown = 0.14
+			play_action("shoot_recoil", 0.20)
+			sandbox_tool.primary_fire()
+	elif not GameState.consume_ammo(weapon_id, 1):
+		AudioDirector.play_at(&"dry_fire", global_position, 0.48, randf_range(0.96, 1.04))
+	elif bool(weapon["melee"]):
+		var cooldown: float = float(weapon.get("cooldown", 0.28))
+		if melee_combat != null:
+			_weapon_cooldown = melee_combat.perform_attack(weapon, Input.is_action_pressed("sprint"))
+		else:
+			_weapon_cooldown = cooldown
+			play_action("melee_heavy_swing" if weapon_id in ["machete", "shovel", "pipe"] else "melee_jab", 0.48)
+			var m_snd: StringName = &"knife_slash" if weapon_id in ["machete", "knife"] else &"melee_swing"
+			AudioDirector.play_at(m_snd, global_position, 0.62, randf_range(0.94, 1.08))
+			_melee_hit(weapon)
+	elif weapon_id == "grenade" or weapon_id == "launcher":
+		_weapon_cooldown = float(weapon.get("cooldown", 0.28))
+		_throw_or_launch_weapon(weapon)
+	else:
+		_weapon_cooldown = float(weapon.get("cooldown", 0.28))
+		play_action("shoot_recoil", 0.24)
+		_trigger_muzzle_flash()
+		_execute_firearm_shot(weapon)
+
+
+func _execute_firearm_shot(weapon: Dictionary) -> void:
+	if hostage_system != null:
+		hostage_system.notify_player_aggression()
+	var weapon_id: String = String(weapon["id"])
 	var sound_key: StringName = &"gunshot_pistol"
-	match weapon_id:
-		"shotgun":
-			sound_key = &"gunshot_shotgun"
-		"smg":
-			sound_key = &"gunshot_smg"
-		"grenade":
-			sound_key = &"explosion"
-	_weapon_cooldown = cooldown
-	_trigger_muzzle_flash()
+	var has_sil: bool = workbench != null and String(workbench.mounted.get(weapon_id, {}).get("muzzle", "")) == "muzzle_suppressor"
+	if has_sil or float(weapon.get("noise_radius", 60.0)) <= 18.0:
+		sound_key = &"gunshot_silenced"
+	else:
+		match weapon_id:
+			"shotgun":
+				sound_key = &"gunshot_shotgun"
+			"smg":
+				sound_key = &"gunshot_smg"
+			"rifle":
+				sound_key = &"gunshot_rifle"
+			"sniper":
+				sound_key = &"gunshot_sniper"
+			"launcher":
+				sound_key = &"gunshot_rocket"
+			"grenade":
+				sound_key = &"explosion"
 	AudioDirector.play_at(sound_key, camera.global_position, 0.9, randf_range(0.94, 1.06))
+	var loud: bool = float(weapon.get("noise_radius", 60.0)) > 0.5
+	if loud:
+		var wanted_before: int = GameState.wanted_level
+		GameState.report_crime_event(14.0, global_position)
+		if GameState.wanted_level <= wanted_before:
+			GameState.escalate_wanted(1)
 	_shoot_ray.force_raycast_update()
 	if not _shoot_ray.is_colliding():
 		return
 	var point: Vector3 = _shoot_ray.get_collision_point()
 	var collider: Object = _shoot_ray.get_collider()
 	var dir: Vector3 = (_shoot_ray.global_transform.basis.z * -1.0).normalized()
-	# Ein Schalldaempfer setzt `noise_radius` auf 0 (siehe
-	# `data/weapons.json` / `WeaponStats.apply()`). Vorher stieg die Fahndung
-	# bei JEDEM Schuss, auch mit Daempfer — der Aufsatz waere reine Anzeige
-	# gewesen. Jetzt zaehlt der Wert aus den (ggf. modifizierten) Waffendaten:
-	# 0 = niemand hoert es, sonst wie bisher 1 Stufe.
-	if float(weapon.get("noise_radius", 60.0)) > 0.5:
-		GameState.escalate_wanted(1)
+	var aim_err: float = GameState.body_status.aim_spread_rad() if GameState.body_status != null else 0.0
+	if aim_err > 0.0005:
+		dir = (dir + Vector3(
+			randf_range(-aim_err, aim_err),
+			randf_range(-aim_err, aim_err),
+			randf_range(-aim_err, aim_err))).normalized()
 	_spawn_impact_mark(point, _shoot_ray.get_collision_normal(), collider)
 	if collider != null and collider.has_method("apply_hit"):
-		var damage: float = float(weapon["damage"])
+		var damage: float = float(weapon["damage"]) * (special_ability.damage_multiplier(false) if special_ability != null else 1.0)
 		var shots: int = 6 if weapon_id == "shotgun" else 1
+		if special_ability != null:
+			special_ability.add_energy(10.0)
 		for s in shots:
 			var spread_dir: Vector3 = dir
 			if shots > 1:
@@ -961,7 +1114,10 @@ func _fire() -> void:
 				"direction": spread_dir,
 				"source": StringName(weapon_id),
 				"dismember": randf() < float(weapon["dismember_chance"]),
+				"attacker": self,
 			})
+	elif collider != null and collider.has_meta(&"apply_hit_proxy"):
+		(collider.get_meta(&"apply_hit_proxy") as Callable).call()
 	elif collider is RigidBody3D:
 		(collider as RigidBody3D).apply_impulse(dir * float(weapon["damage"]) * 0.6, point - (collider as Node3D).global_position)
 
@@ -985,6 +1141,8 @@ func _trigger_muzzle_flash() -> void:
 
 
 func _spawn_impact_mark(point: Vector3, normal: Vector3, collider: Object) -> void:
+	if fire_system != null:
+		fire_system.ignite_near_world(point, 1.45)
 	if collider is Node3D and (collider as Node3D).has_method("apply_hit"):
 		return
 	if normal.length_squared() < 0.01:
@@ -1002,9 +1160,6 @@ func _melee_hit(weapon: Dictionary) -> void:
 	var space := get_world_3d().direct_space_state
 	var params := PhysicsShapeQueryParameters3D.new()
 	var sphere := SphereShape3D.new()
-	# Kombiwaffen aus der Werkbank tragen eine eigene Reichweite (Speer
-	# 2,65 m gegen Schlaeger 1,9 m). Ohne sie waere ein Speer nur ein
-	# Schlaeger mit anderem Namen.
 	sphere.radius = float(weapon.get("reach", 1.6)) + 0.20
 	params.shape = sphere
 	params.transform = Transform3D(Basis.IDENTITY, camera.global_position - camera.global_transform.basis.z * 1.2)
@@ -1012,31 +1167,59 @@ func _melee_hit(weapon: Dictionary) -> void:
 	params.collide_with_bodies = true
 	var hits: Array[Dictionary] = space.intersect_shape(params, 6)
 	var hit_any: bool = false
+	var hit_actor: bool = false
+	var melee_mult: float = GameState.body_status.melee_damage_multiplier() if GameState.body_status != null else 1.0
+	if special_ability != null:
+		melee_mult *= special_ability.damage_multiplier(true)
 	for hit: Dictionary in hits:
 		var node: Object = hit.get("collider")
 		if node == self or node == null:
 			continue
 		if node.has_method("apply_hit"):
 			hit_any = true
+			if node is HumanoidActor:
+				hit_actor = true
 			node.call("apply_hit", {
-				"damage": float(weapon["damage"]),
+				"damage": float(weapon["damage"]) * melee_mult,
 				"position": (node as Node3D).global_position,
 				"direction": -camera.global_transform.basis.z,
 				"source": StringName(weapon["id"]),
 				"dismember": randf() < float(weapon["dismember_chance"]),
+				"attacker": self,
 			})
 		elif node is RigidBody3D:
 			hit_any = true
 			(node as RigidBody3D).apply_central_impulse(-camera.global_transform.basis.z * 90.0)
 	if hit_any:
-		AudioDirector.play_at(&"flesh", global_position, 0.8, 1.0)
+		AudioDirector.play_at(&"melee_hit_flesh" if hit_actor else &"flesh", global_position, 0.8, randf_range(0.94, 1.08))
+		if hit_actor and special_ability != null:
+			special_ability.add_energy(10.0)
+		if hit_actor and _has_witness_nearby(22.0):
+			GameState.report_crime_event(6.0, global_position)
 
 
-## Kanister aufheben (E auf einen Benzinkanister). Gibt true zurueck, wenn
-## wirklich einer aufgehoben wurde.
+func _has_witness_nearby(radius: float) -> bool:
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return false
+	for cop: Node in tree.get_nodes_in_group(&"police_officers"):
+		if cop is Node3D and is_instance_valid(cop):
+			if (cop as Node3D).global_position.distance_to(global_position) <= radius:
+				return true
+	return false
+
+
 func pickup_canister() -> bool:
 	fuel_canisters += 1
-	AudioDirector.play_at(&"plastic", global_position, 0.6, 1.1)
+	play_action("loot_pickup", 0.7)
+	AudioDirector.play_at(&"canister_pickup", global_position, 0.62, 1.05)
+	return true
+
+
+func pickup_alcohol() -> bool:
+	alcohol_bottles += 1
+	play_action("loot_pickup", 0.7)
+	AudioDirector.play_at(&"bottle_uncork", global_position, 0.58, 1.08)
 	return true
 
 
@@ -1045,7 +1228,31 @@ func apply_hit(info: Dictionary) -> void:
 		return
 	if urination != null:
 		urination.cancel()
-	var damage: float = float(info.get("damage", 0.0))
+	var eff_info: Dictionary = melee_combat.absorb_incoming_hit(info) if melee_combat != null else info
+	if hostage_system != null:
+		eff_info = hostage_system.intercept_incoming_shot(eff_info)
+	var raw_dmg: float = float(eff_info.get("damage", 0.0))
+	if raw_dmg <= 0.001:
+		return
+	var src: String = String(info.get("source", ""))
+	var is_melee_src: bool = src in ["fists", "machete", "shovel", "bottle", "pipe", "melee", "faction"]
+	var armor: float = 0.0
+	if is_melee_src and GameState.wardrobe != null:
+		armor = GameState.wardrobe.melee_armor()
+	var pain_mult: float = GameState.body_status.damage_taken_multiplier() if GameState.body_status != null else 1.0
+	var sa_mult: float = special_ability.incoming_damage_multiplier() if special_ability != null else 1.0
+	var damage: float = raw_dmg * (1.0 - armor) * pain_mult * sa_mult
+	if GameState.body_status != null:
+		var hit_pos: Vector3 = info.get("position", global_position + Vector3.UP)
+		var rel_y: float = hit_pos.y - global_position.y
+		var zone: String = "torso"
+		if rel_y > 1.45:
+			zone = "head"
+		elif rel_y < 0.78:
+			zone = "leg"
+		elif rel_y > 1.05:
+			zone = "arm"
+		GameState.body_status.apply_hit_zone(zone, raw_dmg, armor)
 	health -= damage
 	if _spieler_modell != null and _spieler_modell.face != null:
 		_spieler_modell.face.trigger_pain(0.65, info.get("direction", Vector3.BACK))
@@ -1053,10 +1260,64 @@ func apply_hit(info: Dictionary) -> void:
 		health = 0.0
 		GameState.player_died.emit()
 		died.emit()
+		if GameState.inventory != null:
+			GameState.inventory.confiscate_street_risk(0.30)
+		if GameState.loot_inventory != null:
+			GameState.loot_inventory.confiscate_street_items(0.35)
+		if GameState.body_status != null:
+			GameState.body_status.rest_in_safehouse()
+		if GameState.heat != null:
+			GameState.heat.reset()
 		GameState.set_wanted(0)
 		health = max_health
-		global_position = WorldBuilder.player_spawn()
+		velocity = Vector3.ZERO
+		_buzz_phase = 0.0
+		if camera != null:
+			camera.rotation.z = 0.0
+		var respawn_pos: Vector3 = WorldBuilder.player_spawn()
+		if GameState.safehouses != null and not GameState.safehouses.active_id.is_empty() \
+				and GameState.safehouses.active_id != "sh_alex_unterschlupf":
+			respawn_pos = GameState.safehouses.door_world_pos(GameState.safehouses.active_id)
+		global_position = respawn_pos
+		GameState.rpg_state_changed.emit()
 
 
 func heal(amount: float) -> void:
 	health = clampf(health + amount, 0.0, max_health)
+
+
+func trigger_swear(style_id: String = "") -> Dictionary:
+	if swear_system == null:
+		return {"ok": false}
+	var res: Dictionary = swear_system.perform_swear(style_id)
+	if bool(res.get("ok", false)) and _hud != null and _hud.has_method("show_toast"):
+		var loot: int = int(res.get("loot_eur", 0))
+		if loot > 0:
+			_hud.call("show_toast", "Passant eingeschüchtert: +%d EUR!" % loot, 2.2)
+		elif int(res.get("police_wanted", 0)) > 0:
+			_hud.call("show_toast", "Beamtenbeleidigung! Fahndung ausgelöst!", 2.2)
+		elif int(res.get("police_warned", 0)) > 0:
+			_hud.call("show_toast", "Polizei verwarnt dich — noch einmal gibt's Fahndung!", 2.2)
+	return res
+
+
+func _handle_swear_and_wheels(delta: float) -> void:
+	if InputMap.has_action(&"swear_taunt"):
+		if Input.is_action_pressed(&"swear_taunt"):
+			_swear_hold_t += delta
+			if _swear_hold_t >= 0.22 and not _swear_wheel_opened and _hud != null and _hud.has_method("open_swear_wheel"):
+				_swear_wheel_opened = true
+				_hud.call("open_swear_wheel")
+		elif Input.is_action_just_released(&"swear_taunt"):
+			if _swear_wheel_opened and _hud != null and _hud.has_method("close_swear_wheel"):
+				_hud.call("close_swear_wheel", true)
+			elif _swear_hold_t > 0.0:
+				trigger_swear()
+			_swear_hold_t = 0.0
+			_swear_wheel_opened = false
+	if InputMap.has_action(&"weapon_wheel") and _hud != null:
+		if Input.is_action_just_pressed(&"weapon_wheel") and _hud.has_method("open_weapon_wheel"):
+			_hud.call("open_weapon_wheel")
+		elif Input.is_action_just_released(&"weapon_wheel") and _hud.has_method("close_weapon_wheel"):
+			_hud.call("close_weapon_wheel", true)
+

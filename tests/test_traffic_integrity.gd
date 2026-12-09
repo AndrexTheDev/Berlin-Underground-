@@ -64,11 +64,11 @@ func test_polizei_und_taxi_sind_unterscheidbar() -> void:
 		var v := VehicleController.new()
 		v.skin = skin
 		add_child_autofree(v)
-		var körper: Node = v.get_node_or_null(NodePath("Body"))
-		assert_not_null(körper, "Skin '%s' hat einen Body" % skin)
-		if körper == null:
+		var body_node: Node = v.get_node_or_null(NodePath("Body"))
+		assert_not_null(body_node, "Skin '%s' hat einen Body" % skin)
+		if body_node == null:
 			continue
-		var modelle: Array = körper.find_children("*", "", true, false)
+		var modelle: Array = body_node.find_children("*", "", true, false)
 		assert_gt(modelle.size(), 0, "Skin '%s' hat ein Modell" % skin)
 		pfade[skin] = modelle.size()
 	assert_eq(pfade.size(), 2, "beide Skins laden ein Modell")

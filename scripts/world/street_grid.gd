@@ -282,37 +282,131 @@ static func _lower_bound(ats: Array[float], v: float) -> int:
 	return lo
 
 
-static func _kandidaten(majors_list: Array[Street], x: float, z: float) -> Array[Street]:
+static func _kandidaten(majors_list: Array[Street], x: float, z: float,
+		tol: float = 20.0) -> Array[Street]:
 	var idx: Dictionary = _index_for(majors_list)
 	var out: Array[Street] = []
-	for s: Street in _nahe(idx["ns"], idx["ns_ats"], x, 20.0):
-		if z >= s.from - 20.0 and z <= s.to + 20.0:
+	for s: Street in _nahe(idx["ns"], idx["ns_ats"], x, tol):
+		if z >= s.from - tol and z <= s.to + tol:
 			out.append(s)
-	for s2: Street in _nahe(idx["ew"], idx["ew_ats"], z, 20.0):
-		if x >= s2.from - 20.0 and x <= s2.to + 20.0:
+	for s2: Street in _nahe(idx["ew"], idx["ew_ats"], z, tol):
+		if x >= s2.from - tol and x <= s2.to + tol:
 			out.append(s2)
 	return out
+
+
+## Liegt (x, z) im Buergersteig-Saum neben irgendeiner Strasse (ohne Pruefung
+## auf Fahrbahn selbst)? O(log N) ueber den sortierten Achs-Index.
+static func sidewalk_at(x: float, z: float, majors_list: Array[Street],
+		sw_width: float) -> bool:
+	var tol: float = 14.0 + sw_width
+	for s: Street in _kandidaten(majors_list, x, z, tol):
+		var half: float = s.width * 0.5 + sw_width
+		if s.axis == "ns":
+			if absf(x - s.at) <= half and z >= s.from - half and z <= s.to + half:
+				return true
+		else:
+			if absf(z - s.at) <= half and x >= s.from - half and x <= s.to + half:
+				return true
+	return false
+
+
+## Schneidet das Rechteck [x +- hx, z +- hz] irgendeine Strasse? O(log N).
+static func crosses_rect(x: float, z: float, hx: float, hz: float,
+		majors_list: Array[Street]) -> bool:
+	var idx: Dictionary = _index_for(majors_list)
+	for st: Street in _nahe(idx["ns"], idx["ns_ats"], x, hx + 14.0):
+		var half: float = st.width * 0.5
+		if z + hz >= st.from and z - hz <= st.to and absf(x - st.at) < half + hx:
+			return true
+	for st2: Street in _nahe(idx["ew"], idx["ew_ats"], z, hz + 14.0):
+		var half2: float = st2.width * 0.5
+		if x + hx >= st2.from and x - hx <= st2.to and absf(z - st2.at) < half2 + hz:
+			return true
+	return false
+
+
+## Kuerzester Abstand zur naechsten Strasse in einer Achse ("ns" -> X, "ew" -> Z).
+static func street_distance_axis(coord: float, majors_list: Array[Street],
+		axis: String) -> float:
+	var idx: Dictionary = _index_for(majors_list)
+	var ats: Array[float] = idx["ns_ats"] if axis == "ns" else idx["ew_ats"]
+	if ats.is_empty():
+		return INF
+	var pos: int = _lower_bound(ats, coord)
+	var best: float = INF
+	if pos < ats.size():
+		best = minf(best, absf(coord - ats[pos]))
+	if pos > 0:
+		best = minf(best, absf(coord - ats[pos - 1]))
+	return best
+
+
+## Liegt `coord` auf der Fahrbahn mindestens einer Strasse dieser Achse?
+static func has_street_on_axis(coord: float, majors_list: Array[Street],
+		axis: String) -> bool:
+	var idx: Dictionary = _index_for(majors_list)
+	var list: Array[Street] = idx["ns"] if axis == "ns" else idx["ew"]
+	var ats: Array[float] = idx["ns_ats"] if axis == "ns" else idx["ew_ats"]
+	for st: Street in _nahe(list, ats, coord, 14.0):
+		if absf(coord - st.at) <= st.width * 0.5:
+			return true
+	return false
+
+
+## Naechste Strasse zu (x, z) ueber Binaersuche + Ausbreitung um den Schnittpunkt.
+static func nearest_street(x: float, z: float,
+		majors_list: Array[Street]) -> Street:
+	var idx: Dictionary = _index_for(majors_list)
+	var ns: Array[Street] = idx["ns"]
+	var ns_ats: Array[float] = idx["ns_ats"]
+	var ew: Array[Street] = idx["ew"]
+	var ew_ats: Array[float] = idx["ew_ats"]
+	var best: Street = null
+	var best_d: float = INF
+
+	var mid_ns: int = _lower_bound(ns_ats, x)
+	var ri: int = mid_ns
+	while ri < ns.size() and (ns_ats[ri] - x) < best_d:
+		var s: Street = ns[ri]
+		if z >= s.from - 50.0 and z <= s.to + 50.0:
+			best_d = ns_ats[ri] - x
+			best = s
+		ri += 1
+	var li: int = mid_ns - 1
+	while li >= 0 and (x - ns_ats[li]) < best_d:
+		var s2: Street = ns[li]
+		if z >= s2.from - 50.0 and z <= s2.to + 50.0:
+			best_d = x - ns_ats[li]
+			best = s2
+		li -= 1
+
+	var mid_ew: int = _lower_bound(ew_ats, z)
+	ri = mid_ew
+	while ri < ew.size() and (ew_ats[ri] - z) < best_d:
+		var s3: Street = ew[ri]
+		if x >= s3.from - 50.0 and x <= s3.to + 50.0:
+			best_d = ew_ats[ri] - z
+			best = s3
+		ri += 1
+	li = mid_ew - 1
+	while li >= 0 and (z - ew_ats[li]) < best_d:
+		var s4: Street = ew[li]
+		if x >= s4.from - 50.0 and x <= s4.to + 50.0:
+			best_d = z - ew_ats[li]
+			best = s4
+		li -= 1
+
+	return best
 
 
 ## Naechster Punkt auf einer Strasse (fuer Verkehr, Polizei, Spawns).
 ## Sucht die naechste Hauptachse und projiziert darauf.
 static func nearest_street_point(x: float, z: float,
 		majors_list: Array[Street]) -> Vector2:
-	var best := Vector2(x, z)
-	var best_d: float = INF
-	for s: Street in majors_list:
-		if s.axis == "ns":
-			if z < s.from - 50.0 or z > s.to + 50.0:
-				continue
-			var d: float = absf(x - s.at)
-			if d < best_d:
-				best_d = d
-				best = Vector2(s.at, clampf(z, s.from, s.to))
-		else:
-			if x < s.from - 50.0 or x > s.to + 50.0:
-				continue
-			var d2: float = absf(z - s.at)
-			if d2 < best_d:
-				best_d = d2
-				best = Vector2(clampf(x, s.from, s.to), s.at)
-	return best
+	var s: Street = nearest_street(x, z, majors_list)
+	if s == null:
+		return Vector2(x, z)
+	if s.axis == "ns":
+		return Vector2(s.at, clampf(z, s.from, s.to))
+	return Vector2(clampf(x, s.from, s.to), s.at)

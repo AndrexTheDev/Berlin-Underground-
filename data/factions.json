@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "note": "3 Kernfraktionen Berlins (Ruf -100..+100), Reviere und Konfliktkopplung.",
+  "factions": [
+    {
+      "id": "neo_nazis",
+      "name": "Neo-Nazis",
+      "short": "Rechts",
+      "home_districts": ["rummelsburg", "marzahn"],
+      "hostile_to": ["linksautonome", "arab_clan"],
+      "spillover": {
+        "linksautonome": -0.50,
+        "arab_clan": -0.35
+      },
+      "outfit_affinity": {
+        "scene_right": 14,
+        "street_tough": 6,
+        "scene_left": -22,
+        "luxury_street": -10,
+        "masked": -6
+      },
+      "body_tint": [0.22, 0.24, 0.20],
+      "scitizia_pool": ["piloto_h01", "piloto_h03", "piloto_h05", "multidao_04", "multidao_11"],
+      "perks_by_tier": {
+        "allied": {"fence_cut": 0.85, "backup_allowed": true, "safe_spots": true},
+        "neutral": {"fence_cut": 0.68, "backup_allowed": false, "safe_spots": false},
+        "hostile": {"fence_cut": 0.0, "attack_on_sight_dist": 15.0}
+      }
+    },
+    {
+      "id": "linksautonome",
+      "name": "Linksautonome",
+      "short": "Autonom",
+      "home_districts": ["friedrichshain", "kreuzberg"],
+      "hostile_to": ["neo_nazis"],
+      "spillover": {
+        "neo_nazis": -0.55,
+        "arab_clan": 0.0
+      },
+      "outfit_affinity": {
+        "scene_left": 14,
+        "masked": 8,
+        "casual": 4,
+        "scene_right": -28,
+        "luxury_street": -8
+      },
+      "body_tint": [0.16, 0.16, 0.19],
+      "scitizia_pool": ["bento", "cody", "fiona", "multidao_02", "multidao_09"],
+      "perks_by_tier": {
+        "allied": {"fence_cut": 0.84, "backup_allowed": true, "safe_spots": true},
+        "neutral": {"fence_cut": 0.68, "backup_allowed": false, "safe_spots": false},
+        "hostile": {"fence_cut": 0.0, "attack_on_sight_dist": 13.0}
+      }
+    },
+    {
+      "id": "arab_clan",
+      "name": "Arabischer Familienklan",
+      "short": "Klan",
+      "home_districts": ["neukoelln", "mitte"],
+      "hostile_to": ["neo_nazis"],
+      "spillover": {
+        "neo_nazis": -0.35,
+        "linksautonome": -0.10
+      },
+      "outfit_affinity": {
+        "luxury_street": 15,
+        "street_tough": 8,
+        "casual": 3,
+        "scene_right": -22,
+        "masked": -10
+      },
+      "body_tint": [0.24, 0.20, 0.18],
+      "scitizia_pool": ["breno", "caetano", "cardim", "piloto_h04", "multidao_07"],
+      "perks_by_tier": {
+        "allied": {"fence_cut": 0.90, "backup_allowed": true, "safe_spots": true},
+        "neutral": {"fence_cut": 0.72, "backup_allowed": false, "safe_spots": false},
+        "hostile": {"fence_cut": 0.0, "attack_on_sight_dist": 14.0}
+      }
+    }
+  ],
+  "district_zones": [
+    {
+      "district": "neukoelln",
+      "faction_id": "arab_clan",
+      "center": [1350.0, 4200.0],
+      "radius": 2400.0
+    },
+    {
+      "district": "kreuzberg",
+      "faction_id": "linksautonome",
+      "center": [-150.0, 2000.0],
+      "radius": 1400.0
+    },
+    {
+      "district": "friedrichshain",
+      "faction_id": "linksautonome",
+      "center": [1900.0, 400.0],
+      "radius": 1600.0
+    },
+    {
+      "district": "rummelsburg",
+      "faction_id": "neo_nazis",
+      "center": [4200.0, 1200.0],
+      "radius": 2200.0
+    },
+    {
+      "district": "marzahn",
+      "faction_id": "neo_nazis",
+      "center": [6500.0, -2500.0],
+      "radius": 3200.0
+    },
+    {
+      "district": "mitte",
+      "faction_id": "arab_clan",
+      "center": [0.0, 0.0],
+      "radius": 1200.0
+    }
+  ]
+}

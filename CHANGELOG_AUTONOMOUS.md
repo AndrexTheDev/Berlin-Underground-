@@ -1,3 +1,189 @@
+## Pakete 27–30: Fahrzeug-Fluchen, Voll-ÖPNV (Berlin & Brandenburg), 2-Punkt-Physik-Lasso, Spielplatz-Physik & GMod-Sandbox (verifiziert)
+
+* **Paket 27 — GTA-5-Fluchen & Mittelfinger im Fahrzeug (`scripts/vehicles/vehicle_controller.gd`, `scripts/combat/swear_system.gd`, `scripts/game/simlish_voice.gd`):**
+  * Spieler können mit `[P]` / `[Z]` nun direkt aus jedem gefahrenen Auto heraus Gesten & Mittelfinger zeigen (`SwearGestureVM` im Fahrerfenster sichtbar, inkl. `driver_rage`-Simlish).
+  * Fremde KI-Fahrzeuge im Umkreis reagieren über `VehicleController.react_to_player_swear()` mit Hupe, Panik-Tempoboost (`_swear_panic_timer`, `1.75x`), Abwehr-/Schimpf-Simlish oder Polizei-Sirene bei Streifenwagen (`vehicles_reacted`).
+* **Paket 28 — Voll-ÖPNV in Berlin & Brandenburg (`scripts/world/{transit_vehicle,public_transit_system}.gd`, `scripts/main.gd`, `scripts/actors/player_controller.gd`, `scripts/ui/{hud,hud_minimap_helper,city_map_panel}.gd`, `scripts/game/sound_bank_synth.gd`):**
+  * 6 echte, rund um die Uhr fahrende Linien mit sich öffnenden Schiebetüren, LED-Linienanzeigen, sitzenden Fahrgast-NPCs und synthetischen Signalen (`bus_doors`, `tram_bell`, `s_bahn_chime`, `re_horn`): **BVG Bus 100**, **MetroBus M48**, **MetroTram M10**, **S-Bahn S5**, **Ringbahn S41** sowie **RE1 Brandenburg** bis **Erkner-Heide**, **Bernau-Dorf** und **Nauen-Felder** außerhalb der Stadtgrenze (`BerlinGeo.inside_city() == false`).
+  * Nahtlose Steuerung im ÖPNV: `[F]` Einsteigen/Aussteigen am Fahrzeug oder an Haltestellen-Stelen, freies Umsehen per Maus, `[E]` Haltewunsch, `[T]` Express-Sprung zum nächsten Halt; vollständige Integration in HUD, Minimap und Stadtplan inkl. Stadtgrenze und Brandenburg-Schnell-GPS.
+* **Paket 29 — Physikalisches 2-Punkt-Seil- & Ragdoll-Schleifsystem (`scripts/combat/{rope_tether,lasso_system,dual_wield_system}.gd`, `scripts/actors/humanoid_actor.gd`):**
+  * Ausbau von `LassoSystem` um universelle 2-Punkt-Seile (`RopeTether`, bis zu 8 parallele Verlet-Seile) zwischen Fahrzeugen, NPCs, Props, Spielplatzgeräten und ÖPNV-Zügen (`[RMB]` A→B-Seil, `[T]` Moduswechsel, `[R]` Einziehen, `[H]` Lösen — auch während der Fahrt; bestehende 1-Punkt-API vollständig erhalten).
+  * Anbindung an `HumanoidActor` (`enter_ragdoll_tether()`, `apply_tether_drag_force()`, `release_ragdoll_tether()`): Sobald Zug entsteht, geht der NPC über `PhysicalBoneSimulator3D` / `PhysicalBone3D.apply_central_impulse()` in echtes Jolt-Ragdoll über und wird samt Kratzschaden & Blutspritzern hinterhergeschleift.
+* **Paket 30 — Spielplatz-Physik & Garry's-Mod-Sandbox-Toolgun (`scripts/world/{playground_builder,park_builder}.gd`, `scripts/physics/gmod_sandbox_tool.gd`, `assets/props/sandbox/`, `ASSETS_LICENSE_MANIFEST.md`, `scripts/game/game_state.gd`, `scripts/actors/player_combat_helper.gd`, `scripts/ui/gta_radial_wheel.gd`, `project.godot`):**
+  * `PlaygroundBuilder` baut physikalisch gekoppelte Spielplätze am Alexanderplatz-Kiez (`Vector3(44, 0, -44)`) sowie in Berliner Parks mit Doppel-Schaukel (`HingeJoint3D`), Wippe (`HingeJoint3D`), Karussell (`HingeJoint3D`), Sprung-Trampolin (`Bouncer.glb`) und Rutsche (`Ladder_medium.glb`).
+  * `12` neu importierte CC0-1.0-GLBs in `assets/props/sandbox/` + neues 11. Waffenrad-Werkzeug **Toolgun** (`"sandbox_tool"`, `KenneyIcons.WRENCH`, `[6]` Moduswahl, `[7]` Düsen/Kanonen zünden) mit 6 Sandbox-Modi: **PhysGun** (Greifen & `[RMB]` Luft-Freeze inkl. Auto & NPC-Ragdoll), **Raketen-Thruster** (`PropaneTank.glb`), **Helium-Ballons** (Auftrieb & abschießbar via `apply_hit_proxy`), **Bärenfallen** (`BearTrap_Open/Closed.glb`), **Physik-Kanone** (`Cannon.glb` + `Cannonball.glb`) und **Sandbox-Toys** (`Bouncer`, `SpikyBall`, `Bomb`, `YellowBox`).
+* **Verifikation (Pakete 27–30):** `godot --headless --import` aller 12 neuen GLBs ohne Fehler, `tools/check_scripts.gd` (`GEPRUEFT=143 KAPUTT=0`), `./build/toolchain/py/venv/bin/gdlint scripts/ tests/ tools/` (`0` Probleme), `tests/test_animations_import_check.py` (`10/10`), `tests/run_all_audits.gd` (`6/6`, `0` ERROR / `1` WARN `code_and_perf/size`), `tests/validate_world.gd` (`0` ERROR / `0` WARN / `157` INFO) sowie vollständige GUT-Läufe inkl. `tests/test_sandbox_transit_tether.gd` (`5/5`, `77` Asserts) in **beiden** Renderern (`mobile` & `gl_compatibility`: jeweils **84 Skripte, 742 Tests, 714 bestanden, 0 fehlgeschlagen, 28 pending** für fehlende gebackene Chunks/Skyboxen, **16.236/16.236 Asserts**, Exit Code `0`).
+
+## Pakete 24–26: GTA-5-Fluch-/Gestensystem & Vollständiger GTA-5-UI/Radialrad-Umbau (iRadialMenu + Kenney Icons, verifiziert)
+
+* **Paket 24 — GTA-5-Fluch-, Stinkefinger- & Kiez-Provokationssystem (`scripts/combat/swear_system.gd`, `scripts/game/{simlish_voice,sound_bank_synth}.gd`, `scripts/actors/{player_controller,npc_prop_helper,npc_action_library,npc_action_poses_extra,npc_behavior_controller}.gd`, `scripts/rpg/faction_director.gd`, `project.godot`, `tests/test_swear_and_gta5_ui.gd`):**
+  * 6 auswählbare GTA-5-Gesten- & Fluchstile (`middle_finger`, `aggro_curse`, `dismiss_spit`, `flex_hood`, `cop_bait`, `panic_yell`) auf `[P]` / `[Z]` (kurz drücken = sofort auslösen zu Fuß und im Auto; gedrückt halten = Fluch-Radialrad) inkl. Ego-Mittelfinger-Viewmodel, `middle_finger`-Handprop, 5 Oberkörper-Taunt-Posen, synthetischen Sounds (`taunt_hey`, `spit_sound`, `crowd_gasp`) und den Simlish-Stimmungen `taunt` & `cop_taunt` inkl. deutscher HUD-Untertitel.
+  * Situative NPC-Reaktionen in Abhängigkeit von Rolle, Mut und Wiederholung: Passanten zeigen den Stinkefinger zurück, beginnen echte Faustkämpfe mit Verfolgung (`NpcBehaviorController._tick_street_brawl()`) oder fliehen in Panik (`_panic_timer` bis 11,5 s); Fraktionsmitglieder behalten Aggro über `swear_aggro_until` (`FactionDirector`); Gangmitglieder erhalten Moral-/HP-Schub; Polizisten verwarnen zuerst und eskalieren bei Wiederholung oder `cop_bait` sofort die Fahndung.
+* **Paket 25 — GTA-5-Radialräder & HUD-Umbau (`addons/iRadialMenu/`, `addons/kenney_icons/`, `ASSETS_LICENSE_MANIFEST.md`, `scripts/ui/{gta_radial_wheel,hud,hud_minimap_helper}.gd`):**
+  * Integration der freien Addons `iRadialMenu` (MIT, für Godot 4.7 bereinigt) und `kenney_icons` (CC0-1.0, `kenney-icon-font.ttf`) mit Dokumentation im Lizenzmanifest.
+  * Neues `GtaRadialWheel` für das Waffenrad (`[5]` / `MMB` mit GTA-5-Zeitlupe `Engine.time_scale = 0.28` und sauberer Rücksetzung) sowie das 6-teilige Fluchrad (`[P]/[Z]` halten).
+  * Vollständiger GTA-5-HUD-Look: rechteckiges Radar unten links (`HudMinimapHelper`) mit GPS-Route und rot-blau blinkendem Fahndungsrand, zusammenhängende 3er-Statusleiste (Leben / Ausdauer / Zeitlupe) direkt unter dem Radar sowie klassische Ecke oben rechts (blinkende Fahndungssterne → Bargeld → Waffe/Munition → Fluch-Badge).
+* **Paket 26 — GTA-5-Stadtplan & Horizontales 6-Tab-Pausenmenü (`scripts/ui/{city_map_panel,pause_menu_panel,rpg_panels,hud}.gd`, `scripts/main.gd`):**
+  * `CityMapPanel` neu als GTA-5-Satellitenkarte mit klickbarer `ORTE & SCHNELL-GPS`-Seitenleiste (Mission, Verstecke, Hehler, Clubs, U-Bahn), Live-GPS-Route und direkter Umschaltung aus dem Pausenmenü (`open_map_requested`).
+  * `PauseMenuPanel` auf horizontale 6-Tab-Leiste (`KARTE`, `SPIELSTAND`, `GRAFIK`, `STEUERUNG`, `KOOP`, `STATISTIK`) mit dunklem GTA-5-Karten-Stil (auch auf `RpgPanels` & Missions-Briefing übertragen) und neuer `swears_uttered`-Statistik umgestellt.
+* **Verifikation (Pakete 20–26):** `./build/toolchain/py/venv/bin/gdlint scripts/ tests/ tools/` (`0` Probleme), Godot-Headless-Import (`0` Skript-/Parse-Fehler), `tools/check_scripts.gd` (`GEPRUEFT=138 KAPUTT=0`), Python `test_animations_import_check.py` (`10/10`), `tests/run_all_audits.gd` (`6/6`, `0` ERROR / `1` WARN `code_and_perf/size`), `tests/validate_world.gd` (`0` ERROR / `0` WARN / `157` INFO) sowie vollständige GUT-Läufe über `tools/run_tests.sh` in **beiden** Renderern (`mobile` & `gl_compatibility`: jeweils **83 Skripte, 737 Tests, 709 bestanden, 0 fehlgeschlagen, 28 pending** für fehlende gebackene Chunks/Skyboxen, **16.158/16.158 Asserts**, `ALLE TESTS GRUEN`).
+
+## Pakete 20–23: Durchgängige Simlish-Übersetzung & Untertitel, Polizei-Eskalation (K9 & Straßensperren) & UI-/Interaktions-Feinschliff
+
+* **Paket 20 — Systematische Simlish-Klartext-Übersetzung (`scripts/game/{simlish_voice,cutscene_director}.gd`, `scripts/actors/{npc_speech_bubble,npc_dialogue_helper}.gd`, `scripts/combat/hostage_system.gd`, `tests/test_radio_simlish_and_sounds.gd`):**
+  * `SimlishVoice` erweitert alle 31 Stimmungen (`MOODS` + Aliase inkl. `greet`, `chill`, `phone`, `pain`, `surrender`, `alarm`, `question`, `surprise`, `drink`, `music`, `high`, `hostage`, `threat`, `deal`, `laugh`, `angler`) um ein deterministisches deutsches Kiez-Übersetzungswörterbuch (`TRANSLATIONS_DE` / `translate_mood()`), während `text` für Formant-Synthese und `is_pure_simlish()` vollständig abwärtskompatibel reines Simlish bleibt.
+  * `NpcSpeechBubble` zeigt in jeder 3D-Sprechblase direkt die klare deutsche Übersetzung groß an erster Stelle plus den Simlish-Ausdruck darunter (`„…“\n[…]`), sodass bei Passanten, Polizisten, Geiseln, Gang, Clubgästen und dem Spieler sofort verständlich ist, was gesprochen wird.
+  * `CutsceneDirector` ergänzt für alle 5 Preset-Cutscenes (`alex_intro`, `kotti_deal`, `spree_ambush`, `police_shakedown`, `berghain_vip`) sowie dynamische `"simlish"`-Events klare Sprecher-Untertitel (`SPEAKER_LABELS` + Fallback auf `spoken["translation"]`).
+* **Paket 21 — Live-HUD-Untertitel-Leiste (`scripts/game/game_state.gd`, `scripts/actors/npc_behavior_controller.gd`, `scripts/world/nightlife_crowd.gd`, `scripts/ui/hud.gd`, `tests/test_police_escalation_and_subtitles.gd`):**
+  * `GameState.subtitle_spoken` / `emit_subtitle()` überträgt alle gesprochenen NPC- und Clubgast-Übersetzungen mit Rollenlabel (`Polizei`, `Geisel`, `Crew`, `Kontakt`, `Wache`, `Barkeeper`, `Clubgast`, `Angler`, `Kiez-Bewohner`) direkt in die priorisierte, entfernungsgefilterte HUD-Untertitel-Leiste (`SubtitlePanel`, `current_subtitle_text()`).
+* **Paket 22 — Polizei-Eskalation (K9, Straßensperren & SEK) (`scripts/ai/{police_director,police_k9_unit}.gd`, `tests/test_police_escalation_and_subtitles.gd`):**
+  * `PoliceDirector` eskaliert ab 3★ um `PoliceK9Unit`-Polizeihunde (CC0-`Husky.glb`, `dog_bark`, bekämpfbar via `apply_hit()`), ab 4★ um physische Polizei-Straßensperren (`PoliceRoadblock` inkl. Blaulichtstreifen & `Fence.glb`) auf Zufahrten vor dem Spieler, ab 5★ um gepanzerte SEK-Beamte (`260 HP`) sowie Einsatzleitungs-Funkuntertitel (`Polizeifunk`); vollständiger Abbau bei Wanted 0 / `reset()`.
+* **Paket 23 — Kiez-Interaktions- & UI-Feinschliff (`scripts/actors/{npc_dialogue_helper,city_life_director}.gd`, `scripts/ui/{hud,pause_menu_panel}.gd`):**
+  * Rollenspezifische `[E]`-Hinweise und HUD-Untertitel-Toasts beim Ansprechen von Barkeepern, Clubgästen, Wachen und Spree-Anglern; `GameHUD` zeigt im Missions-Toast den echten Auftragstitel statt der internen ID; `PauseMenuPanel`-Hilfe ergänzt alle Nahkampf-/Geisel-Tasten (`[U]`, `[4]`, `[Alt]`, `[O]`, `[1/2/3]`).
+
+## Pakete 12–19: Raumakustik, CC0-Assets, Ab-18-Substanzen, Nahkampf & Geiselnahme, Ab-18-Missionen/Nebenaufträge, Tierwelt & Brandenburger Umland
+
+* **Paket 12 — Dynamische Raumakustik & Subbusse (`scripts/game/{acoustic_presets,acoustic_director,audio_director}.gd`, `scripts/world/{weather_system,nightlife_crowd}.gd`, `scripts/main.gd`, `tests/test_room_acoustics.gd`):**
+  * Subbusse `&"OccludedSFX"`, `&"ClubMusic"`, `&"Ambience"` mit Low-Pass-/Reverb-DSP-Ketten unter Erhalt des 24-Player-`&"SFX"`-Pools (`AudioDirector`); zonenabhängige Übergänge für Straßenraum, Clubs (`NightlifeBuilder`), Innenräume (`InteriorBuilder`) und U-Bahn-Schächte/-Züge (`TransitNetwork`/`TransitRide`).
+* **Pakete 13 & 14 — Ab-18-Substanzen, Rausch-Shader & CC0-Asset-Pakete (`data/{substances,fences,loot_protoset,loot_tables}.json`, `shaders/intoxication.gdshader`, `scripts/actors/{body_status_system,npc_prop_helper,npc_action_poses_extra,npc_action_library,player_controller,player_combat_helper}.gd`, `scripts/game/{game_state,sound_bank_synth}.gd`, `scripts/ui/hud.gd`):**
+  * 44 CC0-GLB-Modelle + `LICENSE-CC0.txt` in `assets/characters/animals/`, `assets/props/vegetation/` und `assets/props/brandenburg/` (`ASSETS_LICENSE_MANIFEST.md`).
+  * 5 Ab-18-Stoffklassen (`tobacco_cigarette`, `cannabis_joint`, `cocaine_line`, `ecstasy_pill`, `vodka_shot`) inkl. Späti-/Hehler-Handel, Loot-Tables, Rausch-Effekt-Shader (`weed_intensity`, `ecstasy_intensity`), Rauchpartikel, Sounds (`lighter_flick`, `snort_inhale`, `pill_swallow`) und HUD-Badges; `GameState` ohne harten Geschwister-Autoload-Zugriff in `report_side_contract()` bereinigt.
+* **Pakete 15 & 16 — Nahkampf-Tiefe & Geiselnahme (`scripts/combat/{melee_combat_system,hostage_system}.gd`, `scripts/ai/police_director.gd`, `scripts/physics/{physics_prop_3d,gravity_carry_component}.gd`, `scripts/actors/{player_controller,npc_action_*}.gd`, `project.godot`):**
+  * `MeleeCombatSystem`: 3-Hit-Kombo, Block/Parade mit Konterfenster, Ausweichrolle mit I-Frames (`dodge` `[Left Alt]`), Clinch/Wegstoßen (`melee_grapple` `[U]`), ballistischer Waffen-/Flaschenwurf (`throw_melee` `[4]`) inkl. `bottle_smash` & `PhysicsProp3D`-Wurfschaden sowie `WeakRef`/Child-`Timer`-Lifecycle ohne verwaiste Lambdas.
+  * `HostageSystem`: Geiselnahme (`take_hostage` `[O]`), gekoppelte Posen, frontale Schutzschild-Trefferumleitung, Zeugenpanik, Freilassen/Stoßen/Exekution sowie Polizei-Standoff-Halbkreis in `PoliceDirector`.
+* **Paket 17 — Ab-18-Überarbeitung Missionen, Nebenaufträge & Simlish (`data/missions.json`, `scripts/game/{side_contracts_system,simlish_voice,game_state}.gd`, `scripts/ui/rpg_panels.gd`):**
+  * Alle 12 Hauptmissionen unter vollständigem Erhalt von IDs, Zielen, Etappen und Szenen-Profilen auf erwachsenen Berliner Untergrund umgestellt.
+  * `SideContractsSystem` ergänzt 6 wiederholbare Berliner Kiez-Deals (annehmbar im `[K]`-Reiter `Deals`) mit automatischer Ereignisverfolgung und Schwarz-/Bargeldauszahlung; `SimlishVoice` um die reinen Simlish-Stimmungen `high`, `hostage`, `threat` und `deal` erweitert.
+* **Pakete 18 & 19 — Vollständige CC0-Tierwelt, Vegetation & Brandenburger Umland (`scripts/actors/{city_life_director,npc_dialogue_helper}.gd`, `scripts/world/{brandenburg_builder,park_builder,chunk_generator,chunk_streamer,world_builder}.gd`, `scripts/game/sound_bank_synth.gd`):**
+  * `CityLifeDirector` spawnt alle 13 CC0-Tiere mit präziser Welt-AABB-Höhennormierung (`compute_world_aabb()` / `normalize_animal_visual()`), `[E]`-Streicheln für Hunde & Katzen, Flucht-/Flug-/Warnverhalten und 7 neuen synthetischen Tierlauten (`cat_meow`, `rat_squeak`, `bird_chirp`, `boar_grunt`, `deer_call`, `squirrel_chatter`, `insect_buzz`).
+  * `ParkBuilder` und `BrandenburgBuilder` beleben Berlins Parks und den 7-km-Brandenburger Umland-Gürtel außerhalb von `BerlinGeo.inside_city()` (`is_brandenburg_chunk()` in `WorldBuilder` & `ChunkStreamer`) mit sämtlichen 26 CC0-Vegetations- und 8 Brandenburg-GLBs (Felder, Wälder, Höfe mit Haus- und Bodenkollision, Seerosen und Straßenbäume).
+* **Verifikation:** `gdlint` (`0` Probleme), `check_scripts.gd` (`135/0`), `run_all_audits.gd` (`6/6`, `0` ERROR / `1` WARN `code_and_perf/size`), `validate_world.gd` (`0` ERROR / `0` WARN / `157` INFO), Python `test_animations_import_check.py` (`10/10`), vollständige GUT-Suite im `mobile`-Renderer (**81 Skripte, 726 Tests: 698 bestanden, 0 fehlgeschlagen, 28 pending** für fehlende gebackene Chunks/Skyboxen, `15.876/15.876` Asserts) sowie `gl_compatibility`-Gegenprobe (`test_substances_and_melee`, `test_rpg_systems`, `test_model_assets`, `test_city_life_and_audit_cleanups`, `test_room_acoustics`).
+
+## Pakete 5–9: Welt-Requisiten, GTA-5-NPC-Animationen, Zeitlupe, vollwertiges Wettersystem & Online-Koop
+
+* **Paket 10 & 11 — Tiefe, Modularisierung & Zero-Orphan-Polish (`scripts/actors/{player_combat_helper,humanoid_gore_helper,humanoid_actor}.gd`, `scripts/ui/{hud_minimap_helper,hud,rpg_panels,city_map_panel,koop_lobby_panel}.gd`, `scripts/world/world_landmarks_builder.gd`, `scripts/net/koop_network_manager.gd`, `scripts/main.gd`):**
+  * `PlayerCombatHelper`, `HumanoidGoreHelper` und `HudMinimapHelper` entlasten die größten Skripte (`humanoid_actor.gd` `1339 -> ~1190`, `player_controller.gd` `1347 -> 1221`, `hud.gd` `1266 -> ~1140` Zeilen) — damit liegt kein Produktionsskript mehr über `1300` Zeilen.
+  * `WorldLandmarksBuilder` ergänzt `TreehouseCrate` (`[E]` plünderbar) und `BerlinWallRemnant` (`WallBase`, `WallSlab`, `WallTopPipe`, `WallMuralBand`); `CharacterModel.ZUSTAND_CLIP` deckt alle 16+ neuen Zustände ab.
+  * `KoopNetworkManager` synct Live-Wetter- und Fahndungswechsel direkt an Clients; `KoopLobbyPanel` ergänzt Wetter-Schnellwahl; `CityMapPanel` & `HUD`-Minimap zeigen Wetterbericht, Koop-Partner und Team-Pings; `Escape` schließt das Koop-Overlay vorrangig.
+  * Behebung des letzten verbleibenden GUI-Orphans in `RpgPanels._render_fence()` (`grid_hdr` wird erst bei vorhandenen Rucksack-Deals erzeugt → `0 Orphans` über die komplette Test-Suite).
+* **Paket 5 — Mehr Welt-Requisiten (`scripts/world/{world_landmarks_builder,park_builder}.gd`, `scripts/main.gd`, `scripts/actors/npc_dialogue_helper.gd`):**
+  * `WorldLandmarksBuilder` platziert pro Chunk straßen- und gebäudefreie Berliner Landmarken: Backstein-/Stahlträger-Ruinen, rostige/ausgebrannte Autowracks (aus echten Fahrzeug-GLBs ohne Räder mit durchsuchbarem Kofferraum `[E]`), begehbare Park-/Kiez-Baumhäuser mit Plattform, Pfosten, Blechdach, bekletterbarer Leiter (`[E]`) & plünderbarer Lagerkiste (`TreehouseCrate`), Baustellencontainer, befahrbare Skate-Rampen, Kiez-Sperrmüll-/Graffiti-Wände sowie Berliner Mauerreste (`BerlinWallRemnant`).
+* **Paket 6 — GTA-5-NPC-Animationsausbau (`scripts/actors/{anim_procedural,anim_retarget,character_model,npc_action_poses_extra,npc_action_library,npc_prop_helper,npc_behavior_controller,humanoid_actor}.gd`):**
+  * `AnimProcedural` liefert ausdrucksstarke Posen für über 25 Bewegungs-, Kampf-, Parkour-, Schwimm- & Rauschrollen plus `apply_aim_and_look()`; `AnimRetarget.play_raw_clip()` schaltet die bisher ungenutzten GLTF-Clips (`Sitting_*`, `Pistol_Aim_*`, `Push_Loop`, `Roll_RM`) ohne Bruch von `data/animations.json` frei; `CharacterModel.ZUSTAND_CLIP` bildet alle neuen Bewegungs- und Kampffälle sauber ab.
+  * `NpcActionLibrary` + `NpcActionPosesExtra` erweitern den Aktionskatalog auf **90 Aktionen** inkl. Schirm-Lauf/Stehen, Regen-Kauz, Frieren, Ausweichrollen, Deckung-Spähen, Kombo-Finisher, Blocken, Nachladen, Auto-Raussziehen, Parkour-Vault, Sprint-Slide, Polizeifunk und Kraulschwimmen; `NpcPropHelper` baut `umbrella`, `radio` und `torch`; `NpcBehaviorController` blendet Übergänge sanft über (`_prev_bones`) und reagiert dynamisch auf Regen, Schnee, Wasser & Kampf.
+* **Paket 7 & Entlastung — GTA-5-Spezialfähigkeit „Zeitlupe“ & `PlayerCombatHelper` (`scripts/game/special_ability_system.gd`, `scripts/actors/{player_controller,player_combat_helper}.gd`, `scripts/ui/hud.gd`, `scripts/game/audio_director.gd`, `project.godot`):**
+  * Aktivierung per Taste `Y` oder `CapsLock` (`special_ability`) mit drei kontextabhängigen Modi (`sharpshooter`, `driver_focus`, `kiez_rage`), unscaled-`Engine.time_scale`-Überblendung, Energieleiste & Bonus-Aufladung bei Treffern/Tempo, Kamera-FOV-/Schadens-/Lenkungs-Modifikatoren, Audio-Time-Scale-Effekt und farbiger Zeitlupen-Vignette im HUD.
+  * `PlayerCombatHelper` entlastet `scripts/actors/player_controller.gd` von `1347` auf `~1220` Zeilen durch Auslagerung von ViewModel-Bau und Granatenballistik.
+* **Paket 8 — Vollwertiges Wettersystem (`scripts/world/weather_system.gd`, `scripts/vehicles/vehicle_controller.gd`, `scripts/combat/fire_system.gd`, `scripts/ai/police_director.gd`, `scripts/game/{audio_director,save_system}.gd`, `scripts/main.gd`, `scripts/ui/{hud,city_map_panel}.gd`):**
+  * Erweitert `WeatherSystem` auf 7 deterministische Zustände (`clear`, `overcast`, `drizzle`, `rain`, `storm`, `snow`, `fog`) mit sanftem Übergang von Nebel, Windvektor und Straßennässe (`ChunkGenerator.apply_wetness`), Regenspritzern (`RainSplashes`), Gewitterblitzen mit zeitverzögertem Donner (`&"thunder"`), Regen-Ambience (`&"rain_ambience"`), nassem Reifen-Grip, Regen-Löschung von Feuerstreifen, Nebel-Sichtgrenze für Polizei, Wetter-Anzeige im HUD/Stadtplan und `SaveSystem`-Persistenz.
+* **Paket 9 — Online-Koop-Modus (`scripts/net/{koop_network_manager,remote_player_avatar}.gd`, `scripts/ui/{koop_lobby_panel,pause_menu_panel,city_map_panel,hud}.gd`, `scripts/main.gd`):**
+  * Natives `ENetMultiplayerPeer` auf `0.0.0.0:24833` mit Host/Join-Lobby im Pausenmenü (+ Wetter-Schnellwahl), 20-Hz-Snapshot-Interpolation, 3D-Mitspieler-Avataren inkl. Nameplates & Waffen-Props, Live-Sync bei Wetter-/Fahndungswechseln, Koop-Partnern & Team-Pings auf Minimap/Stadtplan, gegenseitigem Wiederbeleben verwundeter Partner (`[E]`) und Team-Chat.
+
+## Audit-Bereinigung (0 Asset-/Save-Blindspots), UI-/Welt-Modularisierung & reaktive Berliner Tierwelt
+
+* **glTF-Texturerkennung & Standalone-Save/Load-Audit (`scripts/audit/{audit_materials_and_shaders,audit_gameplay_rules}.gd`, `scripts/game/save_system.gd`):**
+  * `audit_materials_and_shaders.gd` liest über `_collect_gltf_image_refs()` und `_is_gltf_asset_texture()` echte `images`-Metadaten aus `.glb`-JSON-Chunks und `.gltf`-Dateien in `res://assets/`, sodass alle 73 glTF-gebundenen Texturen (`scitizia`, `vehicles/models`, `props/Textures`) korrekt als genutzt erkannt werden (`99 Bilder vorhanden, 0 ungenutzt`, `materials_and_shaders`: **0 ERROR, 0 WARN**).
+  * `SaveSystem` löst den `GameState` dynamisch über `bind_state_for_test()` bzw. `SceneTree`-Lookup (`_gs()`) statt hartem Global-Identifier auf; dadurch läuft `audit_gameplay_rules.gd::_check_save_roundtrip()` im `--script`-Audit wieder vollständig durch (`0 ERROR, 0 WARN` im Gameplay-Audit).
+* **Entlastung von `hud.gd` & `main.gd` (`scripts/ui/{pause_menu_panel,hud}.gd`, `scripts/world/chunk_prop_spawner.gd`, `scripts/main.gd`):**
+  * `PauseMenuPanel` (`219` Z.) kapselt den gesamten Aufbau des Pausenmenüs (Slot 1–3, Audio-Mixer, MP3-Ordner-Scan, Grafikmenü, Live-Cutscene, Steuerungs-Hilfe, Live-Kontostand beim Öffnen); `scripts/ui/hud.gd` sinkt von `1334` auf `1192` Zeilen bei vollem Erhalt aller Signale und `_pause_*`-Testverträge.
+  * `ChunkPropSpawner` (`181` Z.) kapselt Prop-Meshes/-Materialien (inkl. `ProceduralTextures.panel_normal(64)` für Metall-Props), U-Bahn-Graben-Aussparung und Gebäude-Footprint-Checks; `scripts/main.gd` sinkt von `1344` auf `1105` Zeilen bei vollem Erhalt von `PROP_KINDS`, `_prop_material()` und `_prop_mesh()`.
+* **Reaktive Tierwelt & Kiez-Umzug (`scripts/actors/{city_life_director,npc_dialogue_helper}.gd`):**
+  * Hunde (`Husky`, `ShibaInu`) sind per `[E] Hund streicheln` ansprechbar (`dog_bark`, Freudensprung, `+12` Ausdauer & HUD-Toast) und umkreisen verletzte oder tote Halter weiter statt einzufrieren.
+  * Berliner Stadtfüchse (`Fox`) reagieren auf schnelle Bewegung oder Beschuss im Nahbereich (`< 7,5 m`) mit `fox_yip`-Flucht und ziehen bei weiterer Reise (`> 260 m`) dynamisch auf Gehwege im aktuellen Bezirk um.
+* **Verifikation:** Neue Regressionstests in `tests/test_city_life_and_audit_cleanups.gd` (`4/4`, `35` Asserts); `gdlint`, `check_scripts.gd`, `run_all_audits.gd` (`0 ERROR, 1 WARN`), `validate_world.gd` (`0 ERROR, 0 WARN`), `tests/python` (`10/10`) und volle GUT-Suite (`mobile` + `gl_compatibility`) ausgeführt.
+
+## Welt-Performance (O(log N)), prozedurale Normalmaps, Kiez-Dialoge & Missions-Cutscenes
+
+* **O(log N)-Straßennetz & gecachte `major_streets()` (`scripts/world/{street_grid,world_builder}.gd`):**
+  * `StreetGrid` nutzt für `sidewalk_at()`, `crosses_rect()`, `street_distance_axis()`, `has_street_on_axis()`, `nearest_street()` und `nearest_street_point()` konsequent den sortierten `_index`-Binärsuchpfad (`_lower_bound` / `_nahe` / `_kandidaten`, `tol = 20.0`).
+  * `WorldBuilder` cacht `major_streets()` in `_major_grid`, prüft Brücken auf `is_river` über `_is_on_bridge_river()` und verkürzt `ground_height()` auf eine einzige O(log N)-Straßen-/Gehweg-Abfrage.
+  * **Gemessen (`audit_code_and_perf.gd`):** `WorldBuilder.ground_height()` warm **19,6 µs** pro Aufruf (vorher `189 µs`), `9`-Chunk-Generierung **501,33 ms** (`55,70 ms/Chunk`), `run_all_audits.gd` dadurch auf **0 ERROR, 2 WARN** gesunken.
+* **Prozedurale Normalmaps & Shader-/Signal-Bereinigung (`scripts/world/{procedural_textures,chunk_generator,urban_detail_builder,street_furniture,nightlife_builder,train_surf_system,transit_ride}.gd`, `scripts/vehicles/vehicle_controller.gd`, `scripts/game/mission_scene_builder.gd`, `scripts/audit/audit_materials_and_shaders.gd`, `scripts/combat/fire_system.gd`):**
+  * `ProceduralTextures` liefert gecachte Tangent-Space-Normalmaps (`asphalt_normal`, `cobblestone_normal`, `plaster_normal`, `panel_normal`) für Fallback-Böden, Putz/Sockel/Attika, Stadtmöbel, Fahrzeuge, U-Bahn/S-Bahn und Missions-Deckungsmaterialien.
+  * `audit_materials_and_shaders.gd` prüft gezielt `albedo_texture =`-Zuweisungen (kein Fehlalarm mehr auf `character_face.gdshader`); `FireSystem` emittiert `fire_reached(pos: Vector3)` direkt beim Entzünden; `LootGridInventory` vermeidet die zyklische `GameState`-Compile-Abhängigkeit; `gdlint scripts/ tests/` läuft über alle 115 Skripte und 77 Testskripte mit **0 Fehlern**.
+* **Kontextbezogene NPC-Dialoge, Missionskontakt-Briefings, Missions-Cutscenes & Radio-HUD (`scripts/actors/{npc_dialogue_helper,humanoid_actor,player_controller}.gd`, `scripts/game/{cutscene_director,mission_scene_builder,gang_system}.gd`, `scripts/main.gd`, `scripts/ui/hud.gd`):**
+  * `NpcDialogueHelper` bündelt `[E]`-Hinweise und rollenabhängige Simlish-/Gesten-/Briefing-Antworten für Zivilisten, Gang-Mitglieder, Polizei, Nachtleben-Gäste und Missionskontakte (`mission_id`, `mission_title`, `mission_briefing` von `MissionSceneBuilder`).
+  * `CutsceneDirector.cutscene_for_mission()`, `play_for_mission()` und `play_contact_briefing()` sowie `Main.play_mission_cutscene()` verknüpfen aktive Missionen und Pausenmenü-Vorschau ohne Auto-Lock beim Missionsklick; `[N]`/`[B]` im Fahrzeug melden Sender/Track per HUD-Toast.
+  * **Verifikation:** `tests/test_world_speed_normals_and_dialogues.gd` (`5/5`, `243` Asserts), volle GUT-Suite (`77` Skripte, `704` Tests: `676` pass, `28` erwartete Thin-Repo-`Pending`, `0` fail, `15.259` Asserts in `mobile` & `gl_compatibility`), `validate_world.gd` (`0 ERROR, 0 WARN`), `check_scripts.gd` (`118/118`) und `tests/python` (`10/10`) grün.
+
+## System-Ausbau Batch E–G: Taktik-Granaten, Fahrzeug-Reparatur, Kiez-Akte/Karriere-Rang, U-Bahn-Linienanzeige & verbliebene Waffen-/Werkstatt-Assets
+
+* **Batch E — Taktik-Granaten (`Blend` & `Nebel`), Fahrzeug-Reparatur & UI-Audio (`scripts/combat/tactical_grenade.gd`, `scripts/actors/{player_controller,humanoid_actor}.gd`, `scripts/vehicles/vehicle_controller.gd`, `scripts/game/audio_director.gd`, `scripts/ui/{loot_panel,workbench_panel,hud}.gd`):**
+  * `TacticalGrenade`: Blendgranaten (`tactical_flash`, `grenadeFlash.glb`) blenden und betäuben Umstehende bis `11,5 m` (`HumanoidActor.stun()` + Lichtblitz + `taser_zap`), Nebelgranaten (`tactical_smoke`, `grenadeSmoke.glb`) erzeugen eine 8-s-Rauchwolke und kühlen den Fahndungsdruck ab (`HeatTracker`).
+  * `VehicleController.repair_vehicle()` & `[R]` am Steuer (`PlayerController.repair_current_vehicle()`): repariert qualmende/beschädigte Fahrzeuge wieder auf `100 %` gegen `1× Altmetall` (oder `80 EUR` Bargeld) inkl. Hinweis im Fahrzeug-HUD (`_vehicle_label`).
+  * Verbliebene UI- und Effekt-Sounds (`rotate.ogg` → `&"ui_rotate"`, `placement-d.ogg` → `&"ui_place"`, `removal-c.ogg` → `&"ui_remove"`, `blaster.ogg` → `&"taser_zap"`, `enemy_destroy.ogg` → `&"npc_die"`) in Rucksack-UI, Werkbank und NPC-Tod eingebunden.
+* **Batch F — Untergrund-Akte, Karriere-Rang & U-Bahn-Streckenanzeige (`scripts/game/game_state.gd`, `scripts/ui/{rpg_panels,hud}.gd`, `scripts/world/transit_ride.gd`, `scripts/game/mission_system.gd`, `scripts/loot/{loot_grid_inventory,loot_container}.gd`):**
+  * `GameState.stats` + `underworld_rank()` (6 Ränge von *Kiez-Neuling* bis *Berlin-Legende*) verfolgen abgeschlossene Missionen, besiegte Gegner, geklaute/reparierte Autos, geplünderte Behälter, zerlegte Teile, U-Bahn-Stationen und Gesamtverdienst — inkl. automatischer `SaveSystem`-v2-Speicherung (`export_rpg_state`/`import_rpg_state`).
+  * Neuer 5. Reiter **„Kiez-Akte“** im Charaktermenü (`[K]`, `RpgPanels`) zeigt Rang, Punktstand, Vermögen, Versteckzahl und alle Einsatzstatistiken übersichtlich an.
+  * `TransitRide.status_line()` zeigt im HUD während jeder U-Bahn-Fahrt Linie, aktuellen Halt und nächsten Halt bzw. Rest-Wartezeit live an (`U-Bahn <Linie>: <Aktuell> -> <Nächster Halt>`).
+* **Batch G — Verbliebene Waffen-, Munitions- & Werkstatt-Assets (`scripts/game/weapon_builder.gd`, `data/{loot_protoset,loot_tables}.json`, `scripts/world/interior_builder.gd`):**
+  * Alle restlichen 10 `assets/weapons/*.glb`-Dateien und `assets/vehicles/models/wheel-default.glb` produktiv eingebunden: Waffen-/Messer-Upgrade-Tiers (`knife_smooth.glb`, `knifeRound_smooth.glb`, `grenadeVintage.glb`, `rocketlauncherSide.glb`, `flamethrower_long.glb`), `WeaponBuilder.build_attachment()`/`build_melee_part()` (`ammo_sniper.glb`, `ammo_machinegunLauncher.glb`, `knifeRound_sharp.glb`), 7 neue/überarbeitete Loot-Prototypen in `data/loot_protoset.json` & `data/loot_tables.json` (`tactical_knife`, `vintage_grenade`, `sniper_ammo`, `rocket_ammo`, `heavy_flamer_barrel`, `drum_mag_standard`, `drum_mag_mil`) sowie `wheel-default.glb` als Werkstatt-Ersatzrad in begehbaren Werkstätten (`InteriorBuilder`).
+
+## System-Ausbau Batch A–D: Vollbild-Berlinkarte & GPS, Fahrzeug-Erlebnis & Audio, Straßenmöbel/Taktik-Loot/Späti-Kiosk & 4 neue Kiez-Missionen
+
+* **Batch A — Interaktive Vollbild-Berlinkarte (`[M]`) & GPS-Wegpunkt (`scripts/ui/{city_map_panel,hud}.gd`, `scripts/main.gd`, `project.godot`):**
+  * `CityMapPanel` zeigt Berlins 43×38-km-Stadtgebiet inkl. Spree, U-Bahn-Linien/Stationen (`TransitRide`), begehbare Innenräume (`InteriorBuilder`), Nachtclubs (`NightlifeBuilder`), aktives Missionsziel und eigene Position; Linksklick setzt einen GPS-Wegpunkt (`waypoint_changed`), Rechtsklick löscht ihn.
+  * Sofortige Synchronisation mit Top-Kompass (`GPS: %d m`), Minimap (Cyan-Raute, am Rand geklemmt) und `[M]`/`[Esc]`-Toggle im pausierten Zustand.
+* **Batch B — Fahrzeug-Erlebnis & Audio-Feinschliff (`scripts/vehicles/vehicle_controller.gd`, `scripts/game/audio_director.gd`, `scripts/actors/player_controller.gd`, `scripts/ai/police_director.gd`, `scripts/ui/hud.gd`):**
+  * Dual-`SpotLight3D`-Scheinwerfer (`[L]`, automatisches Einschalten bei Nachtfahrt), dedizierte Hupe bzw. zweifarbige Polizei-Blaulicht-Sirene (`[Q]`), Autoradio (`[N]`, `Berlin Techno FM` / `Spree Bass FM` mit prozeduralen Loops), Fahrzeugschaden (`vehicle_health`, Kollisions- und Trefferschaden, Rauchpartikel `< 35 HP`, Explosion/Wrack bei `<= 0 HP`) sowie live Tacho-/Status-Anzeige im HUD (`_vehicle_label`).
+  * Bisher ungenutzte `.ogg`-Dateien (`jump_b`, `jump_c`, `enemy_attack`, `placement-d`, `removal-c`) sauber im `AudioDirector` und bei Spieler-Sprüngen sowie Polizeibeschuss eingebunden.
+* **Batch C — Straßenmöbel, Taktik-Loot & begehbare Spätis (`scripts/world/{chunk_generator,interior_builder}.gd`, `data/{loot_protoset,loot_tables,interiors_catalog}.json`, `scripts/rpg/world_spots.gd`, `scripts/ui/rpg_panels.gd`, `scripts/game/game_state.gd`, `scripts/actors/player_controller.gd`, `scripts/main.gd`):**
+  * `ChunkGenerator`: `Streetlight_Double.glb` entlang breiter Hauptachsen (`>= 16 m` inkl. Nachtlicht-Buchhaltung & `LampsFar`-LOD) sowie `Sign_NoParking.glb`, `Sign_Triangle.glb` und `Sign_Stop.glb` als Gehweg-MultiMeshes (`LOD_NEAR`).
+  * `data/loot_protoset.json` & `data/loot_tables.json`: neue Taktik-/Munitions-Items (`ammo_heavy`, `tactical_flash`, `tactical_smoke`, `flamer_nozzle`) mit ungenutzten `assets/weapons/*.glb`-Modellen sowie 6 freie 3D-Boden-Pickups in `WorldSpots`.
+  * Begehbare Späti-Tresen (`InteriorBuilder.spaeti_interact_cb`) öffnen per `[E]` direkt den Kiosk/Hehler inkl. Bargeld-/Schwarzgeld-Kopfzeile und Munitions-/Granatenkauf (`GameState.buy_ammo_at_spaeti()`).
+* **Batch D — Erweiterte Berliner Kampagne (`data/missions.json`):**
+  * 4 neue Bezirksmissionen (`kotti_blockade` in Kreuzberg, `warschauer_konvoi` in Friedrichshain, `sonnenallee_deal` in Neukölln und das dreistufige `unter_den_linden_finale` in Mitte; gesamt 12 Missionen) inkl. eindeutiger Schauplatz-Profile und lückenloser Vorbedingungen.
+
+## Vollintegration: Werkbank-3D-Vorschau, UI-Audio, GLoot-Hehler/Innenräume, Nachtleben, Fuhrpark, Parks, U-Bahn & HUD/Pausenmenü
+
+Abgeschlossene Systemintegrationen über alle vier Batches ohne Bruch bestehender Verträge:
+
+* **Werkbank, Waffen & Audio (`scripts/ui/workbench_panel.gd`, `scripts/game/{weapon_builder,audio_director,workbench}.gd`, `scripts/actors/{player_controller,humanoid_actor}.gd`):**
+  * Interaktive 3D-Waffenvorschau im `SubViewport` (Drag-Drehung, Reiter für Aufsätze & Kombiwaffen), extrahiert in `WorkbenchPanel`.
+  * `AudioDirector.play_ui()` mit 6 CC0-UI-Sounds (`assets/audio/ui/*.wav`) + `set_bus_linear()`/`get_bus_linear()` für Master/SFX.
+  * `WeaponBuilder.build_firearm()`/`build_combo()` + Variant-GLBs, Rückstoß-/Rausch-Feedback und Quick-Consumables in `data/loot_protoset.json`.
+* **GLoot, Hehler & Innenräume (`scripts/loot/loot_grid_inventory.gd`, `scripts/ui/rpg_panels.gd`, `scripts/world/interior_builder.gd`, `scripts/main.gd`):**
+  * Einzelverkauf (`sell_single_item`) mit Schwarz-/Saubergeld-Option über `RpgPanels._render_fence()` sowie Straßen-Konfiszierung (`confiscate_street_items`).
+  * Begehbare Innenräume (`InteriorBuilder`) inkl. `[E]`-Betten/Garderoben (`safehouse_rest_cb`, `wardrobe_open_cb`) und CC0-Möbel (`computerScreen`, `computerKeyboard`, `lampRoundFloor`, `kitchenBar`, `bedDouble`, `books`, `chairModernCushion`).
+* **Nachtleben, Fahrzeuge, U-Bahn & Parks (`scripts/world/{nightlife_crowd,transit_ride,park_builder}.gd`, `scripts/vehicles/{vehicle_controller,traffic_manager}.gd`):**
+  * `NightlifeCrowd`: `ClubFurnishings` (`stool_bar`, `sofa`, `speaker`, `[E]`-`coat_rack`) und nachts `ClubTechnoPlayer` (`club_techno`).
+  * `VehicleController`/`TrafficManager`: `&"motorcycle"`, `&"truck_green"`, `&"truck_red"` mit `chassis_size.x = 1.85` und `racing/colormap.png`-Fallback.
+  * `TransitRide`: 3-teiliger Zug aus `train-electric-city-{a,b}.glb` + `train/Textures/colormap.png` mit Prozedural-Fallback.
+  * `ParkBuilder`: `ParkShrubs` (`grass-trees.glb`, bis 160 Instanzen) und `ParkFountain` (`pavement-fountain.glb` + Zylinder-Collider) auf wasserfreien Plätzen/Parks.
+* **HUD, Kompass, Minimap & Multi-Slot-Pause (`scripts/ui/hud.gd`, `scripts/main.gd`):**
+  * Top-Kompass mit Himmelsrichtung/Gradzahl + Zieldistanz/-peilung, Minimap mit Nord-Marker, Missions-Raute (am Rand geklemmt) und Spieler-Richtungspfeil.
+  * Erweitertes Pausenmenü mit 3 Speicher-/Lade-Slots (`slot1`–`slot3` über Signale), Master/SFX-Lautstärkereglern und ein-/ausblendbarer Tastenbelegung.
+* **Verifikation:** 9 neue Regressionstests in `tests/test_integrations_upgrade.gd`; volle Testsuite über beide Renderer (`mobile` und `gl_compatibility`, jeweils 73 Skripte, 644/644 aktive Tests + 28 erwartete Thin-Repo-`[Pending]`, 13.985 Asserts, 0 Fehler), `tests/validate_world.gd` (`0 ERROR, 0 WARN`) sowie `tests/python/test_animations_import_check.py` (`10/10`) bestanden.
+
+## Raster-Inventar (GLoot), Werkbank-Ersatzteile und 20 begehbare Berliner Innenräume
+
+Die Welt besitzt jetzt ein physisches und menügeführtes Plünder-, Crafting- und
+Innenraum-System ohne Bruch bestehender Verträge (`WorldBuilder.reserve_area()`,
+`GameState.WEAPONS` 0–6, Club-Footprints).
+
+### 1. Inventar & Looting (`addons/gloot/` + `scripts/loot/`)
+
+* **GLoot v3.0.2 (MIT, 487 KB):** `Inventory`, `GridConstraint`, `WeightConstraint`,
+  `ProtoTree`, `CtrlInventoryGrid`, `CtrlInventoryItemBase`. Alle 40 Prototypen
+  liegen in `data/loot_protoset.json` ohne Metadaten-Keys auf Top-Level-Ebene.
+* **Sicheres Rucksack-Wechseln & Zerlegen (`LootGridInventory`):** fünf Rucksack-Stufen
+  mit Vorab-Validierung und automatischem Umpacken vor jeder Raster-Verkleinerung;
+  Schrott- und Elektronik-Zerlegung speist `Workbench.grant_part()` sowie `craft_melee_part_from_scrap()`.
+* **DayZ-Split-Screen-UI (`LootPanel`, Taste `[I]`):** Umgebung/Behälter ↔ Inspektor ↔
+  Rucksack mit Rotation `[R]`, Alles nehmen `[F]`, Doppelklick-Transfer/Benutzung,
+  Gewichtsbalken-Farbindikator und Drag & Drop.
+* **3D-Interaktion & NPC-Drops:** `LootContainer` (Layer 1), `LootPickupProp` (Layer 2),
+  zerstörbare `BreakableLootCrate` (`no_batch`-geschützt gegen `PropBatcher`) sowie
+  rollenabhängige Beutetaschen beim Tod eines `HumanoidActor` (gedeckelt auf `18` aktive Drops).
+
+### 2. Begehbare Innenräume (`InteriorBuilder`, `data/interiors_catalog.json`)
+
+* **20 Berliner Orte (inkl. 4 Safehouses, Werkstätten, Spätis, Praxen, Depots, Altbau-Wohnungen):**
+  Streaming bei `380 / 470 m`, 34 texturlose CC0-GLBs (Kenney/Quaternius) mit soliden
+  AABB-`CollisionShape3D`-Kollidern auf der Raum-Shell, gepoolten `Label3D`-Schildern,
+  Minimap-Markierungen im HUD sowie persistenter Behälter-Speicherung (`GameState.container_states`)
+  über Streaming-Entladen und `SaveSystem` (F5/F9) hinweg.
+
 ## Reste des alten Flussmodells — und ein Bake, der nicht mehr lief
 
 Nach der 1:1-Migration standen noch drei Kopien des alten Flussmodells im

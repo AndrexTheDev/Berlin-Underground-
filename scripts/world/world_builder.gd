@@ -125,6 +125,23 @@ func is_valid_chunk(cx: int, cy: int) -> bool:
 	return treffer >= 2 and BerlinGeo.inside_city(c.x, c.z)
 
 
+## Liegt der Chunk im Brandenburger Umland-Guertel (ausserhalb Berlins, bis 7 km
+## vor der Stadtgrenze)? Ermoeglicht dem ChunkStreamer nahtloses Ausfahren aus Berlin.
+func is_brandenburg_chunk(cx: int, cy: int) -> bool:
+	if is_valid_chunk(cx, cy):
+		return false
+	var c: Vector3 = chunk_to_world(cx, cy)
+	if absf(c.x) > WORLD_HALF + 7000.0 or absf(c.z) > WORLD_HALF + 7000.0:
+		return false
+	var p := Vector2(c.x, c.z)
+	for i: int in range(BerlinGeo.BORDER.size()):
+		var a: Vector2 = BerlinGeo.BORDER[i] as Vector2
+		var b: Vector2 = BerlinGeo.BORDER[(i + 1) % BerlinGeo.BORDER.size()] as Vector2
+		if Geometry2D.get_closest_point_to_segment(p, a, b).distance_to(p) <= 7000.0:
+			return true
+	return false
+
+
 ## Wasseroberflaeche des Flusses. Die Kollision liegt hier — nicht bei y = 0.
 ## Gemessen war die Welt vorher flach (Raycast ueber 34 969 Punkte: Boden immer
 ## y = 0, Wasser und Bruecken gab es in der Kollision nicht), waehrend
@@ -186,47 +203,37 @@ func river_center_z(x: float) -> float:
 
 ## Das Strassennetz. Einmal gebaut, danach geteilt — `StreetGrid.majors()`
 ## erzeugt 47 Achsen, das ist billig, aber es soll nicht pro Abfrage passieren.
-static var _grid: Array = []
+static var _grid: Array[StreetGrid.Street] = []
+static var _major_grid: Array[StreetGrid.Street] = []
 static var _grid_built: bool = false
 
 
 ## Alle Strassen (Haupt- und Nebenachsen) als `StreetGrid.Street`.
-func streets() -> Array:
+func streets() -> Array[StreetGrid.Street]:
 	if not _grid_built:
 		_grid_built = true
-		_grid = StreetGrid.majors()
-		for s: StreetGrid.Street in StreetGrid.minors(_grid):
+		_major_grid = StreetGrid.majors()
+		_grid = _major_grid.duplicate()
+		for s: StreetGrid.Street in StreetGrid.minors(_major_grid):
 			_grid.append(s)
 	return _grid
 
 
 ## Nur die Hauptachsen (Asphalt, Markierung, Ampeln).
-func major_streets() -> Array:
+func major_streets() -> Array[StreetGrid.Street]:
 	if not _grid_built:
 		streets()
-	var out: Array = []
-	for s: StreetGrid.Street in _grid:
-		if s.major:
-			out.append(s)
-	return out
+	return _major_grid
 
 
 ## Abstand zur naechsten Hauptstrasse in X bzw. Z (fuer Verkehr und Optik).
 ## `INF` heisst: hier ist keine Strasse in dieser Richtung.
 func street_distance_x(x: float) -> float:
-	var best: float = INF
-	for s: StreetGrid.Street in streets():
-		if s.axis == "ns":
-			best = minf(best, absf(x - s.at))
-	return best
+	return StreetGrid.street_distance_axis(x, streets(), "ns")
 
 
 func street_distance_z(z: float) -> float:
-	var best: float = INF
-	for s: StreetGrid.Street in streets():
-		if s.axis == "ew":
-			best = minf(best, absf(z - s.at))
-	return best
+	return StreetGrid.street_distance_axis(z, streets(), "ew")
 
 
 ## Breite (quer) und Laenge (laengs) des Brueckendecks an einer Stelle.
@@ -260,6 +267,10 @@ func street_lines(lo: float, hi: float) -> Array[float]:
 func is_on_bridge(x: float, z: float) -> bool:
 	if not is_river(x, z):
 		return false
+	return _is_on_bridge_river(x, z)
+
+
+func _is_on_bridge_river(x: float, z: float) -> bool:
 	var probe := Rect2(x - 0.01, z - 0.01, 0.02, 0.02)
 	var list: Array[Rect2] = bridge_decks(Vector2(x - 1.0, z - 1.0), 2.0)
 	for r: Rect2 in list:
@@ -284,9 +295,7 @@ func bridge_decks(origin: Vector2, size: float) -> Array[Rect2]:
 	var hw: float = bridge_half_width()
 	var area := Rect2(origin, Vector2(size, size))
 	var span: float = size + 400.0
-	for st: StreetGrid.Street in streets():
-		if not st.major:
-			continue
+	for st: StreetGrid.Street in major_streets():
 		# Der Fluss wird in 2-m-Schritten abgetastet: `is_river()` misst den
 		# echten Abstand zur Spree (sie maandert), nicht mehr `|z - f(x)|`.
 		var run_start: float = NAN
@@ -330,17 +339,11 @@ func bridge_decks(origin: Vector2, size: float) -> Array[Rect2]:
 
 ## Liegt x auf einer Nord-Sued-Strasse? Nutzt das echte Netz.
 func is_street_x(x: float) -> bool:
-	for st: StreetGrid.Street in streets():
-		if st.axis == "ns" and absf(x - st.at) <= st.width * 0.5:
-			return true
-	return false
+	return StreetGrid.has_street_on_axis(x, streets(), "ns")
 
 
 func is_street_z(z: float) -> bool:
-	for st: StreetGrid.Street in streets():
-		if st.axis == "ew" and absf(z - st.at) <= st.width * 0.5:
-			return true
-	return false
+	return StreetGrid.has_street_on_axis(z, streets(), "ew")
 
 
 func is_river_only(x: float, z: float) -> bool:
@@ -354,18 +357,6 @@ func is_street(x: float, z: float) -> bool:
 	return StreetGrid.street_at(x, z, streets(), true) != null
 
 
-## Ist das eine **Nebenstrasse**? Es gibt jetzt zwei Sorten:
-##
-##  1. die Hauptstrassen auf den Chunkkanten (Asphalt, 14 m), und
-##  2. die **Innenblock-Nebenstrassen** in der Chunkmitte (Kopfsteinpflaster,
-##     7 m) — siehe `is_inner_street()`.
-##
-## Der Wert steht hier und nicht im Chunk-Generator, damit MATERIAL und
-## GEOMETRIE aus derselben Quelle kommen — sonst liegt Pflaster auf Asphalt.
-func is_side_street(x: float, z: float) -> bool:
-	return is_inner_street(x, z)
-
-
 ## Liegt (x, z) auf einer NEBENstrasse (Wohnstrasse, kein Asphalt)?
 ## Die frueheren 7-m-Innenblock-Gassen sind im echten Netz aufgegangen: das
 ## 110-m-Raster aus `StreetGrid.minors()` erzeugt sie, und `major` unterscheidet
@@ -375,49 +366,13 @@ func is_inner_street(x: float, z: float) -> bool:
 	return st != null and not st.major
 
 
-func inner_street_distance_x(x: float) -> float:
-	return street_distance_x(x)
-
-
-func inner_street_distance_z(z: float) -> float:
-	return street_distance_z(z)
-
-
-## Chunkmitte (in einer Achse) zu einer Weltkoordinate. `chunk_to_world()` legt
-## die Chunkmitten bei `(cx - GRID_DIM*0.5 + 0.5) * CHUNK_SIZE`, also bei
-## Vielfachen von 150 abzueglich 75 — genau das rechnet diese Funktion nach.
-func chunk_center_of(v: float) -> float:
-	var idx: float = floor((v + WORLD_HALF) / CHUNK_SIZE)
-	return (idx + 0.5) * CHUNK_SIZE - WORLD_HALF
-
-
-## Bodenhoehe einer Innenblock-Nebenstrasse: Asphalt/Buergersteig liegen auf 0,
-## das Pflaster sass im ersten Entwurf 10 cm darueber — Fuesse schwebten. Die
-## Nebenstrasse liegt auf derselben Hoehe wie die Hauptfahrbahn; der optische
-## Unterschied ist das Material, nicht die Hoehe.
-func inner_street_y() -> float:
-	return 0.0
-
-
 ## Buergersteig: ein Streifen neben JEDER Strasse (Haupt- und Nebenstrasse).
 ## Vorher war das ein 4-m-Saum am 150-m-Chunkrand — also nur dort, wo das
 ## Raster zufaellig eine Strasse hatte.
 func is_sidewalk(x: float, z: float) -> bool:
-	# Zuerst: liegt der Punkt auf der Fahrbahn? Dann ist es kein Buergersteig.
-	# Ohne diese Zeile war ein Punkt auf der Strasse gleichzeitig Strasse und
-	# Buergersteig (der Saum umfasst die Fahrbahn), und Gehweg-Material lag auf
-	# dem Asphalt.
 	if is_street(x, z):
 		return false
-	for st: StreetGrid.Street in streets():
-		var half: float = st.width * 0.5 + SIDEWALK_WIDTH
-		if st.axis == "ns":
-			if absf(x - st.at) <= half and z >= st.from - half and z <= st.to + half:
-				return true
-		else:
-			if absf(z - st.at) <= half and x >= st.from - half and x <= st.to + half:
-				return true
-	return false
+	return StreetGrid.sidewalk_at(x, z, streets(), SIDEWALK_WIDTH)
 
 
 func is_plaza(x: float, z: float) -> bool:
@@ -683,42 +638,19 @@ func footprint_is_free(x: float, z: float, width: float, depth: float) -> bool:
 ## beginnt bei x = 300, ein Haus bei x = -1075 liegt also NICHT auf ihr, auch
 ## wenn `at` (z = -1050) zufaellig in seiner Tiefe liegt.
 func _crosses_major_street(x: float, z: float, hx: float, hz: float) -> bool:
-	for st: StreetGrid.Street in streets():
-		var half: float = st.width * 0.5
-		if st.axis == "ew":
-			# Fahrbahn: x in [from, to], z in [at - half, at + half].
-			if x + hx < st.from or x - hx > st.to:
-				continue
-			if absf(z - st.at) < half + hz:
-				return true
-		else:
-			# Fahrbahn: z in [from, to], x in [at - half, at + half].
-			if z + hz < st.from or z - hz > st.to:
-				continue
-			if absf(x - st.at) < half + hx:
-				return true
-	return false
+	return StreetGrid.crosses_rect(x, z, hx, hz, streets())
 
 
 func can_build_at(x: float, z: float) -> bool:
-	# Bei 1:1 muss zuerst die Stadtgrenze geprueft werden: ausserhalb Berlins
-	# (Brandenburg) steht kein Haus, sondern Feld.
 	if not BerlinGeo.inside_city(x, z):
 		return false
-	if is_street(x, z) or is_sidewalk(x, z) or is_inner_street(x, z):
-		return false
-	if is_river_only(x, z):
-		return false
-	if is_plaza(x, z):
-		return false
-	# Seen und Waelder sind keine Baugruende. Vorher gab es nur den Fluss.
-	if BerlinGeo.is_water(x, z) or BerlinGeo.is_forest(x, z):
-		return false
-	if is_park_at(x, z):
-		return false
-	if is_reserved(x, z):
-		return false
-	return true
+	var blocked: bool = (
+		is_street(x, z) or is_sidewalk(x, z) or is_inner_street(x, z)
+		or is_river_only(x, z) or is_plaza(x, z)
+		or BerlinGeo.is_water(x, z) or BerlinGeo.is_forest(x, z)
+		or is_park_at(x, z) or is_reserved(x, z)
+	)
+	return not blocked
 
 
 ## Liegt eine Position ausserhalb der begehbaren Stadt?
@@ -1086,24 +1018,7 @@ func facade_point_near(x: float, z: float, max_dist: float = 12.0) -> Dictionary
 ## Naechste Strasse als Objekt (fuer Breite und Achse). `nearest_street_point`
 ## liefert nur den Punkt, nicht die Breite.
 func _nearest_street(x: float, z: float) -> StreetGrid.Street:
-	var best: StreetGrid.Street = null
-	var best_d: float = INF
-	for s: StreetGrid.Street in streets():
-		if s.axis == "ns":
-			if z < s.from - 50.0 or z > s.to + 50.0:
-				continue
-			var d: float = absf(x - s.at)
-			if d < best_d:
-				best_d = d
-				best = s
-		else:
-			if x < s.from - 50.0 or x > s.to + 50.0:
-				continue
-			var d2: float = absf(z - s.at)
-			if d2 < best_d:
-				best_d = d2
-				best = s
-	return best
+	return StreetGrid.nearest_street(x, z, streets())
 
 
 func sidewalk_point_near(pos: Vector3, seite: int = 0,
@@ -1195,15 +1110,13 @@ func player_spawn() -> Vector3:
 ## Buergersteig (0,18 m) bzw. Fahrbahn (0,0 m). Diese Werte sind jetzt auch die
 ## ECHTE Kollision — `chunk_generator`/`chunk_collision` bauen danach.
 func ground_height(x: float, z: float) -> float:
-	if is_on_bridge(x, z):
-		return BRIDGE_Y
 	if is_river(x, z):
+		if _is_on_bridge_river(x, z):
+			return BRIDGE_Y
 		return WATER_Y
-	if is_sidewalk(x, z):
+	var st: StreetGrid.Street = StreetGrid.street_at(x, z, streets(), true)
+	if st != null:
+		return 0.0 if st.major else SIDE_STREET_LIFT
+	if StreetGrid.sidewalk_at(x, z, streets(), SIDEWALK_WIDTH):
 		return SIDEWALK_Y
-	# Innenblock-Nebenstrasse: Pflaster liegt 2 cm ueber dem Asphalt (Z-Fighting),
-	# Fuesse und Reifen stehen auf dieser Hoehe. `SIDE_STREET_LIFT` muss dem Wert
-	# im Chunk-Generator entsprechen.
-	if is_inner_street(x, z):
-		return SIDE_STREET_LIFT
 	return 0.0

@@ -9,6 +9,9 @@ extends GutTest
 ## Diese Tests halten die Untergrenzen fest, damit ein spaeteres
 ## "Aufraeumen" den Detailgrad nicht still zurueckdreht.
 
+const VC_SCRIPT: GDScript = preload("res://scripts/vehicles/vehicle_controller.gd")
+
+
 func _street() -> Node:
 	var s: GDScript = load("res://scripts/world/street_furniture.gd")
 	var inst: Node = s.new()
@@ -83,8 +86,7 @@ func test_baum_fern_lod_ist_billiger() -> void:
 func test_fahrzeug_ist_kein_quader() -> void:
 	# Vorher: Karosserie 1.85 x 0.72 x 4.35 — ein flacher Kasten ohne
 	# Motorhaube. Jetzt ist das Profil 1.20 m hoch (Dach ueber dem Chassis).
-	var s: GDScript = load("res://scripts/vehicles/vehicle_controller.gd")
-	var v: Node3D = s.new()
+	var v: Node3D = VC_SCRIPT.new()
 	add_child_autofree(v)
 	var body: Mesh = v.call("_body_mesh")
 	var bb: AABB = _aabb(body)
@@ -98,8 +100,7 @@ func test_fahrzeug_ist_kein_quader() -> void:
 
 
 func test_rad_hat_mehr_als_zehn_segmente() -> void:
-	var s: GDScript = load("res://scripts/vehicles/vehicle_controller.gd")
-	var v: Node3D = s.new()
+	var v: Node3D = VC_SCRIPT.new()
 	add_child_autofree(v)
 	var rad: Mesh = v.call("_wheel_mesh")
 	assert_gt(_dreiecke(rad), 60, "20 Segmente statt 10 (Zehneck war sichtbar)")

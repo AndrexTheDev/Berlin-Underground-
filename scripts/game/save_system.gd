@@ -15,13 +15,25 @@ extends RefCounted
 ## unvollstaendig laden.
 
 const SAVE_DIR: String = "user://saves"
-const FORMAT_VERSION: int = 1
+const FORMAT_VERSION: int = 2
 
-## Was NICHT gespeichert wird und warum:
-##   * zerstoerte Props / Ragdolls — der Weltzustand wird beim Laden neu
-##     aufgebaut (Chunks streamen deterministisch, Seed pro Chunk).
-##   * NPC-Positionen — sie laufen ohnehin neu los.
-##   * Fahndungs-Timer — ergibt sich aus dem Level neu (`set_wanted`).
+static var _state_override: Node = null
+static var _attachment_source: Callable = Callable()
+static var _parts_source: Callable = Callable()
+
+
+## Optional fuer Standalone-Audits ohne Autoloads.
+static func bind_state_for_test(state_node: Node) -> void:
+	_state_override = state_node
+
+
+static func _gs() -> Node:
+	if _state_override != null and is_instance_valid(_state_override):
+		return _state_override
+	var loop: MainLoop = Engine.get_main_loop()
+	if loop is SceneTree:
+		return (loop as SceneTree).root.get_node_or_null("GameState")
+	return null
 
 
 static func save_path(slot: String = "slot1") -> String:
@@ -38,26 +50,39 @@ static func has_save(slot: String = "slot1") -> bool:
 ## Schreibt den Spielstand. Rueckgabe: true bei Erfolg.
 ## `player_pos` darf `Vector3.INF` sein, wenn es keine Spielerposition gibt.
 static func save_game(slot: String = "slot1", player_pos: Vector3 = Vector3.INF) -> bool:
+	var gs: Node = _gs()
+	if gs == null:
+		return false
 	if DirAccess.make_dir_recursive_absolute(SAVE_DIR) != OK and not DirAccess.dir_exists_absolute(SAVE_DIR):
 		return false
+	var missions_dict: Dictionary = gs.get("missions") as Dictionary
+	var stage_dict: Dictionary = gs.get("active_mission_stage") as Dictionary
+	var rpg_data: Variant = gs.call("export_rpg_state") if gs.has_method("export_rpg_state") else {}
+	var w_kind: String = "clear"
+	var w_seed: int = 2026
+	var loop: MainLoop = Engine.get_main_loop()
+	if loop is SceneTree:
+		var wn: Node = (loop as SceneTree).get_first_node_in_group(&"weather_system")
+		if wn != null:
+			w_kind = String(wn.get("kind"))
+			w_seed = int(wn.get("seed_value"))
 	var data: Dictionary = {
 		"version": FORMAT_VERSION,
 		"saved_at": Time.get_datetime_string_from_system(),
-		"money": GameState.money,
-		"wanted_level": GameState.wanted_level,
-		"weapon_index": GameState.weapon_index,
-		"game_time": GameState.game_time,
-		"missions": GameState.missions.duplicate(true),
-		# Etappe der laufenden Mission: ohne sie startet ein Heist nach dem
-		# Laden wieder bei Etappe 1, obwohl er schon bei Etappe 3 stand.
-		"mission_stage": GameState.active_mission_stage.duplicate(true),
-		"ammo": _ammo_snapshot(),
-		# Gebaute Kombiwaffen und montierte Aufsaetze. Vorher wurde nur die
-		# Munition gesichert: eine an der Werkbank gebaute Waffe war nach dem
-		# Laden weg, und Aufsaetze haetten ihre Werte verloren.
-		"crafted_weapons": _crafted_snapshot(),
+		"money": int(gs.get("money")),
+		"wanted_level": int(gs.get("wanted_level")),
+		"weapon_index": int(gs.get("weapon_index")),
+		"offhand_weapon_index": int(gs.get("offhand_weapon_index")),
+		"game_time": float(gs.get("game_time")),
+		"weather_kind": w_kind,
+		"weather_seed": w_seed,
+		"missions": missions_dict.duplicate(true) if missions_dict != null else {},
+		"mission_stage": stage_dict.duplicate(true) if stage_dict != null else {},
+		"ammo": _ammo_snapshot(gs),
+		"crafted_weapons": _crafted_snapshot(gs),
 		"attachments": _attachment_snapshot(),
 		"parts": _parts_snapshot(),
+		"rpg": rpg_data if rpg_data is Dictionary else {},
 		"player": _vec_to_array(player_pos),
 	}
 	var file := FileAccess.open(save_path(slot), FileAccess.WRITE)
@@ -70,37 +95,58 @@ static func save_game(slot: String = "slot1", player_pos: Vector3 = Vector3.INF)
 
 ## Liest den Spielstand und schreibt ihn in den `GameState`.
 ## Rueckgabe: true, wenn eine gueltige Datei geladen wurde.
-## `apply_func` bekommt die Spielerposition (oder Vector3.INF) und setzt sie —
-## so bleibt SaveSystem frei von Szenenwissen.
 static func load_game(slot: String = "slot1", apply_func: Callable = Callable()) -> bool:
+	var gs: Node = _gs()
+	if gs == null:
+		return false
 	var data: Dictionary = read_save(slot)
 	if data.is_empty():
 		return false
-	GameState.money = clampi(int(data.get("money", 750)), 0, 999_999_999)
-	GameState.set_wanted(clampi(int(data.get("wanted_level", 0)), 0, GameState.WANTED_MAX))
-	GameState.weapon_index = clampi(int(data.get("weapon_index", 0)), 0,
-		maxi(GameState.WEAPONS.size() - 1, 0))
-	GameState.game_time = maxf(float(data.get("game_time", 0.0)), 0.0)
-	var missions: Variant = data.get("missions", {})
-	GameState.missions.clear()
-	if missions is Dictionary:
-		for key: Variant in missions:
-			GameState.missions[String(key)] = String(missions[key])
+	var weapons: Array = gs.get("WEAPONS") as Array
+	var wanted_max: int = int(gs.get("WANTED_MAX"))
+	var money_val: int = clampi(int(data.get("money", 750)), 0, 999_999_999)
+	gs.set("money", money_val)
+	gs.call("set_wanted", clampi(int(data.get("wanted_level", 0)), 0, wanted_max))
+	gs.set("weapon_index", clampi(int(data.get("weapon_index", 0)), 0,
+		maxi(weapons.size() - 1, 0)))
+	var oh_raw: int = int(data.get("offhand_weapon_index", -1))
+	gs.set("offhand_weapon_index",
+		-1 if oh_raw < 0 else clampi(oh_raw, 0, maxi(weapons.size() - 1, 0)))
+	gs.set("game_time", maxf(float(data.get("game_time", 0.0)), 0.0))
+	var missions_in: Variant = data.get("missions", {})
+	var missions_dst: Dictionary = gs.get("missions") as Dictionary
+	missions_dst.clear()
+	if missions_in is Dictionary:
+		for key: Variant in missions_in:
+			missions_dst[String(key)] = String(missions_in[key])
 	var stage: Variant = data.get("mission_stage", {})
-	GameState.active_mission_stage = {}
 	if stage is Dictionary and (stage as Dictionary).has("id"):
-		GameState.active_mission_stage = {
+		gs.set("active_mission_stage", {
 			"id": String((stage as Dictionary)["id"]),
 			"index": int((stage as Dictionary).get("index", 0)),
-		}
-	_apply_ammo(data.get("ammo", {}))
-	_restore_crafted(data.get("crafted_weapons", []))
-	GameState.money_changed.emit(GameState.money)
-	if GameState.WEAPONS.size() > 0:
-		GameState.weapon_changed.emit(GameState.weapon_index,
-			GameState.WEAPONS[GameState.weapon_index])
+		})
+	else:
+		gs.set("active_mission_stage", {})
+	_restore_crafted(gs, data.get("crafted_weapons", []))
+	_apply_ammo(gs, data.get("ammo", {}))
+	if gs.has_method("import_rpg_state"):
+		gs.call("import_rpg_state", data.get("rpg", {}))
+	if gs.has_signal("money_changed"):
+		gs.emit_signal("money_changed", money_val)
+	weapons = gs.get("WEAPONS") as Array
+	var w_idx: int = int(gs.get("weapon_index"))
+	var oh_idx: int = int(gs.get("offhand_weapon_index"))
+	if weapons.size() > 0 and gs.has_signal("weapon_changed"):
+		gs.emit_signal("weapon_changed", w_idx, weapons[w_idx])
+		if gs.has_method("current_offhand_weapon") and gs.has_signal("offhand_weapon_changed"):
+			gs.emit_signal("offhand_weapon_changed", oh_idx, gs.call("current_offhand_weapon"))
 	if apply_func.is_valid():
 		apply_func.call(_array_to_vec(data.get("player", null)))
+	var loop: MainLoop = Engine.get_main_loop()
+	if loop is SceneTree and data.has("weather_kind"):
+		var wn: Node = (loop as SceneTree).get_first_node_in_group(&"weather_system")
+		if wn != null and wn.has_method("apply_from_save"):
+			wn.call("apply_from_save", String(data.get("weather_kind", "clear")), int(data.get("weather_seed", 2026)))
 	return true
 
 
@@ -113,10 +159,6 @@ static func read_save(slot: String = "slot1") -> Dictionary:
 		return {}
 	var text: String = file.get_as_text()
 	file.close()
-	# NICHT `JSON.parse_string()`: das schreibt bei kaputten Dateien eine
-	# Engine-Fehlermeldung ("Parse JSON failed"), die in GUT als unerwarteter
-	# Fehler zaehlt und den Test rot macht. `JSON.parse()` liefert stattdessen
-	# einen Fehlercode.
 	var json := JSON.new()
 	if json.parse(text) != OK:
 		push_warning("SaveSystem: %s ist kein gueltiges JSON (Zeile %d)"
@@ -127,7 +169,6 @@ static func read_save(slot: String = "slot1") -> Dictionary:
 		return {}
 	var data: Dictionary = json.data
 	if int(data.get("version", 0)) > FORMAT_VERSION:
-		# Zukunftsformat: lieber ablehnen als halb verstehen.
 		push_warning("SaveSystem: Spielstand-Version %s ist neuer als %d"
 			% [str(data.get("version")), FORMAT_VERSION])
 		return {}
@@ -140,51 +181,36 @@ static func delete_save(slot: String = "slot1") -> bool:
 	return DirAccess.remove_absolute(save_path(slot)) == OK
 
 
-## Munition je Waffe als `{id: ammo}` — ueber die ID, nicht ueber den Index:
-## so verschiebt ein neuer Waffeneintrag im Array die Spielstaende nicht.
-static func _ammo_snapshot() -> Dictionary:
+static func _ammo_snapshot(gs: Node) -> Dictionary:
 	var out: Dictionary = {}
-	for w: Dictionary in GameState.WEAPONS:
+	var weapons: Array = gs.get("WEAPONS") as Array
+	for w: Dictionary in weapons:
 		out[String(w.get("id", ""))] = int(w.get("ammo", 0))
 	return out
 
 
-static func _apply_ammo(saved: Variant) -> void:
+static func _apply_ammo(gs: Node, saved: Variant) -> void:
 	if not saved is Dictionary:
 		return
 	var table: Dictionary = saved
-	for i in GameState.WEAPONS.size():
-		var w: Dictionary = GameState.WEAPONS[i]
+	var weapons: Array = gs.get("WEAPONS") as Array
+	for i in weapons.size():
+		var w: Dictionary = weapons[i]
 		var id: String = String(w.get("id", ""))
 		if not table.has(id):
 			continue
-		# Nur den Munitionswert aendern, nicht das ganze Dictionary ersetzen:
-		# sonst haengen Schaden und Feuerrate wieder am Spielstand und ein
-		# Balance-Update wuerde von alten Speicherstaenden ueberschrieben.
 		w["ammo"] = clampi(int(table[id]), -1, 999_999)
 
 
-## Nur die selbst gebauten Waffen. Die Startwaffen stehen im Code — sie
-## mitzuspeichern hiesse, ein Balance-Update mit einem alten Spielstand zu
-## ueberschreiben (genau der Fehler, der bei `_apply_ammo()` behoben wurde).
-static func _crafted_snapshot() -> Array:
+static func _crafted_snapshot(gs: Node) -> Array:
 	var out: Array = []
-	for w: Dictionary in GameState.WEAPONS:
-		if bool(w.get("crafted", false)):
+	var weapons: Array = gs.get("WEAPONS") as Array
+	for w: Dictionary in weapons:
+		if bool(w.get("crafted", false)) or bool(w.get("purchased", false)):
 			out.append(w.duplicate(true))
 	return out
 
 
-## Montierte Aufsaetze je Waffe: {weapon_id: {slot: attachment_id}}.
-## Wird von `main.gd` ueber `Workbench` von aussen hereingereicht — das
-## SaveSystem kennt die Werkbank nicht und soll sie nicht kennen.
-## Der Wert kommt aus der statischen Variable `_attachment_source`.
-static var _attachment_source: Callable = Callable()
-static var _parts_source: Callable = Callable()
-
-
-## `main.gd` haengt hier die Werkbank ein, damit das Speichern ohne
-## Szenenwissen funktioniert (und die Tests es ohne Werkbank aufrufen koennen).
 static func bind_workbench_source(attachments: Callable, parts: Callable) -> void:
 	_attachment_source = attachments
 	_parts_source = parts
@@ -204,33 +230,27 @@ static func _parts_snapshot() -> Dictionary:
 	return raw if raw is Dictionary else {}
 
 
-## Baut die gespeicherten Kombiwaffen wieder ins Rad. Vorsicht bei doppelten
-## IDs: existiert die ID schon (zweimal geladen), wird die Waffe uebersprungen
-## statt das Rad mit Duplikaten zu fuellen.
-static func _restore_crafted(saved: Variant) -> void:
+static func _restore_crafted(gs: Node, saved: Variant) -> void:
 	if not (saved is Array):
 		return
-	# Erst alle vorhandenen Kombis entfernen: sonst stapeln sich bei jedem
-	# Laden die Waffen desselben Spielstands.
-	for i in range(GameState.WEAPONS.size() - 1, -1, -1):
-		if bool(GameState.WEAPONS[i].get("crafted", false)):
-			GameState.WEAPONS.remove_at(i)
+	var weapons: Array = gs.get("WEAPONS") as Array
+	for i in range(weapons.size() - 1, -1, -1):
+		if bool(weapons[i].get("crafted", false)) or bool(weapons[i].get("purchased", false)):
+			weapons.remove_at(i)
 	for entry: Variant in (saved as Array):
 		if not (entry is Dictionary):
 			continue
 		var w: Dictionary = (entry as Dictionary).duplicate(true)
 		if String(w.get("id", "")).is_empty():
 			continue
-		if not GameState.weapon_by_id(String(w["id"])).is_empty():
+		if gs.has_method("weapon_by_id") and not (gs.call("weapon_by_id", String(w["id"])) as Dictionary).is_empty():
 			continue
-		GameState.WEAPONS.append(w)
-	if GameState.weapon_index >= GameState.WEAPONS.size():
-		GameState.weapon_index = maxi(GameState.WEAPONS.size() - 1, 0)
+		weapons.append(w)
+	var w_idx: int = int(gs.get("weapon_index"))
+	if w_idx >= weapons.size():
+		gs.set("weapon_index", maxi(weapons.size() - 1, 0))
 
 
-## Gibt die gespeicherten Aufsaetze und Teile zurueck, damit `main.gd` sie in
-## die Werkbank schreiben kann. Bewusst als eigene Abfrage: das SaveSystem
-## schreibt den Werkbank-Zustand nicht selbst, es reicht ihn nur durch.
 static func read_workbench_state(slot: String = "slot1") -> Dictionary:
 	var data: Dictionary = read_save(slot)
 	var out: Dictionary = {}

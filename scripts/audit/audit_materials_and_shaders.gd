@@ -229,11 +229,11 @@ func check_materials() -> void:
 					"eine Achse der UV-Skalierung ist 0",
 					"Skalierung auf die gewuenschte Kachelgroesse setzen",
 					{"line": _line_of(masked, m.get_start())})
-		# Albedo ohne Normal: pro Materialblock innerhalb einer Funktion grob
-		# ueber die Distanz zwischen den Zuweisungen.
-		if raw.contains("albedo_texture"):
+		# Albedo ohne Normal: nur Skripte pruefen, die `albedo_texture =` setzen.
+		var sets_albedo: bool = masked.contains("albedo_texture =")
+		if sets_albedo:
 			with_albedo += 1
-			if not raw.contains("normal_texture"):
+			if not masked.contains("normal_texture"):
 				without_normal += 1
 	if material_count == 0:
 		report.info(CATEGORY, "material", "res://scripts",
@@ -498,11 +498,13 @@ func check_unused_assets() -> void:
 		haystack += scanner.read_text(scene)
 	# Das Manifest nennt ebenfalls alle Dateien — wer dort steht, ist bekannt.
 	haystack += scanner.read_text("res://assets/MANIFEST.generated.json")
+	var gltf_refs: Dictionary = _collect_gltf_image_refs()
 	var unused: Array[String] = []
 	for img: String in images:
 		var base: String = img.get_file()
 		var set_name: String = _set_name_of(base)
-		if haystack.contains(base) or haystack.contains(set_name):
+		if haystack.contains(base) or haystack.contains(set_name) \
+				or _is_gltf_asset_texture(img, gltf_refs):
 			continue
 		unused.append(img)
 	if not unused.is_empty():
@@ -519,6 +521,69 @@ func check_unused_assets() -> void:
 	report.info(CATEGORY, "assets", "res://assets",
 		"%d Bilder vorhanden, %d ungenutzt" % [images.size(), unused.size()],
 		{"images": images.size(), "unused": unused.size()})
+
+
+func _collect_gltf_image_refs() -> Dictionary:
+	var refs: Dictionary = {}
+	var models: Array[String] = scanner.files_with_extension("res://assets", ".glb")
+	models.append_array(scanner.files_with_extension("res://assets", ".gltf"))
+	for model_path: String in models:
+		var dir_key: String = model_path.get_base_dir()
+		if not refs.has(dir_key):
+			refs[dir_key] = {}
+		var dir_map: Dictionary = refs[dir_key] as Dictionary
+		var json_text: String = _read_gltf_json_text(model_path)
+		if json_text.is_empty():
+			continue
+		var parsed: Variant = JSON.parse_string(json_text)
+		if not (parsed is Dictionary):
+			continue
+		var stem: String = model_path.get_file().get_basename()
+		for img_var: Variant in (parsed as Dictionary).get("images", []):
+			if not (img_var is Dictionary):
+				continue
+			var img_dict := img_var as Dictionary
+			var uri: String = String(img_dict.get("uri", ""))
+			if not uri.is_empty():
+				dir_map[uri.get_file()] = true
+			var img_name: String = String(img_dict.get("name", ""))
+			if not img_name.is_empty():
+				dir_map["%s_%s" % [stem, img_name]] = true
+	return refs
+
+
+func _read_gltf_json_text(path: String) -> String:
+	if path.ends_with(".gltf"):
+		return scanner.read_text(path)
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return ""
+	var head: PackedByteArray = f.get_buffer(20)
+	if head.size() < 20 or head.decode_u32(0) != 0x46546C67:
+		f.close()
+		return ""
+	var chunk_len: int = int(head.decode_u32(12))
+	var chunk_type: int = int(head.decode_u32(16))
+	if chunk_type != 0x4E4F534A or chunk_len <= 0 or chunk_len > 2_000_000:
+		f.close()
+		return ""
+	var json_bytes: PackedByteArray = f.get_buffer(chunk_len)
+	f.close()
+	return json_bytes.get_string_from_utf8()
+
+
+func _is_gltf_asset_texture(img_path: String, gltf_refs: Dictionary) -> bool:
+	var fname: String = img_path.get_file()
+	var stem: String = fname.get_basename()
+	var dir_path: String = img_path.get_base_dir()
+	var parent_dir: String = dir_path.get_base_dir()
+	for check_dir: String in [dir_path, parent_dir]:
+		var dir_map: Variant = gltf_refs.get(check_dir)
+		if dir_map is Dictionary:
+			var m := dir_map as Dictionary
+			if m.has(fname) or m.has(stem):
+				return true
+	return false
 
 
 ## `asphalt021_normalgl.jpg` -> `asphalt021`.

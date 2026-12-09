@@ -24,6 +24,8 @@ signal closed()
 signal attachment_mounted(weapon_id: String, slot: String, attachment_id: String)
 signal attachment_removed(weapon_id: String, slot: String)
 signal combo_crafted(weapon: Dictionary)
+signal part_crafted(part_id: String)
+signal weapon_upgraded(weapon_id: String, tier: int)
 signal failed(reason: String)
 
 const COMBO_PREFIX := "combo_"
@@ -158,22 +160,29 @@ func attachment_data(weapon_id: String) -> Array[Dictionary]:
 	return out
 
 
-## Endwerte einer Waffe inklusive montierter Aufsaetze.
+## Endwerte einer Waffe inklusive montierter Aufsaetze und Tuning-Stufe.
 func effective_stats(weapon_id: String) -> Dictionary:
 	var base: Dictionary = _base_cache.get(weapon_id, GameState.weapon_by_id(weapon_id))
 	if base.is_empty():
 		return {}
-	return WeaponStats.apply(base, attachment_data(weapon_id))
+	var stats: Dictionary = WeaponStats.apply(base, attachment_data(weapon_id))
+	var tier: int = upgrade_tier_of(weapon_id)
+	if tier > 0:
+		var tiers: Array = LootDatabase.weapon_upgrade_tiers()
+		if tier <= tiers.size() and tiers[tier - 1] is Dictionary:
+			var tdef: Dictionary = tiers[tier - 1] as Dictionary
+			stats["damage"] = float(stats["damage"]) * float(tdef.get("damage_mult", 1.0))
+			stats["recoil"] = float(stats["recoil"]) * float(tdef.get("recoil_mult", 1.0))
+	return stats
 
 
 ## Schreibt die gerechneten Werte in `GameState.WEAPONS`. Bewusst nur die
 ## Felder, die ein Aufsatz aendern darf: Basis bleibt Basis, und `remove()`
 ## rechnet danach wieder die Originalwerte.
 func _apply_to_game_state(weapon_id: String) -> void:
-	var base: Dictionary = _base_cache.get(weapon_id, GameState.weapon_by_id(weapon_id))
-	if base.is_empty():
+	var stats: Dictionary = effective_stats(weapon_id)
+	if stats.is_empty():
 		return
-	var stats: Dictionary = WeaponStats.apply(base, attachment_data(weapon_id))
 	GameState.update_weapon(weapon_id, {
 		"damage": float(stats["damage"]),
 		"cooldown": float(stats["cooldown"]),
@@ -183,6 +192,98 @@ func _apply_to_game_state(weapon_id: String) -> void:
 		"noise_radius": float(stats["noise_radius"]),
 		"ads_fov_scale": float(stats["ads_fov_scale"]),
 	})
+
+
+# --- Ersatzteile & Tuning (aus Pluender-Beute) ------------------------------
+func upgrade_tier_of(weapon_id: String) -> int:
+	return int(GameState.weapon_tiers.get(weapon_id, 0))
+
+
+func can_mount_with_parts(weapon_id: String, attachment_id: String) -> bool:
+	if not is_gunsmith_weapon(weapon_id):
+		return false
+	if database.attachment(attachment_id).is_empty():
+		return false
+	var cost: Dictionary = LootDatabase.attachment_part_cost(attachment_id)
+	if cost.is_empty():
+		return false
+	GameState.ensure_rpg_systems()
+	return GameState.loot_inventory != null and GameState.loot_inventory.has_items(cost)
+
+
+func mount_with_parts(weapon_id: String, attachment_id: String) -> bool:
+	if not is_gunsmith_weapon(weapon_id):
+		failed.emit("Waffe nicht werkbankfaehig: %s" % weapon_id)
+		return false
+	_remember_base(weapon_id)
+	var entry: Dictionary = database.attachment(attachment_id)
+	if entry.is_empty():
+		failed.emit("Unbekannter Aufsatz: %s" % attachment_id)
+		return false
+	var cost: Dictionary = LootDatabase.attachment_part_cost(attachment_id)
+	if cost.is_empty():
+		failed.emit("Kein Ersatzteil-Rezept fuer %s" % attachment_id)
+		return false
+	GameState.ensure_rpg_systems()
+	if GameState.loot_inventory == null or not GameState.loot_inventory.consume_items(cost):
+		failed.emit("Fehlende Ersatzteile im Rucksack")
+		return false
+	var slot: String = String(entry.get("slot", ""))
+	if _slot_taken(weapon_id, slot):
+		remove(weapon_id, slot)
+	var table: Dictionary = mounted.get(weapon_id, {})
+	table[slot] = attachment_id
+	mounted[weapon_id] = table
+	_apply_to_game_state(weapon_id)
+	attachment_mounted.emit(weapon_id, slot, attachment_id)
+	return true
+
+
+func grant_part(part_id: String, count: int = 1) -> void:
+	if part_id.is_empty() or count <= 0:
+		return
+	parts_in_stock[part_id] = int(parts_in_stock.get(part_id, 0)) + count
+
+
+func craft_melee_part_from_scrap(part_id: String) -> bool:
+	var recipe: Dictionary = LootDatabase.melee_part_recipe(part_id)
+	if recipe.is_empty() or database.part(part_id).is_empty():
+		failed.emit("Kein Bauplan fuer Teil: %s" % part_id)
+		return false
+	GameState.ensure_rpg_systems()
+	if GameState.loot_inventory == null or not GameState.loot_inventory.consume_items(recipe):
+		failed.emit("Zu wenig Schrott/Ersatzteile im Rucksack")
+		return false
+	grant_part(part_id, 1)
+	part_crafted.emit(part_id)
+	return true
+
+
+func next_upgrade_def(weapon_id: String) -> Dictionary:
+	var cur: int = upgrade_tier_of(weapon_id)
+	var tiers: Array = LootDatabase.weapon_upgrade_tiers()
+	if cur >= tiers.size():
+		return {}
+	var raw: Variant = tiers[cur]
+	return (raw as Dictionary) if raw is Dictionary else {}
+
+
+func upgrade_weapon_tier(weapon_id: String) -> Dictionary:
+	if not is_gunsmith_weapon(weapon_id):
+		return {"ok": false, "reason": "Nur Schusswaffen koennen getunt werden"}
+	var nxt: Dictionary = next_upgrade_def(weapon_id)
+	if nxt.is_empty():
+		return {"ok": false, "reason": "Maximale Tuning-Stufe erreicht (Tier 3)"}
+	var cost: Dictionary = nxt.get("cost", {}) as Dictionary
+	GameState.ensure_rpg_systems()
+	if GameState.loot_inventory == null or not GameState.loot_inventory.consume_items(cost):
+		return {"ok": false, "reason": "Ersatzteile fehlen fuer Tuning"}
+	_remember_base(weapon_id)
+	var new_tier: int = int(nxt.get("tier", upgrade_tier_of(weapon_id) + 1))
+	GameState.weapon_tiers[weapon_id] = new_tier
+	_apply_to_game_state(weapon_id)
+	weapon_upgraded.emit(weapon_id, new_tier)
+	return {"ok": true, "tier": new_tier, "label": String(nxt.get("label", "Tier %d" % new_tier))}
 
 
 # --- Kombiwaffen ------------------------------------------------------------
@@ -246,5 +347,7 @@ func restore_mounted(table: Dictionary) -> void:
 		var slots: Variant = table[weapon_id]
 		if slots is Dictionary:
 			mounted[String(weapon_id)] = (slots as Dictionary).duplicate()
-	for weapon_id: Variant in mounted.keys():
-		_apply_to_game_state(String(weapon_id))
+	for weapon_id: String in database.gunsmith_weapons:
+		if mounted.has(weapon_id) or upgrade_tier_of(weapon_id) > 0:
+			_remember_base(weapon_id)
+			_apply_to_game_state(weapon_id)

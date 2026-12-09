@@ -131,6 +131,8 @@ tools/vendor/
 !/assets/textures/manifest.json
 !/assets/audio/*.ogg
 !/assets/audio/*.md
+!/assets/audio/ui/*.wav
+!/assets/audio/ui/LICENSE-CC0.txt
 !/assets/props/*.glb
 !/assets/props/colormap.png
 !/assets/props/Textures/*.png
@@ -138,10 +140,22 @@ tools/vendor/
 !/assets/props/street/LICENSE-CC0.txt
 !/assets/props/survival/*.glb
 !/assets/props/survival/LICENSE-CC0.txt
+!/assets/props/loot/*.glb
+!/assets/props/loot/LICENSE-CC0.txt
+!/assets/props/interior/*.glb
+!/assets/props/interior/LICENSE-CC0.txt
 !/assets/props/city/*.glb
 !/assets/props/city/LICENSE-CC0.txt
 !/assets/props/quaternius/*.glb
 !/assets/props/quaternius/LICENSE-CC0.txt
+!/assets/props/poi/*.glb
+!/assets/props/poi/LICENSE-CC0.txt
+!/assets/props/sandbox/*.glb
+!/assets/props/sandbox/LICENSE-CC0.txt
+!/assets/props/vegetation/*.glb
+!/assets/props/vegetation/LICENSE-CC0.txt
+!/assets/props/brandenburg/*.glb
+!/assets/props/brandenburg/LICENSE-CC0.txt
 !/assets/props/kaykit/*.gltf
 !/assets/props/kaykit/*.bin
 !/assets/props/kaykit/*.png
@@ -152,20 +166,11 @@ tools/vendor/
 !/assets/vehicles/skate/*.glb
 !/assets/vehicles/skate/Textures/*.png
 !/assets/vehicles/skate/LICENSE-CC0.txt
+!/assets/vehicles/train/*.glb
+!/assets/vehicles/train/Textures/*.png
+!/assets/vehicles/train/LICENSE-CC0.txt
 !/assets/gore/*.glb
 !/assets/gore/LICENSE-CC0.txt
-
-# Import-Metadaten bleiben auch hier draussen (Projektregel oben). Diese
-# Regeln stehen NACH den Ausnahmen, weil in .gitignore die letzte passende
-# Zeile gewinnt — vorher wurden die .import-Dateien mit eingecheckt.
-/assets/**/*.import
-!*.gdshader
-
-# --- Python / OS ----------------------------------------------------------
-__pycache__/
-*.pyc
-.DS_Store
-Thumbs.db
 
 # --- Ausnahmen: echte 3D-Modelle -----------------------------------------
 # MUESSEN nach den Binaerformat-Mustern stehen, sonst greifen sie nicht:
@@ -175,3 +180,14 @@ Thumbs.db
 !/assets/characters/**
 !/assets/vehicles/models/**
 !/assets/weapons/**
+
+# Import-Metadaten bleiben ueberall unter assets/ draussen (Projektregel oben),
+# auch innerhalb der Ausnahmen oben.
+/assets/**/*.import
+!*.gdshader
+
+# --- Python / OS ----------------------------------------------------------
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

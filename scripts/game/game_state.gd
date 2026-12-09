@@ -7,78 +7,157 @@ extends Node
 signal wanted_level_changed(level: int)
 signal money_changed(amount: int)
 signal weapon_changed(index: int, weapon: Dictionary)
+signal offhand_weapon_changed(index: int, weapon: Dictionary)
 signal mission_state_changed(mission_id: String, state: String)
 signal player_died
+signal rpg_state_changed
+signal faction_changed(faction_id: String, value: float)
+signal subtitle_spoken(speaker: String, translation: String, mood: String, duration: float, world_pos: Vector3)
 
 const WANTED_MAX := 5
 
-## Waffenrad-Reihenfolge — Fäuste zuerst, damit Nahkampf-Dismemberment immer erreichbar bleibt.
-## Die Feuerrate (`cooldown`) stand frueher als Literal in
-## `player_controller._fire()` (0.28 / 0.09 / 0.85 s) und damit getrennt von
-## den Schadenswerten hier. Gemessen im echten Spiel: Machete 131 DPS,
-## Pistole 39, Schrotflinte 34, SMG 85 — die beste Schusswaffe war ein Messer.
-## Die Feuerraten stehen jetzt in denselben Daten, und die Schadenswerte sind
-## so gewaehlt, dass alle drei Schusswaffen in derselben Groessenordnung
-## landen (92-100 DPS) und den Nahkampf knapp schlagen, ohne ihn sinnlos zu
-## machen. `test_schusswaffen_sind_staerker_als_der_nahkampf` haelt das fest.
-## `magazine` = Kapazitaet eines Magazins, `loaded` = was gerade im Magazin ist.
-## `ammo` bleibt der Gesamtvorrat (Magazin + Reserve) — an dieser Bedeutung
-## haengen HUD, Speicherstand und `consume_ammo()`, sie bleibt unveraendert.
-## Nachladen verschiebt nur zwischen `loaded` und `ammo`.
 var WEAPONS: Array[Dictionary] = [
-	{"id": "fists", "name": "Fäuste", "damage": 12.0, "dismember_chance": 0.0, "ammo": -1, "loaded": -1, "magazine": -1, "melee": true, "cooldown": 0.42},
-	{"id": "machete", "name": "Machete", "damage": 55.0, "dismember_chance": 0.85, "ammo": -1, "loaded": -1, "magazine": -1, "melee": true, "cooldown": 0.42},
-	{"id": "shovel", "name": "Schaufel", "damage": 45.0, "dismember_chance": 0.6, "ammo": -1, "loaded": -1, "magazine": -1, "melee": true, "cooldown": 0.42},
+	{"id": "fists", "name": "Fäuste", "damage": 12.0, "dismember_chance": 0.0, "ammo": -1, "loaded": -1, "magazine": -1, "melee": true, "cooldown": 0.42, "noise_radius": 6.0},
+	{"id": "machete", "name": "Machete", "damage": 55.0, "dismember_chance": 0.85, "ammo": -1, "loaded": -1, "magazine": -1, "melee": true, "cooldown": 0.42, "noise_radius": 8.0},
+	{"id": "shovel", "name": "Schaufel", "damage": 45.0, "dismember_chance": 0.6, "ammo": -1, "loaded": -1, "magazine": -1, "melee": true, "cooldown": 0.42, "noise_radius": 8.0},
 	{"id": "pistol", "name": "Pistole", "damage": 36.0, "dismember_chance": 0.15, "ammo": 96, "loaded": 12, "magazine": 12, "melee": false, "cooldown": 0.36},
 	{"id": "shotgun", "name": "Schrotflinte", "damage": 85.0, "dismember_chance": 0.9, "ammo": 32, "loaded": 6, "magazine": 6, "melee": false, "cooldown": 0.85},
 	{"id": "smg", "name": "SMG", "damage": 13.0, "dismember_chance": 0.12, "ammo": 180, "loaded": 30, "magazine": 30, "melee": false, "cooldown": 0.13},
 	{"id": "grenade", "name": "Granate", "damage": 140.0, "dismember_chance": 1.0, "ammo": 4, "loaded": 1, "magazine": 1, "melee": false, "cooldown": 1.2},
+	{"id": "bottle", "name": "Bierflasche", "damage": 24.0, "dismember_chance": 0.25, "ammo": -1, "loaded": -1, "magazine": -1, "melee": true, "cooldown": 0.34, "reach": 1.45, "noise_radius": 8.0},
+	{"id": "pipe", "name": "Eisenrohr", "damage": 38.0, "dismember_chance": 0.30, "ammo": -1, "loaded": -1, "magazine": -1, "melee": true, "cooldown": 0.45, "reach": 1.85, "noise_radius": 10.0},
+	{
+		"id": "lasso", "name": "Lasso (Seil)", "damage": 2.0, "dismember_chance": 0.0,
+		"ammo": -1, "loaded": -1, "magazine": -1, "melee": true,
+		"cooldown": 0.45, "reach": 1.8, "noise_radius": 4.0, "special": "lasso",
+	},
+	{
+		"id": "sandbox_tool", "name": "Physik-Toolgun (GMod)", "damage": 0.0, "dismember_chance": 0.0,
+		"ammo": -1, "loaded": -1, "magazine": -1, "melee": true,
+		"cooldown": 0.18, "reach": 26.0, "noise_radius": 2.0, "special": "toolgun",
+	},
 ]
 
-## Munition beim Spielstart je Waffe. EINE Quelle: `reset_session()` baut
-## daraus die Waffenliste neu auf, und `SaveSystem` schreibt beim Laden nur
-## den Munitionswert je ID zurueck (Schaden/Feuerrate bleiben Code-Werte).
+const SHOP_WEAPONS := {
+	"knife": {
+		"id": "knife", "name": "Kampfmesser", "damage": 48.0, "dismember_chance": 0.65,
+		"ammo": -1, "loaded": -1, "magazine": -1, "melee": true,
+		"cooldown": 0.28, "reach": 1.5, "noise_radius": 4.0, "price": 180,
+	},
+	"rifle": {
+		"id": "rifle", "name": "Sturmgewehr", "damage": 22.0, "dismember_chance": 0.25,
+		"ammo": 150, "loaded": 30, "magazine": 30, "melee": false,
+		"cooldown": 0.12, "price": 620,
+	},
+	"sniper": {
+		"id": "sniper", "name": "Scharfschützengewehr", "damage": 120.0, "dismember_chance": 0.80,
+		"ammo": 25, "loaded": 5, "magazine": 5, "melee": false,
+		"cooldown": 1.05, "price": 950,
+	},
+	"launcher": {
+		"id": "launcher", "name": "Raketenwerfer", "damage": 220.0, "dismember_chance": 1.0,
+		"ammo": 6, "loaded": 1, "magazine": 1, "melee": false,
+		"cooldown": 1.45, "price": 1400,
+	},
+}
+
 const START_AMMO := {
 	"fists": -1, "machete": -1, "shovel": -1,
 	"pistol": 96, "shotgun": 32, "smg": 180, "grenade": 4,
+	"bottle": -1, "pipe": -1, "lasso": -1, "sandbox_tool": -1,
 }
 
-## Magazinstatus beim Sitzungsstart (Gesamtvorrat, im Magazin). Getrennt von
-## `START_AMMO`, weil `ammo` der Gesamtvorrat bleibt und `loaded` der Teil im
-## Magazin ist — beide muessen zusammen zurueckgesetzt werden.
 const START_LOADED := {
 	"fists": -1, "machete": -1, "shovel": -1,
 	"pistol": 12, "shotgun": 6, "smg": 30, "grenade": 1,
+	"bottle": -1, "pipe": -1, "lasso": -1, "sandbox_tool": -1,
 }
 
 var money: int = 750
 var wanted_level: int = 0
 var weapon_index: int = 0
+var offhand_weapon_index: int = -1
 var wanted_decay_timer: float = 0.0
 var missions: Dictionary = {}
-## Etappe der LAUFENDEN Mission -> {id, index}. Eine mehrstufige Kette
-## (Roadmap 3.6) waere nach dem Laden sonst wieder bei Etappe 0 und der
-## Spieler muesste den Heist von vorn beginnen, obwohl `GameState.missions`
-## die Mission als "active" fuehrt.
 var active_mission_stage: Dictionary = {}
 var game_time: float = 0.0
 
-## Signale, die die Welt pro Frame/Runde an den HUD-Rest weiterreicht.
+var factions: FactionSystem = null
+var inventory: ContrabandInventory = null
+var fence_sys: FenceSystem = null
+var wardrobe: WardrobeSystem = null
+var heat: HeatTracker = null
+var body_status: BodyStatusSystem = null
+var safehouses: SafehouseSystem = null
+var side_contracts: SideContractsSystem = null
+var loot_inventory: LootGridInventory = null
+var stash_inventory: LootGridInventory = null
+var workbench_ref: Node = null
+var weapon_tiers: Dictionary = {}
+var container_states: Dictionary = {}
+var vehicle_trunks: Dictionary = {}
+var stats: Dictionary = {
+	"missions_completed": 0,
+	"enemies_defeated": 0,
+	"vehicles_stolen": 0,
+	"vehicles_repaired": 0,
+	"containers_looted": 0,
+	"items_disassembled": 0,
+	"transit_stops_ridden": 0,
+	"sandbox_spawns": 0,
+	"cash_earned_total": 0,
+}
+
 var _wanted_timer_active: bool = false
+var _base_weapons: Array[Dictionary] = []
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if _base_weapons.is_empty():
+		for w: Dictionary in WEAPONS:
+			_base_weapons.append(w.duplicate(true))
+	ensure_rpg_systems()
 	set_process(true)
+
+
+func ensure_rpg_systems() -> void:
+	if factions == null:
+		factions = FactionSystem.new()
+	if inventory == null:
+		inventory = ContrabandInventory.new()
+	if fence_sys == null:
+		fence_sys = FenceSystem.new()
+	if wardrobe == null:
+		wardrobe = WardrobeSystem.new()
+	if heat == null:
+		heat = HeatTracker.new()
+	if body_status == null:
+		body_status = BodyStatusSystem.new()
+	if safehouses == null:
+		safehouses = SafehouseSystem.new()
+	if side_contracts == null:
+		side_contracts = SideContractsSystem.new()
+	if loot_inventory == null:
+		loot_inventory = LootGridInventory.new()
+		loot_inventory.name = "PlayerLootGrid"
+		add_child(loot_inventory)
+		loot_inventory.setup("PlayerLoot", 5, 4, LootGridInventory.BASE_WEIGHT_KG)
+	if stash_inventory == null:
+		stash_inventory = LootGridInventory.new()
+		stash_inventory.name = "SafehouseStashGrid"
+		add_child(stash_inventory)
+		stash_inventory.setup("SafehouseStash", 10, 8, 120.0)
 
 
 func _process(delta: float) -> void:
 	game_time += delta
+	if fence_sys != null:
+		fence_sys.tick_market(game_time)
 	if _wanted_timer_active and wanted_level > 0:
 		wanted_decay_timer -= delta
 		if wanted_decay_timer <= 0.0:
 			set_wanted(maxi(wanted_level - 1, 0))
-			# Cooldown wächst mit jedem Stern, den man verloren hat: Flucht bleibt teuer.
 			wanted_decay_timer = 22.0 + float(wanted_level) * 6.0
 
 
@@ -86,10 +165,17 @@ func set_wanted(level: int) -> void:
 	var clamped: int = clampi(level, 0, WANTED_MAX)
 	if clamped == wanted_level:
 		return
+	var raised: bool = clamped > wanted_level
 	wanted_level = clamped
 	_wanted_timer_active = clamped > 0
 	wanted_decay_timer = 22.0 + float(clamped) * 6.0
 	wanted_level_changed.emit(wanted_level)
+	if raised and is_inside_tree():
+		var tree: SceneTree = get_tree()
+		if tree != null:
+			var ad: Node = tree.root.get_node_or_null("AudioDirector")
+			if ad != null and ad.has_method("play_ui"):
+				ad.call("play_ui", &"wanted_up", 0.48)
 
 
 func escalate_wanted(amount: int = 1) -> void:
@@ -103,7 +189,59 @@ func add_money(amount: int) -> void:
 	# das nicht tut: eine negative Zahl im HUD ist ein Zustand, den die
 	# Spielmechanik nirgends vorsieht.
 	money = maxi(0, money + amount)
+	if amount > 0:
+		record_stat("cash_earned_total", amount)
 	money_changed.emit(money)
+
+
+func record_stat(key: String, amount: int = 1) -> void:
+	if amount <= 0 or key.is_empty():
+		return
+	stats[key] = int(stats.get(key, 0)) + amount
+
+
+func underworld_rank() -> Dictionary:
+	var score: int = (
+		int(stats.get("missions_completed", 0)) * 250
+		+ int(stats.get("enemies_defeated", 0)) * 20
+		+ int(stats.get("vehicles_stolen", 0)) * 30
+		+ int(stats.get("vehicles_repaired", 0)) * 25
+		+ int(stats.get("containers_looted", 0)) * 20
+		+ int(stats.get("items_disassembled", 0)) * 15
+		+ int(stats.get("transit_stops_ridden", 0)) * 10
+		+ int(int(stats.get("cash_earned_total", 0)) / 100) * 5
+		+ (safehouses.owned_ids.size() * 150 if safehouses != null else 0)
+	)
+	var tiers: Array = [
+		[0, "Kiez-Neuling"],
+		[200, "Strassenlaeufer"],
+		[550, "Kiez-Kurier"],
+		[1100, "Schatten-Makler"],
+		[1900, "Syndikat-Boss"],
+		[3000, "Berlin-Legende"],
+	]
+	var title: String = "Kiez-Neuling"
+	var level: int = 1
+	var next_title: String = "Strassenlaeufer"
+	var next_score: int = 200
+	for i in tiers.size():
+		var t: Array = tiers[i]
+		if score >= int(t[0]):
+			title = String(t[1])
+			level = i + 1
+			if i + 1 < tiers.size():
+				next_score = int((tiers[i + 1] as Array)[0])
+				next_title = String((tiers[i + 1] as Array)[1])
+			else:
+				next_score = score
+				next_title = "Maximalrang"
+	return {
+		"title": title,
+		"level": level,
+		"score": score,
+		"next_title": next_title,
+		"next_score": next_score,
+	}
 
 
 func try_spend(amount: int) -> bool:
@@ -138,6 +276,79 @@ func cycle_weapon(direction: int) -> void:
 	select_weapon(weapon_index + direction)
 
 
+func current_offhand_weapon() -> Dictionary:
+	if offhand_weapon_index < 0 or offhand_weapon_index >= WEAPONS.size():
+		return {}
+	return WEAPONS[offhand_weapon_index]
+
+
+func select_offhand_weapon(index: int) -> void:
+	var target: int = -1 if index < 0 else posmod(index, WEAPONS.size())
+	if target == offhand_weapon_index:
+		return
+	offhand_weapon_index = target
+	offhand_weapon_changed.emit(offhand_weapon_index, current_offhand_weapon())
+
+
+func cycle_offhand_weapon(direction: int = 1) -> void:
+	# Zyklus: -1 (aus) -> 0 -> 1 -> ... -> size-1 -> -1
+	var total: int = WEAPONS.size() + 1
+	var shifted: int = posmod((offhand_weapon_index + 1) + direction, total)
+	select_offhand_weapon(shifted - 1)
+
+
+func set_dual_combo(right_id: String, left_id: String) -> bool:
+	var ri: int = weapon_index_of(right_id)
+	if ri < 0:
+		return false
+	select_weapon(ri)
+	if left_id.is_empty():
+		select_offhand_weapon(-1)
+		return true
+	var li: int = weapon_index_of(left_id)
+	if li < 0:
+		return false
+	select_offhand_weapon(li)
+	return true
+
+
+func reload_offhand() -> bool:
+	var w: Dictionary = current_offhand_weapon()
+	if w.is_empty() or bool(w.get("melee", false)):
+		return false
+	var loaded: int = int(w.get("loaded", 0))
+	var capacity: int = int(w.get("magazine", -1))
+	if capacity <= 0 or loaded >= capacity or int(w.get("ammo", 0)) <= 0:
+		return false
+	return _refill_magazine(offhand_weapon_index)
+
+
+func unlock_shop_weapon(weapon_id: String) -> Dictionary:
+	if not SHOP_WEAPONS.has(weapon_id):
+		return {"ok": false, "reason": "Unbekannte Waffe"}
+	var tpl: Dictionary = (SHOP_WEAPONS[weapon_id] as Dictionary).duplicate(true)
+	var price: int = int(tpl.get("price", 300))
+	var existing: Dictionary = weapon_by_id(weapon_id)
+	if not existing.is_empty():
+		var mag: int = int(tpl.get("magazine", -1))
+		if mag <= 0:
+			return {"ok": false, "reason": "Bereits im Besitz"}
+		var ammo_cost: int = maxi(int(price / 6), 35)
+		if not try_spend(ammo_cost):
+			return {"ok": false, "reason": "Zu wenig EUR (%d EUR)" % ammo_cost}
+		add_ammo(weapon_id, mag * 2)
+		rpg_state_changed.emit()
+		return {"ok": true, "reason": "+%d Schuss fuer %s" % [mag * 2, String(tpl["name"])]}
+	if not try_spend(price):
+		return {"ok": false, "reason": "Zu wenig EUR (%d EUR)" % price}
+	tpl.erase("price")
+	tpl["purchased"] = true
+	WEAPONS.append(tpl)
+	weapon_changed.emit(weapon_index, current_weapon())
+	rpg_state_changed.emit()
+	return {"ok": true, "reason": "%s gekauft!" % String(tpl["name"])}
+
+
 ## Waffe nach ID suchen. Die Werkbank und `WeaponStats` arbeiten ueber IDs,
 ## nicht ueber Radindizes — der Index verschiebt sich, sobald eine gebaute
 ## Kombiwaffe dazukommt.
@@ -147,13 +358,15 @@ func cycle_weapon(direction: int) -> void:
 ## vorigen mit (im Test gemessen: Pistole startete mit 0 m Laerm und 34 statt
 ## 36 Schaden, weil ein frueherer Test einen Aufsatz montiert hatte).
 const WEAPON_STATS_BASE := {
-	"fists": {"damage": 12.0, "cooldown": 0.42},
-	"machete": {"damage": 55.0, "cooldown": 0.42},
-	"shovel": {"damage": 45.0, "cooldown": 0.42},
+	"fists": {"damage": 12.0, "cooldown": 0.42, "noise_radius": 6.0},
+	"machete": {"damage": 55.0, "cooldown": 0.42, "noise_radius": 8.0},
+	"shovel": {"damage": 45.0, "cooldown": 0.42, "noise_radius": 8.0},
 	"pistol": {"damage": 36.0, "cooldown": 0.36},
 	"shotgun": {"damage": 85.0, "cooldown": 0.85},
 	"smg": {"damage": 13.0, "cooldown": 0.13},
 	"grenade": {"damage": 140.0, "cooldown": 1.20},
+	"bottle": {"damage": 24.0, "cooldown": 0.34, "noise_radius": 8.0},
+	"pipe": {"damage": 38.0, "cooldown": 0.45, "noise_radius": 10.0},
 }
 
 
@@ -348,17 +561,14 @@ func reset_session() -> void:
 	money = 750
 	wanted_level = 0
 	weapon_index = 0
+	offhand_weapon_index = -1
 	wanted_decay_timer = 0.0
 	missions.clear()
 	active_mission_stage = {}
 	game_time = 0.0
 	_wanted_timer_active = false
-	# Gebaute Kombiwaffen aus der Werkbank entfernen: sie haengen am
-	# Spielstand, nicht am Code. Ohne das sammelten sich Kombis ueber
-	# Testlaeufe und Sitzungen hinweg im Waffenrad an (gemessen: nach
-	# `reset_session()` lag die Kombi aus dem vorherigen Test noch drin).
 	for i in range(WEAPONS.size() - 1, -1, -1):
-		if bool(WEAPONS[i].get("crafted", false)):
+		if bool(WEAPONS[i].get("crafted", false)) or bool(WEAPONS[i].get("purchased", false)):
 			WEAPONS.remove_at(i)
 	if weapon_index >= WEAPONS.size():
 		weapon_index = maxi(WEAPONS.size() - 1, 0)
@@ -369,8 +579,247 @@ func reset_session() -> void:
 	# der falschen Waffe. Jetzt ueber die ID aus den Startwerten unten.
 	reset_weapons()
 	reset_weapon_stats()
+	reset_rpg_systems()
 	wanted_level_changed.emit(0)
 	money_changed.emit(money)
+
+
+func reset_rpg_systems() -> void:
+	ensure_rpg_systems()
+	factions.reset()
+	inventory.reset()
+	fence_sys.reset_market()
+	wardrobe.reset()
+	heat.reset()
+	body_status.reset()
+	safehouses.reset()
+	if side_contracts != null:
+		side_contracts.reset()
+	weapon_tiers.clear()
+	vehicle_trunks.clear()
+	container_states.clear()
+	stats = {
+		"missions_completed": 0,
+		"enemies_defeated": 0,
+		"vehicles_stolen": 0,
+		"vehicles_repaired": 0,
+		"containers_looted": 0,
+		"items_disassembled": 0,
+		"transit_stops_ridden": 0,
+		"cash_earned_total": 0,
+		"swears_uttered": 0,
+	}
+	if loot_inventory != null and loot_inventory.inventory != null:
+		loot_inventory.inventory.clear()
+		loot_inventory.equip_bag("bag_none")
+	if stash_inventory != null and stash_inventory.inventory != null:
+		stash_inventory.inventory.clear()
+	rpg_state_changed.emit()
+
+
+func change_faction_rep(faction_id: String, delta: float, spillover: bool = true) -> Dictionary:
+	ensure_rpg_systems()
+	var diff: Dictionary = factions.change_reputation(faction_id, delta, spillover)
+	for fid: Variant in diff.keys():
+		faction_changed.emit(String(fid), factions.reputation_of(String(fid)))
+	rpg_state_changed.emit()
+	return diff
+
+
+func report_crime_event(severity: float, pos: Vector3, vehicle_plate: String = "") -> int:
+	ensure_rpg_systems()
+	var district: String = factions.district_at(pos)
+	var stars: int = heat.report_crime(
+		severity, district, wardrobe.outfit_signature(), wardrobe.is_masked(), vehicle_plate)
+	if stars > wanted_level:
+		set_wanted(stars)
+	rpg_state_changed.emit()
+	return stars
+
+
+func equip_or_buy_clothing(item_id: String) -> Dictionary:
+	ensure_rpg_systems()
+	var res: Dictionary = wardrobe.buy_and_equip(item_id, Callable(self, "try_spend"))
+	if bool(res.get("ok", false)):
+		if loot_inventory != null:
+			loot_inventory.sync_wardrobe_bonus(wardrobe)
+		rpg_state_changed.emit()
+	return res
+
+
+func consume_substance_id(sub_id: String, player_node: Node = null) -> Dictionary:
+	ensure_rpg_systems()
+	var res: Dictionary = body_status.use_substance(sub_id)
+	if bool(res.get("ok", false)):
+		var h: float = float(res.get("heal", 0.0))
+		if h > 0.0 and player_node != null and player_node.has_method("heal"):
+			player_node.call("heal", h)
+		if player_node != null and player_node.has_method("on_substance_consumed"):
+			player_node.call("on_substance_consumed", res)
+		report_side_contract("consume_any", 1)
+		rpg_state_changed.emit()
+	return res
+
+
+func consume_substance(sub_id: String, player_node: Node = null) -> Dictionary:
+	ensure_rpg_systems()
+	if not inventory.consume_substance(sub_id):
+		return {"ok": false, "reason": "Nicht im Inventar"}
+	var res: Dictionary = body_status.use_substance(sub_id)
+	if bool(res.get("ok", false)):
+		var h: float = float(res.get("heal", 0.0))
+		if h > 0.0 and player_node != null and player_node.has_method("heal"):
+			player_node.call("heal", h)
+		if player_node != null and player_node.has_method("on_substance_consumed"):
+			player_node.call("on_substance_consumed", res)
+		report_side_contract("consume_any", 1)
+		rpg_state_changed.emit()
+	return res
+
+
+func report_side_contract(kind: String, amount: int = 1) -> Dictionary:
+	ensure_rpg_systems()
+	if side_contracts == null:
+		return {"completed": false}
+	var res: Dictionary = side_contracts.record_event(kind, amount)
+	if bool(res.get("completed", false)):
+		add_money(int(res.get("reward_clean", 0)))
+		var dirty_r: int = int(res.get("reward_dirty", 0))
+		if dirty_r > 0 and inventory != null:
+			inventory.add_dirty_cash(dirty_r)
+		var fac: String = String(res.get("faction", ""))
+		if not fac.is_empty():
+			change_faction_rep(fac, 8.0, true)
+		var audio: Node = get_node_or_null("/root/AudioDirector") if is_inside_tree() else null
+		if audio != null and audio.has_method("play_ui"):
+			audio.call("play_ui", &"ui_levelup", 0.55)
+		rpg_state_changed.emit()
+	return res
+
+
+func buy_substance_at_spaeti(sub_id: String, price_override: int = -1) -> Dictionary:
+	ensure_rpg_systems()
+	var def: Dictionary = body_status.substance_def(sub_id)
+	if def.is_empty():
+		return {"ok": false, "reason": "Unbekanntes Mittel"}
+	var cost: int = price_override if price_override >= 0 else int(def.get("price_eur", 20))
+	if not try_spend(cost):
+		return {"ok": false, "reason": "Zu wenig Geld (%d EUR)" % cost}
+	inventory.add_substance(sub_id, 1)
+	rpg_state_changed.emit()
+	return {"ok": true, "reason": "%s gekauft" % String(def.get("name", sub_id))}
+
+
+func buy_ammo_at_spaeti(weapon_id: String, ammo_count: int, cost: int) -> Dictionary:
+	ensure_rpg_systems()
+	if weapon_by_id(weapon_id).is_empty() or ammo_count <= 0 or cost <= 0:
+		return {"ok": false, "reason": "Ungueltiges Munitionsangebot"}
+	if not try_spend(cost):
+		return {"ok": false, "reason": "Zu wenig Bargeld (%d EUR)" % cost}
+	add_ammo(weapon_id, ammo_count)
+	rpg_state_changed.emit()
+	return {"ok": true, "reason": "+%d Schuss (%s) gekauft!" % [ammo_count, weapon_id.to_upper()]}
+
+
+func sell_loot_at_fence(fence_id: String, item_id: String, qty: int, take_clean: bool) -> Dictionary:
+	ensure_rpg_systems()
+	var tags: Array[String] = wardrobe.milieu_tags()
+	var res: Dictionary = fence_sys.sell_item(
+		fence_id, item_id, qty, take_clean, inventory, factions, wanted_level,
+		Callable(self, "add_money"), tags)
+	if bool(res.get("ok", false)):
+		rpg_state_changed.emit()
+	return res
+
+
+func launder_at_fence(fence_id: String, amount: int) -> Dictionary:
+	ensure_rpg_systems()
+	var tags: Array[String] = wardrobe.milieu_tags()
+	var res: Dictionary = fence_sys.launder_dirty_cash(
+		fence_id, amount, inventory, factions, wanted_level,
+		Callable(self, "add_money"), tags)
+	if bool(res.get("ok", false)):
+		rpg_state_changed.emit()
+	return res
+
+
+func buy_safehouse(safehouse_id: String) -> Dictionary:
+	ensure_rpg_systems()
+	var res: Dictionary = safehouses.buy_safehouse(safehouse_id, Callable(self, "try_spend"))
+	if bool(res.get("ok", false)):
+		rpg_state_changed.emit()
+	return res
+
+
+func rest_in_safehouse(safehouse_id: String, player_node: Node = null) -> Dictionary:
+	ensure_rpg_systems()
+	if not safehouses.is_owned(safehouse_id):
+		return {"ok": false, "reason": "Dieses Versteck gehoert dir noch nicht"}
+	safehouses.active_id = safehouse_id
+	var max_hide: int = safehouses.max_wanted_hide(safehouse_id)
+	if wanted_level <= max_hide:
+		heat.cool_down_in_safehouse(wardrobe.concealment())
+		set_wanted(0)
+	else:
+		set_wanted(maxi(0, wanted_level - max_hide))
+		heat.heat_points = float(wanted_level) * 14.0
+	body_status.rest_in_safehouse()
+	if player_node != null and player_node.has_method("heal"):
+		player_node.call("heal", 100.0)
+	rpg_state_changed.emit()
+	return {"ok": true, "reason": "Abgetaucht & erholt"}
+
+
+func export_rpg_state() -> Dictionary:
+	ensure_rpg_systems()
+	return {
+		"factions": factions.to_dict(),
+		"inventory": inventory.to_dict(),
+		"wardrobe": wardrobe.to_dict(),
+		"heat": heat.to_dict(),
+		"body_status": body_status.to_dict(),
+		"safehouses": safehouses.to_dict(),
+		"side_contracts": side_contracts.to_dict() if side_contracts != null else {},
+		"loot_grid": loot_inventory.serialize_state() if loot_inventory != null else {},
+		"stash_grid": stash_inventory.serialize_state() if stash_inventory != null else {},
+		"weapon_tiers": weapon_tiers.duplicate(true),
+		"container_states": container_states.duplicate(true),
+		"vehicle_trunks": vehicle_trunks.duplicate(true),
+		"stats": stats.duplicate(true),
+	}
+
+
+func import_rpg_state(raw: Variant) -> void:
+	reset_rpg_systems()
+	if not (raw is Dictionary):
+		return
+	var d: Dictionary = raw as Dictionary
+	factions.from_dict(d.get("factions", {}))
+	inventory.from_dict(d.get("inventory", {}))
+	wardrobe.from_dict(d.get("wardrobe", {}))
+	heat.from_dict(d.get("heat", {}))
+	body_status.from_dict(d.get("body_status", {}))
+	safehouses.from_dict(d.get("safehouses", {}))
+	if side_contracts != null:
+		side_contracts.from_dict(d.get("side_contracts", {}))
+	var tiers_raw: Variant = d.get("weapon_tiers", {})
+	if tiers_raw is Dictionary:
+		weapon_tiers = (tiers_raw as Dictionary).duplicate(true)
+	var cont_raw: Variant = d.get("container_states", {})
+	if cont_raw is Dictionary:
+		container_states = (cont_raw as Dictionary).duplicate(true)
+	var trunks_raw: Variant = d.get("vehicle_trunks", {})
+	if trunks_raw is Dictionary:
+		vehicle_trunks = (trunks_raw as Dictionary).duplicate(true)
+	var stats_raw: Variant = d.get("stats", {})
+	if stats_raw is Dictionary:
+		for k: Variant in (stats_raw as Dictionary).keys():
+			stats[String(k)] = int((stats_raw as Dictionary)[k])
+	if loot_inventory != null and d.get("loot_grid", {}) is Dictionary:
+		loot_inventory.deserialize_state(d.get("loot_grid", {}) as Dictionary)
+	if stash_inventory != null and d.get("stash_grid", {}) is Dictionary:
+		stash_inventory.deserialize_state(d.get("stash_grid", {}) as Dictionary)
+	rpg_state_changed.emit()
 
 
 ## Stellt die Aufsatz-/Kombi-Werte der Startwaffen auf die Code-Basis zurueck
@@ -378,6 +827,7 @@ func reset_session() -> void:
 ## Neustart der Sitzung und fuer Tests, die in EINEM Prozess nacheinander
 ## laufen (GUT fuehrt alle Skripte zusammen aus).
 func reset_weapon_stats() -> void:
+	weapon_tiers.clear()
 	for i in WEAPONS.size():
 		var id: String = String(WEAPONS[i].get("id", ""))
 		if not WEAPON_STATS_BASE.has(id):
@@ -385,7 +835,7 @@ func reset_weapon_stats() -> void:
 		var base: Dictionary = WEAPON_STATS_BASE[id]
 		WEAPONS[i]["damage"] = float(base["damage"])
 		WEAPONS[i]["cooldown"] = float(base["cooldown"])
-		WEAPONS[i]["noise_radius"] = DEFAULT_NOISE_RADIUS
+		WEAPONS[i]["noise_radius"] = float(base.get("noise_radius", DEFAULT_NOISE_RADIUS))
 		WEAPONS[i]["recoil"] = 1.0
 		WEAPONS[i]["handling"] = 1.0
 		WEAPONS[i]["spread_deg"] = 0.0
@@ -397,6 +847,10 @@ func reset_weapon_stats() -> void:
 ## `WEAPONS` ist `const`, die Dictionaries darin sind es nicht — deshalb
 ## werden sie hier neu aufgebaut statt in `reset_session()` einzeln gesetzt.
 func reset_weapons() -> void:
+	if not _base_weapons.is_empty():
+		WEAPONS.clear()
+		for bw: Dictionary in _base_weapons:
+			WEAPONS.append(bw.duplicate(true))
 	for i in WEAPONS.size():
 		var w: Dictionary = WEAPONS[i]
 		var id: String = String(w.get("id", ""))
@@ -410,3 +864,10 @@ func reset_weapons() -> void:
 		# offensichtlichen.
 		if START_LOADED.has(id):
 			w["loaded"] = int(START_LOADED[id])
+
+
+func emit_subtitle(speaker: String, translation: String, mood: String = "chat",
+		duration: float = 2.4, world_pos: Vector3 = Vector3.ZERO) -> void:
+	if translation.is_empty():
+		return
+	subtitle_spoken.emit(speaker, translation, mood, clampf(duration, 1.2, 5.0), world_pos)

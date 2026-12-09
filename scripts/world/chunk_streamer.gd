@@ -190,7 +190,9 @@ func _refresh_grid(center: Vector2i) -> void:
 	for dx in range(-grid_radius, grid_radius + 1):
 		for dy in range(-grid_radius, grid_radius + 1):
 			var coord := Vector2i(center.x + dx, center.y + dy)
-			if not WorldBuilder.call("is_valid_chunk", coord.x, coord.y):
+			var is_city: bool = bool(WorldBuilder.call("is_valid_chunk", coord.x, coord.y))
+			var is_bb: bool = not is_city and bool(WorldBuilder.call("is_brandenburg_chunk", coord.x, coord.y))
+			if not is_city and not is_bb:
 				continue
 			wanted[coord] = true
 	# Neue Chunks anfordern (naechste zuerst -> Mitte zuerst laden).

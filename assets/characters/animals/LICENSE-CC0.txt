@@ -1,0 +1,27 @@
+CC0 1.0 Universal (Public Domain Dedication)
+
+All 3D models in this directory are licensed under CC0 1.0 Universal
+(https://creativecommons.org/publicdomain/zero/1.0/).
+
+1. Quaternius Packs via https://github.com/trebeljahr/quaternius-showcase:
+   - Husky.glb, ShibaInu.glb, Fox.glb, Deer.glb, Stag.glb
+     Source: Quaternius — Ultimate Animated Animal Pack (CC0-1.0)
+     Upstream: https://quaternius.com/packs/ultimateanimatedanimals.html
+   - Rat.glb, Wasp.glb
+     Source: Quaternius — Easy Enemy Pack (CC0-1.0)
+     Upstream: https://quaternius.com/packs/easyenemy.html
+   - Bee.glb
+     Source: Quaternius — Platformer Game Kit (CC0-1.0)
+     Upstream: https://quaternius.com/packs/ultimateplatformer.html
+
+2. OpenGameArt CC0 Animal Models via https://github.com/oosawak/cc0-monsters:
+   - Cat.glb (HR78 — animated-animales-low-poly, CC0)
+     Upstream: https://opengameart.org/content/animated-animales-low-poly
+   - Bird.glb (Teh_Bucket — raven-0, CC0)
+     Upstream: https://opengameart.org/content/raven-0
+   - Boar.glb (low-poly-3d-pig, CC0)
+     Upstream: https://opengameart.org/content/low-poly-3d-pig
+   - Squirrel.glb (Julius — flying-squirrel, CC0)
+     Upstream: https://opengameart.org/content/flying-squirrel
+   - Butterfly.glb (Zuxal — butterfly-animated, CC0)
+     Upstream: https://opengameart.org/content/butterfly-animated

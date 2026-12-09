@@ -258,12 +258,14 @@ func _check_save_roundtrip() -> void:
 	var gs := _fresh_state()
 	if gs == null:
 		return
+	script.call("bind_state_for_test", gs)
 	gs.money = 1234
 	gs.set_wanted(3)
 	gs.game_time = 4567.5
 	var slot := "audit_probe"
 	var saved: bool = script.call("save_game", slot, Vector3(10.0, 2.0, -30.0))
 	if not saved:
+		script.call("bind_state_for_test", null)
 		report.error(CATEGORY, "save", "res://scripts/game/save_system.gd",
 			"save_game(\"%s\") schlaegt fehl" % slot,
 			"ohne Speichern ist jeder Fortschritt verloren", "", {})
@@ -274,6 +276,7 @@ func _check_save_roundtrip() -> void:
 	gs.game_time = 0.0
 	var loaded: bool = script.call("load_game", slot)
 	if not loaded:
+		script.call("bind_state_for_test", null)
 		report.error(CATEGORY, "save", "res://scripts/game/save_system.gd",
 			"load_game(\"%s\") schlaegt fehl" % slot,
 			"der Speicherstand ist nicht lesbar", "", {})
@@ -312,6 +315,7 @@ func _check_save_roundtrip() -> void:
 					+ "Pruefung", "fehlende Felder auf Standardwerte setzen",
 					{"money": gs.money})
 	script.call("delete_save", slot)
+	script.call("bind_state_for_test", null)
 	report.info(CATEGORY, "save", "res://scripts/game/save_system.gd",
 		"Roundtrip ueber Slot \"%s\" geprueft (Geld, Wanted, Zeit, fehlendes Feld)"
 		% slot, {})

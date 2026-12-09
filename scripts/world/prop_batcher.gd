@@ -239,7 +239,7 @@ func _is_awake(prop: PhysicsProp3D) -> bool:
 
 
 func _try_batch(prop: PhysicsProp3D) -> bool:
-	if prop == null or not is_instance_valid(prop) or prop.is_queued_for_deletion():
+	if prop == null or not is_instance_valid(prop) or prop.is_queued_for_deletion() or prop.has_meta(&"no_batch"):
 		return false
 	if _owner_of.has(prop.get_instance_id()):
 		return false

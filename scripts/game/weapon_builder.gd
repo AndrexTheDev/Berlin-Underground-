@@ -105,6 +105,28 @@ const WAFFEN_MODELLE := {
 	"sniper": "res://assets/weapons/sniper.glb",
 	"knife": "res://assets/weapons/knife_sharp.glb",
 	"launcher": "res://assets/weapons/rocketlauncher.glb",
+	"grenade": "res://assets/weapons/grenade.glb",
+}
+
+const WAFFEN_VARIANTEN := {
+	"pistol_silenced": "res://assets/weapons/pistolSilencer.glb",
+	"smg_silenced": "res://assets/weapons/uziSilencer.glb",
+	"smg_long": "res://assets/weapons/uziLong.glb",
+	"smg_long_silenced": "res://assets/weapons/uziLongSilencer.glb",
+	"smg_gold": "res://assets/weapons/uziGold.glb",
+	"smg_silenced_gold": "res://assets/weapons/uziSilencerGold.glb",
+	"smg_long_gold": "res://assets/weapons/uziLongGold.glb",
+	"smg_long_silenced_gold": "res://assets/weapons/uziLongSilencerGold.glb",
+	"shotgun_short": "res://assets/weapons/shotgunShort.glb",
+	"sniper_sand": "res://assets/weapons/sniperSand.glb",
+	"rifle_launcher": "res://assets/weapons/machinegunLauncher.glb",
+	"launcher_modern": "res://assets/weapons/rocketlauncherModern.glb",
+	"launcher_side": "res://assets/weapons/rocketlauncherSide.glb",
+	"knife_smooth": "res://assets/weapons/knife_smooth.glb",
+	"knife_round_sharp": "res://assets/weapons/knifeRound_sharp.glb",
+	"knife_round_smooth": "res://assets/weapons/knifeRound_smooth.glb",
+	"grenade_vintage": "res://assets/weapons/grenadeVintage.glb",
+	"flamethrower_long": "res://assets/weapons/flamethrower_long.glb",
 }
 
 ## Die Kenney-Waffen sind deutlich groesser als die prozeduralen Ersatzmodelle
@@ -117,11 +139,65 @@ const WAFFEN_MASSSTAB: float = 1.0
 static var _waffen_cache: Dictionary = {}
 
 
+static func variant_model_path(weapon_id: String, has_silencer: bool = false,
+		tier: int = 0, compact_stock: bool = false) -> String:
+	match weapon_id:
+		"pistol":
+			if has_silencer or tier >= 2:
+				return String(WAFFEN_VARIANTEN.get("pistol_silenced", WAFFEN_MODELLE["pistol"]))
+		"smg":
+			if has_silencer and tier >= 3:
+				return String(WAFFEN_VARIANTEN["smg_long_silenced_gold"])
+			if has_silencer and tier >= 2:
+				return String(WAFFEN_VARIANTEN["smg_silenced_gold"])
+			if has_silencer and tier >= 1:
+				return String(WAFFEN_VARIANTEN["smg_long_silenced"])
+			if has_silencer:
+				return String(WAFFEN_VARIANTEN["smg_silenced"])
+			if tier >= 3:
+				return String(WAFFEN_VARIANTEN["smg_long_gold"])
+			if tier >= 2:
+				return String(WAFFEN_VARIANTEN["smg_gold"])
+			if tier >= 1:
+				return String(WAFFEN_VARIANTEN["smg_long"])
+		"shotgun":
+			if tier >= 3:
+				return String(WAFFEN_VARIANTEN["flamethrower_long"])
+			if compact_stock or tier >= 2:
+				return String(WAFFEN_VARIANTEN["shotgun_short"])
+		"sniper":
+			if tier >= 2:
+				return String(WAFFEN_VARIANTEN["sniper_sand"])
+		"rifle":
+			if tier >= 2:
+				return String(WAFFEN_VARIANTEN["rifle_launcher"])
+		"launcher":
+			if tier >= 2:
+				return String(WAFFEN_VARIANTEN["launcher_modern"])
+			if tier >= 1:
+				return String(WAFFEN_VARIANTEN["launcher_side"])
+		"knife":
+			if tier >= 2:
+				return String(WAFFEN_VARIANTEN["knife_round_smooth"])
+			if tier >= 1:
+				return String(WAFFEN_VARIANTEN["knife_smooth"])
+		"grenade":
+			if tier >= 2:
+				return String(WAFFEN_VARIANTEN["grenade_vintage"])
+	return String(WAFFEN_MODELLE.get(weapon_id, ""))
+
+
+static func uses_built_in_silencer(weapon_id: String, has_silencer: bool, tier: int = 0) -> bool:
+	var chosen: String = variant_model_path(weapon_id, has_silencer, tier, false)
+	return chosen.contains("Silencer")
+
+
 ## Laedt das Modell einer Waffe, oder null wenn es keines gibt.
-static func _waffen_modell(weapon_id: String) -> Node3D:
-	if not WAFFEN_MODELLE.has(weapon_id):
+static func _waffen_modell(weapon_id: String, has_silencer: bool = false,
+		tier: int = 0, compact_stock: bool = false) -> Node3D:
+	var pfad: String = variant_model_path(weapon_id, has_silencer, tier, compact_stock)
+	if pfad.is_empty():
 		return null
-	var pfad: String = String(WAFFEN_MODELLE[weapon_id])
 	if not _waffen_cache.has(pfad):
 		_waffen_cache[pfad] = load(pfad) as PackedScene
 	var ps: PackedScene = _waffen_cache.get(pfad) as PackedScene
@@ -135,14 +211,15 @@ static func _waffen_modell(weapon_id: String) -> Node3D:
 
 
 ## Baut das Sichtmodell einer Schusswaffe mit allen Aufsatz-Sockets.
-static func build_firearm(weapon_id: String) -> Node3D:
+static func build_firearm(weapon_id: String, has_silencer: bool = false,
+		tier: int = 0, compact_stock: bool = false) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Weapon_%s" % weapon_id
 	# Echtes Modell, wenn vorhanden. Die Sockets (Muendung, Optik, Magazin)
 	# kommen in jedem Fall aus `_make_sockets()` — ihre Lage ist relativ zum
 	# Waffenursprung und damit unabhaengig davon, ob ein Modell oder der
 	# prozedurale Ersatz darunter haengt.
-	var modell: Node3D = _waffen_modell(weapon_id)
+	var modell: Node3D = _waffen_modell(weapon_id, has_silencer, tier, compact_stock)
 	if modell != null:
 		modell.name = "Modell"
 		root.add_child(modell)
@@ -211,10 +288,12 @@ static func build_attachment(attachment_id: String) -> Node3D:
 			_box(root, Vector3(0.022, 0.022, 0.055), Vector3.ZERO, "metal_dark")
 			_box(root, Vector3(0.010, 0.010, 0.004), Vector3(0.0, 0.0, -0.030), "accent")
 		"magazine_extended":
-			_box(root, Vector3(0.042, 0.130, 0.055), Vector3(0.0, -0.065, 0.0), "polymer")
+			if not _attach_part_glb(root, "res://assets/weapons/ammo_sniper.glb", 0.14):
+				_box(root, Vector3(0.042, 0.130, 0.055), Vector3(0.0, -0.065, 0.0), "polymer")
 		"magazine_quick":
-			_box(root, Vector3(0.040, 0.070, 0.050), Vector3(0.0, -0.035, 0.0), "polymer")
-			_box(root, Vector3(0.044, 0.010, 0.054), Vector3(0.0, -0.070, 0.0), "accent")
+			if not _attach_part_glb(root, "res://assets/weapons/ammo_machinegunLauncher.glb", 0.12):
+				_box(root, Vector3(0.040, 0.070, 0.050), Vector3(0.0, -0.035, 0.0), "polymer")
+				_box(root, Vector3(0.044, 0.010, 0.054), Vector3(0.0, -0.070, 0.0), "accent")
 		"stock_heavy":
 			_box(root, Vector3(0.048, 0.070, 0.190), Vector3(0.0, 0.0, 0.095), "wood")
 			_box(root, Vector3(0.056, 0.085, 0.020), Vector3(0.0, 0.0, 0.190), "polymer")
@@ -277,6 +356,9 @@ static func build_melee_part(part: Dictionary) -> Node3D:
 		"part_pipe":
 			_cyl(root, 0.024, 0.90, Vector3.ZERO, "steel")
 			_cyl(root, 0.030, 0.045, Vector3(0.0, 0.45, 0.0), "steel")
+		"part_bottle":
+			_cyl(root, 0.036, 0.19, Vector3(0.0, 0.0, -0.04), "glass", Vector3(PI * 0.5, 0.0, 0.0))
+			_cyl(root, 0.015, 0.11, Vector3(0.0, 0.0, -0.18), "glass", Vector3(PI * 0.5, 0.0, 0.0))
 		"part_mallet":
 			_cyl(root, 0.020, 0.52, Vector3.ZERO, "wood")
 			_box(root, Vector3(0.090, 0.090, 0.180), Vector3(0.0, 0.30, 0.0), "wood")
@@ -288,8 +370,9 @@ static func build_melee_part(part: Dictionary) -> Node3D:
 				_box(root, Vector3(0.010, 0.040, 0.180), Vector3(0.0, 0.0, -0.060), "steel")
 				_box(root, Vector3(0.022, 0.026, 0.090), Vector3(0.0, 0.0, 0.070), "polymer")
 		"part_machete":
-			_box(root, Vector3(0.012, 0.055, 0.380), Vector3(0.0, 0.0, -0.150), "steel")
-			_box(root, Vector3(0.026, 0.030, 0.120), Vector3(0.0, 0.0, 0.090), "polymer")
+			if not _attach_part_glb(root, "res://assets/weapons/knife_smooth.glb", 0.42):
+				_box(root, Vector3(0.012, 0.055, 0.380), Vector3(0.0, 0.0, -0.150), "steel")
+				_box(root, Vector3(0.026, 0.030, 0.120), Vector3(0.0, 0.0, 0.090), "polymer")
 		"part_hatchet":
 			if not _attach_part_glb(root, "res://assets/props/survival/Axe.glb", 0.34):
 				_box(root, Vector3(0.014, 0.110, 0.075), Vector3(0.0, 0.0, -0.045), "steel")
@@ -311,6 +394,17 @@ static func build_melee_part(part: Dictionary) -> Node3D:
 			if not _attach_part_glb(root, "res://assets/props/survival/Torch.glb", 0.16):
 				_cyl(root, 0.016, 0.090, Vector3.ZERO, "metal_dark")
 				_cyl(root, 0.018, 0.008, Vector3(0.0, 0.048, 0.0), "glass", Vector3.ZERO)
+		"part_lasso":
+			for i in 3:
+				var ring := MeshInstance3D.new()
+				var tor := TorusMesh.new()
+				tor.inner_radius = 0.055
+				tor.outer_radius = 0.075
+				ring.mesh = tor
+				ring.material_override = material("tape")
+				ring.position = Vector3(0.0, float(i) * 0.024 - 0.024, 0.0)
+				ring.rotation = Vector3(PI * 0.35, 0.0, float(i) * 0.15)
+				root.add_child(ring)
 		_:
 			_box(root, Vector3(0.030, 0.030, 0.150), Vector3.ZERO, "metal_mid")
 	var socket := Marker3D.new()

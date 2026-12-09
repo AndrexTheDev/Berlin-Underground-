@@ -20,6 +20,16 @@ signal mode_changed(kinematic: bool)
 signal driver_entered(player: Node3D)
 signal driver_exited(player: Node3D)
 signal crashed(impact_speed: float, other: Object)
+signal wrecked()
+signal trunk_open_requested(vehicle: VehicleController)
+
+const RADIO_STATIONS: Array[String] = [
+	"Aus",
+	"90er Berlin Underground",
+	"Berlin Techno 130 BPM",
+	"Kreuzberg Dancehall",
+	"Kiez-Tape (MP3-Ordner)",
+]
 
 const WHEEL_RADIUS: float = 0.34
 
@@ -43,6 +53,15 @@ const MODELLE := {
 	&"delivery": "res://assets/vehicles/models/delivery.glb",
 	&"garbage": "res://assets/vehicles/models/garbage-truck.glb",
 	&"hatchback": "res://assets/vehicles/models/hatchback-sports.glb",
+	&"firetruck": "res://assets/vehicles/models/firetruck.glb",
+	&"sports": "res://assets/vehicles/models/sedan-sports.glb",
+	&"luxury_suv": "res://assets/vehicles/models/suv-luxury.glb",
+	&"delivery_flat": "res://assets/vehicles/models/delivery-flat.glb",
+	&"loader": "res://assets/vehicles/models/tractor-shovel.glb",
+	&"race": "res://assets/vehicles/models/race.glb",
+	&"motorcycle": "res://assets/vehicles/racing/vehicle-motorcycle.glb",
+	&"truck_green": "res://assets/vehicles/racing/vehicle-truck-green.glb",
+	&"truck_red": "res://assets/vehicles/racing/vehicle-truck-red.glb",
 }
 
 ## Die Kenney-Modelle sind in einem eigenen Massstab gebaut: die Breite eines
@@ -110,20 +129,54 @@ var _route_speed: float = 9.0
 var _crash_lock: float = 0.0
 var _body_visual: Node3D = null
 var _rad_knoten: Array[Node3D] = []
+var vehicle_health: float = 100.0
+var headlights_on: bool = false
+var siren_on: bool = false
+var radio_station: int = 0
+var _headlights: Array[SpotLight3D] = []
+var _siren_light: OmniLight3D = null
+var _siren_timer: float = 0.0
+var _skid_cooldown: float = 0.0
+var _smoke_particles: CPUParticles3D = null
+var _radio_player: AudioStreamPlayer = null
+var _is_wrecked: bool = false
+var _stolen_counted: bool = false
+var _swear_panic_timer: float = 0.0
+var trunk: VehicleTrunk = null
+var trunk_id: String = ""
 
 
 func _ready() -> void:
 	add_to_group(&"vehicles")
 	collision_layer = 1 << 4  # Layer 5 Fahrzeuge
 	collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5)
+	if skin == &"motorcycle":
+		engine_force = 6100.0
+		top_speed_kmh = 185.0
+		max_steer_deg = 34.0
+	elif skin == &"sports" or skin == &"race":
+		engine_force = 6600.0
+		top_speed_kmh = 205.0
+		max_steer_deg = 32.0
+	elif skin in [&"truck_green", &"truck_red", &"truck", &"firetruck", &"garbage", &"delivery_flat", &"loader"]:
+		body_mass = 1600.0
+		engine_force = 6600.0
+		top_speed_kmh = 135.0
 	mass = body_mass
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0, -0.25, 0)
+	if trunk_id.is_empty():
+		trunk_id = "%s_%d" % [String(skin), abs(name.hash()) % 100000]
 	_build_chassis()
 	_build_wheels()
 	contact_monitor = true
 	max_contacts_reported = 6
-	body_entered.connect(_on_body_entered)
+	if not body_entered.is_connected(_on_body_entered):
+		body_entered.connect(_on_body_entered)
+
+
+func _exit_tree() -> void:
+	trunk = null
 
 
 func _build_chassis() -> void:
@@ -135,6 +188,7 @@ func _build_chassis() -> void:
 	# Rueckfall, damit das Spiel auch ohne Assets startet.
 	var modell: Node3D = _modell_instanz()
 	if modell != null:
+		AssetStyleHarmonizer.harmonize_tree(modell, float(GraphicsSettings.current().get("style_strength", 0.75)))
 		_body_visual.add_child(modell)
 		_rad_knoten = _rad_knoten_sammeln(modell)
 	else:
@@ -177,6 +231,22 @@ func _modell_instanz() -> Node3D:
 	var inst: Node3D = ps.instantiate() as Node3D
 	if inst == null:
 		return null
+	if pfad.begins_with("res://assets/vehicles/racing/"):
+		var tex: Texture2D = load("res://assets/vehicles/racing/colormap.png") as Texture2D
+		if tex != null:
+			for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+				if mi.mesh == null:
+					continue
+				for s in mi.mesh.get_surface_count():
+					var mat: Material = mi.get_active_material(s)
+					if mat is StandardMaterial3D and (mat as StandardMaterial3D).albedo_texture == null:
+						var dup := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						dup.albedo_texture = tex
+						if dup.normal_texture == null:
+							dup.normal_enabled = true
+							dup.normal_texture = ProceduralTextures.panel_normal(64)
+							dup.normal_scale = 0.22
+						mi.set_surface_override_material(s, dup)
 	inst.scale = Vector3.ONE * MODELL_MASSSTAB
 	return inst
 
@@ -451,6 +521,7 @@ func _glass_material() -> StandardMaterial3D:
 # ------------------------------------------------------------------ Physik
 func _physics_process(delta: float) -> void:
 	_crash_lock = maxf(_crash_lock - delta, 0.0)
+	_skid_cooldown = maxf(_skid_cooldown - delta, 0.0)
 	if kinematic_mode:
 		_tick_kinematic(delta)
 		return
@@ -458,6 +529,16 @@ func _physics_process(delta: float) -> void:
 	_tick_drive(delta)
 	current_speed_kmh = linear_velocity.length() * 3.6
 	_tick_raeder(delta)
+	if driver != null and _handbrake and current_speed_kmh > 22.0 and _skid_cooldown <= 0.0:
+		_skid_cooldown = 0.45
+		AudioDirector.play_at(&"car_skid", global_position, clampf(current_speed_kmh / 90.0, 0.25, 0.72), randf_range(0.92, 1.08))
+	if siren_on and _siren_light != null and is_instance_valid(_siren_light):
+		_siren_timer += delta
+		var blue_phase: bool = fmod(_siren_timer, 0.5) < 0.25
+		_siren_light.light_color = Color(0.18, 0.45, 1.0) if blue_phase else Color(1.0, 0.20, 0.18)
+		_siren_light.light_energy = 4.2
+		if fmod(_siren_timer, 1.1) < delta:
+			AudioDirector.play_at(&"siren", global_position, 0.45, 1.0 if blue_phase else 0.94)
 
 
 ## Raeder mitdrehen und vorn einlenken.
@@ -519,10 +600,11 @@ func _tick_drive(_delta: float) -> void:
 	forward.y = 0.0
 	forward = forward.normalized()
 	var right: Vector3 = global_transform.basis.x
-	# Die Lenkung wird weiter unten an den Vorderraedern angewendet (i < 2).
-	# Hier stand ein Platzhalter `_steer = move_toward(_steer, _throttle * 0.0, 0.0)`,
-	# der den Lenkwinkel jeden Frame auf 0 zog — das Fahrzeug konnte nicht
-	# lenken, unabhaengig von den Eingaben.
+	var weather_grip: float = 1.0
+	if driver != null and is_inside_tree():
+		var wn: Node = get_tree().get_first_node_in_group(&"weather_system")
+		if wn != null and wn.has_method("grip_multiplier"):
+			weather_grip = float(wn.call("grip_multiplier"))
 	for i in _rays.size():
 		if not wheels_grounded[i]:
 			continue
@@ -532,16 +614,16 @@ func _tick_drive(_delta: float) -> void:
 		var forward_speed: float = point_vel.dot(forward)
 		# Antrieb (Hinterachse 2,3 + Allrad bei starkem Gas)
 		if i >= 2 or _throttle > 0.8:
-			var drive: float = _throttle * engine_force
+			var drive: float = _throttle * engine_force * lerpf(0.85, 1.0, weather_grip)
 			if forward_speed * signf(_throttle) < top_speed_kmh / 3.6:
 				apply_force(forward * drive, offset)
 		# Bremsen
 		if _brake > 0.01 or _handbrake:
-			var brake: float = -forward_speed * (brake_force if _handbrake else brake_force * _brake)
+			var brake: float = -forward_speed * (brake_force if _handbrake else brake_force * _brake) * weather_grip
 			apply_force(forward * clampf(brake, -brake_force, brake_force), offset)
-		# Seitenfuehrung (Reibung quer)
+		# Seitenfuehrung (Reibung quer — sinkt bei Regen/Schnee fuer realistisches Driften)
 		var lateral: Vector3 = right * point_vel.dot(right)
-		var grip: float = 1.6 if i < 2 else 2.4
+		var grip: float = (1.6 if i < 2 else 2.4) * weather_grip
 		apply_force(-lateral * mass * grip * 0.1, offset)
 		# Lenkkraft an Vorderraedern
 		if i < 2:
@@ -567,7 +649,10 @@ func _on_body_entered(other: Node) -> void:
 		return
 	_crash_lock = 0.25
 	crashed.emit(speed, other)
-	AudioDirector.play_at(&"concrete", global_position, clampf(speed / 22.0, 0.3, 1.0), 0.8)
+	AudioDirector.play_at(&"car_crash" if speed >= 11.0 else &"concrete",
+		global_position, clampf(speed / 22.0, 0.3, 1.0), randf_range(0.86, 1.08))
+	if not kinematic_mode and speed >= 13.0:
+		take_vehicle_damage((speed - 11.0) * 2.4)
 	# Schneller Aufprall zerlegt Fussgaenger (Postal-Regel).
 	if other != null and other.has_method("apply_hit"):
 		var dir: Vector3 = linear_velocity.normalized()
@@ -637,6 +722,13 @@ func enter_driver(player: Node3D) -> bool:
 		set_kinematic_traffic(false)
 	if skin == &"civilian" or skin == &"taxi":
 		GameState.escalate_wanted(2)
+	if not _stolen_counted and player != null and player.is_in_group(&"player"):
+		_stolen_counted = true
+		GameState.record_stat("vehicles_stolen", 1)
+	if GameState.night_factor() >= 0.42 and not headlights_on:
+		toggle_headlights(true)
+	AudioDirector.play_at(&"car_door_close", global_position, 0.65, randf_range(0.94, 1.05))
+	AudioDirector.play_at(&"car_engine_start", global_position, 0.55, randf_range(0.95, 1.05))
 	driver_entered.emit(player)
 	return true
 
@@ -645,12 +737,190 @@ func exit_driver() -> Vector3:
 	var p: Node3D = driver
 	driver = null
 	set_inputs(0, 0, 0, true)
+	if _radio_player != null and is_instance_valid(_radio_player) and _radio_player.playing:
+		_radio_player.stop()
+	if siren_on:
+		siren_on = false
+		if _siren_light != null and is_instance_valid(_siren_light):
+			_siren_light.light_energy = 0.0
+	AudioDirector.play_at(&"car_door_open", global_position, 0.62, randf_range(0.94, 1.06))
 	driver_exited.emit(p)
 	var exit_pos: Vector3 = global_position + global_transform.basis.x * (chassis_size.x * 0.5 + 0.6)
 	return exit_pos
 
 
+func toggle_headlights(force_state: Variant = null) -> bool:
+	headlights_on = bool(force_state) if force_state is bool else not headlights_on
+	if headlights_on and _headlights.is_empty():
+		var z_front: float = -chassis_size.z * 0.48
+		for sx: float in [-0.58, 0.58]:
+			var sp := SpotLight3D.new()
+			sp.position = Vector3(sx, 0.14, z_front)
+			sp.spot_range = 34.0
+			sp.spot_angle = 36.0
+			sp.light_energy = 3.2
+			sp.light_color = Color(1.0, 0.95, 0.82)
+			sp.shadow_enabled = false
+			add_child(sp)
+			_headlights.append(sp)
+	for sp: SpotLight3D in _headlights:
+		if is_instance_valid(sp):
+			sp.visible = headlights_on
+	AudioDirector.play_ui(&"ui_click", 0.30)
+	return headlights_on
+
+
+func honk() -> void:
+	if skin == &"police" or skin == &"firetruck":
+		siren_on = not siren_on
+		if siren_on and _siren_light == null:
+			_siren_light = OmniLight3D.new()
+			_siren_light.position = Vector3(0.0, 0.85, 0.0)
+			_siren_light.omni_range = 12.0
+			_siren_light.shadow_enabled = false
+			add_child(_siren_light)
+		if _siren_light != null and is_instance_valid(_siren_light):
+			_siren_light.visible = siren_on
+			_siren_light.light_energy = 4.0 if siren_on else 0.0
+		if siren_on:
+			AudioDirector.play_at(&"siren", global_position, 0.65, 1.0)
+	else:
+		AudioDirector.play_at(&"car_horn", global_position, 0.72, randf_range(0.97, 1.03))
+
+
+func _ensure_radio_player() -> void:
+	if _radio_player == null:
+		_radio_player = AudioStreamPlayer.new()
+		_radio_player.bus = AudioDirector.RADIO_BUS
+		_radio_player.volume_db = linear_to_db(0.36)
+		_radio_player.finished.connect(_on_radio_track_finished)
+		add_child(_radio_player)
+
+
+func _on_radio_track_finished() -> void:
+	if radio_station == 4 and driver != null and AudioDirector.radio != null:
+		var next_stream: AudioStream = AudioDirector.radio.next_mp3()
+		if next_stream != null and _radio_player != null:
+			_radio_player.stream = next_stream
+			_radio_player.play()
+
+
+func cycle_radio() -> String:
+	radio_station = (radio_station + 1) % RADIO_STATIONS.size()
+	_ensure_radio_player()
+	if radio_station == 0:
+		_radio_player.stop()
+	else:
+		var stream: AudioStream = AudioDirector.radio.stream_for_station(radio_station) \
+			if AudioDirector.radio != null else null
+		if stream == null and radio_station == 2:
+			stream = AudioDirector.get_stream(&"radio_techno")
+		_radio_player.stream = stream
+		if _radio_player.stream != null:
+			_radio_player.play()
+	AudioDirector.play_ui(&"ui_click", 0.32)
+	return radio_name()
+
+
+func next_radio_track() -> String:
+	if radio_station == 4 and AudioDirector.radio != null:
+		_ensure_radio_player()
+		_radio_player.stream = AudioDirector.radio.next_mp3()
+		if _radio_player.stream != null:
+			_radio_player.play()
+		AudioDirector.play_ui(&"ui_click", 0.30)
+	return radio_name()
+
+
+func radio_name() -> String:
+	if radio_station == 4 and AudioDirector.radio != null:
+		return AudioDirector.radio.station_display_name(radio_station)
+	return RADIO_STATIONS[clampi(radio_station, 0, RADIO_STATIONS.size() - 1)]
+
+
+func radio_station_title() -> String:
+	return RADIO_STATIONS[clampi(radio_station, 0, RADIO_STATIONS.size() - 1)]
+
+
+func apply_hit(info: Dictionary) -> void:
+	var dmg: float = float(info.get("damage", 10.0))
+	take_vehicle_damage(dmg * 0.45)
+
+
+func take_vehicle_damage(amount: float) -> void:
+	if _is_wrecked or amount <= 0.0:
+		return
+	vehicle_health = maxf(0.0, vehicle_health - amount)
+	if vehicle_health < 35.0 and _smoke_particles == null:
+		_smoke_particles = CPUParticles3D.new()
+		_smoke_particles.name = "DamageSmoke"
+		_smoke_particles.position = Vector3(0.0, 0.35, -chassis_size.z * 0.32)
+		_smoke_particles.amount = 14
+		_smoke_particles.lifetime = 1.1
+		_smoke_particles.gravity = Vector3(0.0, 2.2, 0.0)
+		_smoke_particles.initial_velocity_min = 0.6
+		_smoke_particles.initial_velocity_max = 1.6
+		var quad := QuadMesh.new()
+		quad.size = Vector2(0.45, 0.45)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.16, 0.16, 0.18, 0.65)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		quad.material = mat
+		_smoke_particles.mesh = quad
+		_smoke_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_smoke_particles)
+	if _smoke_particles != null and is_instance_valid(_smoke_particles):
+		_smoke_particles.emitting = vehicle_health < 35.0
+	if vehicle_health <= 0.0:
+		_is_wrecked = true
+		if driver != null and driver.has_method("exit_vehicle"):
+			driver.call("exit_vehicle")
+		AudioDirector.play_at(&"explosion", global_position, 0.95, 0.92)
+		GorePool.spawn_decal(global_position + Vector3(0.0, 0.2, 0.0), Vector3.UP, 2.6, Color(0.12, 0.10, 0.10))
+		wrecked.emit()
+
+
+func repair_vehicle() -> bool:
+	if vehicle_health >= 99.9 and not _is_wrecked:
+		return false
+	vehicle_health = 100.0
+	_is_wrecked = false
+	if _smoke_particles != null and is_instance_valid(_smoke_particles):
+		_smoke_particles.emitting = false
+	AudioDirector.play_at(&"car_repair", global_position, 0.78, randf_range(0.95, 1.06))
+	return true
+
+
+func ensure_trunk() -> VehicleTrunk:
+	if trunk == null:
+		trunk = VehicleTrunk.new()
+		if trunk_id.is_empty():
+			trunk_id = "%s_%d" % [String(skin), abs(name.hash()) % 100000]
+		trunk.setup(self, trunk_id, skin)
+	return trunk
+
+
+func get_trunk_position() -> Vector3:
+	return global_position + global_transform.basis.z.normalized() * (chassis_size.z * 0.48)
+
+
+func get_interact_prompt() -> String:
+	var t: VehicleTrunk = ensure_trunk()
+	return "[E] Kofferraum (%d Items / %d Waffen)  |  [F] Einsteigen" % [
+		t.item_count(), t.trunk_weapons.size()]
+
+
 func on_interact(player: Node3D) -> void:
+	ensure_trunk()
+	trunk_open_requested.emit(self)
+	var tree: SceneTree = get_tree()
+	if tree != null:
+		for hud_node: Node in tree.get_nodes_in_group(&"game_hud"):
+			if hud_node.has_method("open_vehicle_trunk"):
+				hud_node.call("open_vehicle_trunk", self)
+				return
 	if player != null and player.has_method("enter_vehicle"):
 		player.call("enter_vehicle", self)
 
@@ -681,6 +951,8 @@ func set_route(points: PackedVector3Array, speed: float = 9.0) -> void:
 
 
 func _tick_kinematic(delta: float) -> void:
+	if _swear_panic_timer > 0.0:
+		_swear_panic_timer = maxf(_swear_panic_timer - delta, 0.0)
 	if _route.is_empty():
 		return
 	var target: Vector3 = _route[_route_index]
@@ -690,12 +962,42 @@ func _tick_kinematic(delta: float) -> void:
 		_route_index = (_route_index + 1) % _route.size()
 		return
 	var dir: Vector3 = to_target.normalized()
-	var next_pos: Vector3 = global_position + dir * _route_speed * delta
+	var spd: float = _route_speed * (1.75 if _swear_panic_timer > 0.0 else 1.0)
+	var next_pos: Vector3 = global_position + dir * spd * delta
 	next_pos.y = WorldBuilder.ground_height(next_pos.x, next_pos.z) + chassis_size.y * 0.5 + rest_length
 	global_position = next_pos
 	var target_basis: Basis = Basis.looking_at(dir, Vector3.UP)
 	global_transform.basis = global_transform.basis.slerp(target_basis, clampf(delta * 3.0, 0.0, 1.0))
-	current_speed_kmh = _route_speed * 3.6
+	current_speed_kmh = spd * 3.6
+
+
+func react_to_player_swear(style_id: String, swearer: Node3D = null) -> String:
+	if _is_wrecked or driver != null:
+		return "ignored"
+	if skin == &"police":
+		if not siren_on:
+			honk()
+		var gs: Node = get_node_or_null("/root/GameState")
+		if gs != null and gs.has_method("escalate_wanted") and (style_id == "cop_bait" or style_id == "aggro_curse"):
+			gs.call("escalate_wanted", 1)
+		return "police_siren"
+	honk()
+	var seed_val: int = get_instance_id() + int(float(Time.get_ticks_msec()) / 97.0)
+	var utt: Dictionary = SimlishVoice.generate_utterance(seed_val, "driver_rage")
+	var gs_u: Node = get_node_or_null("/root/GameState")
+	if gs_u != null and gs_u.has_method("emit_subtitle"):
+		gs_u.call("emit_subtitle", "Autofahrer", String(utt.get("translation", "")),
+			"angry", 2.1, global_position)
+	AudioDirector.play_simlish_at("driver_rage", global_position, seed_val, 0.62)
+	if style_id in ["panic_yell", "aggro_curse", "middle_finger"]:
+		_swear_panic_timer = 3.2
+		if not kinematic_mode and swearer != null:
+			var push: Vector3 = (global_position - swearer.global_position)
+			push.y = 0.0
+			if push.length_squared() > 0.01:
+				apply_central_impulse(push.normalized() * mass * 2.4)
+		return "driver_panic"
+	return "driver_honk"
 
 
 func get_skin() -> StringName:

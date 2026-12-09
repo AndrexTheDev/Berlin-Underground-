@@ -133,6 +133,8 @@ Verzeichnis und bleiben je Datei deutlich unter 1 MB (zusammen ~1,3 MB):
 | Ordner | Inhalt | Quelle / Pack | Lizenz |
 |---|---|---|---|
 | `assets/gore/` | `Skull.glb`, `Bones.glb`, `Bones2.glb` | Quaternius „Modular Dungeon Pack" (Spiegel `trebeljahr/quaternius-showcase`) | **CC0-1.0** |
+| `assets/props/loot/` | `backpack`, `duffel_bag`, `pouch`, `stash_chest`, `cardboard_box_*`, `bandages`, `first_aid_hard`, `battery_*`, `phone`, `radio`, `laptop`, `can_closed`, `water_bottle`, `propane_tank`, `key` | Quaternius „Survival Pack" / „RPG Items Pack" (`trebeljahr/quaternius-showcase`) & Kenney „Furniture Kit" (`shorepine/kenney`, alle ohne externe Texturen) | **CC0-1.0** |
+| `assets/props/interior/` | `desk`, `chair_desk`, `bookcase_*`, `fridge`, `counter_bar`, `sofa`, `table`, `bed_single`, `bedDouble`, `tv_*`, `speaker`, `stool_bar`, `drawer_table`, `rug_rect`, `potted_plant`, `coat_rack`, `computerScreen`, `computerKeyboard`, `lampRoundFloor`, `kitchenBar`, `books`, `chairModernCushion` | Kenney „Furniture Kit" (`shorepine/kenney`, 3d/furniture, ohne externe Texturen) | **CC0-1.0** |
 | `assets/props/street/` | `TrafficLight`, `Streetlight_Single`, `Streetlight_Double`, `Sign_*` | Quaternius „Modular Streets Pack" | **CC0-1.0** |
 | `assets/props/survival/` | `Axe`, `FirstAidKit`, `GasCan`, `Torch`, `Trashcan` | Quaternius „Survival Pack" | **CC0-1.0** |
 | `assets/props/quaternius/` | `Barrel`, `Chair_1`, `Crate`, `Fence` | Quaternius „Ultimate Fantasy RTS" | **CC0-1.0** |
@@ -140,6 +142,15 @@ Verzeichnis und bleiben je Datei deutlich unter 1 MB (zusammen ~1,3 MB):
 | `assets/props/kaykit/` | `bento.gltf` + Textur/Bin | Kay Lousberg „KayKit: City Builder Bits 1.0" | **CC0-1.0** |
 | `assets/vehicles/racing/` | `vehicle-motorcycle`, `vehicle-truck-green`, `vehicle-truck-red`, `colormap.png` | Kenney „Starter-Kit-Racing" | **CC0-1.0** |
 | `assets/vehicles/skate/` | `skateboard.glb` + Textur | Kenney „Mini Skate 1.2" | **CC0-1.0** |
+| `assets/vehicles/train/` | `train-electric-city-a.glb`, `train-electric-city-b.glb`, `Textures/colormap.png` | Kenney „Train Kit" (`Calinou/kenney-train-kit`) | **CC0-1.0** |
+| `assets/vehicles/models/` (Erweiterung) | `firetruck.glb`, `sedan-sports.glb`, `suv-luxury.glb`, `delivery-flat.glb`, `tractor-shovel.glb`, `race.glb` | Kenney „Car Kit (3.1)" (`Arslan12216775/kenney_car-kit`) | **CC0-1.0** |
+| `assets/characters/animals/` | `Husky.glb`, `ShibaInu.glb`, `Fox.glb`, `Deer.glb`, `Stag.glb`, `Rat.glb`, `Bee.glb`, `Wasp.glb` | Quaternius „Ultimate Animated Animal Pack", „Easy Enemy Pack", „Platformer Game Kit" (`trebeljahr/quaternius-showcase`) | **CC0-1.0** |
+| `assets/characters/animals/` (OpenGameArt) | `Cat.glb` (HR78, `animated-animales-low-poly`), `Bird.glb` (Teh_Bucket, `raven-0`), `Boar.glb` (`low-poly-3d-pig`), `Squirrel.glb` (Julius, `flying-squirrel`), `Butterfly.glb` (Zuxal, `butterfly-animated`) | OpenGameArt CC0 über `oosawak/cc0-monsters` (alle einzeln mit `LICENSE-CC0.txt` dokumentiert) | **CC0-1.0** |
+| `assets/props/vegetation/` | `CommonTree_1..3`, `BirchTree_1..2`, `PineTree_1..3`, `Willow_1..2`, `Bush_1..2`, `BushBerries_1`, `Flowers`, `Grass`, `Grass_Short`, `Plant_1..2`, `Lilypad`, `TreeStump`, `WoodLog`, `Rock_Moss_1`, `Wheat_1`, `Corn_3`, `Mushroom_1..2` (26 GLBs, 1,7 MB) | Quaternius „Ultimate Nature Pack" & „Ultimate Crops Pack" (`trebeljahr/quaternius-showcase`) | **CC0-1.0** |
+| `assets/props/brandenburg/` | `1Story_GableRoof_Mat`, `2Story_GableRoof_Mat`, `1Story_Mat`, `BarnHouse_1`, `VillageInn`, `Hay`, `Cart`, `Well` (8 GLBs, 1,6 MB) | Quaternius „Ultimate Textured Buildings (Pack 3)" & „Medieval Village Pack" (`trebeljahr/quaternius-showcase`) | **CC0-1.0** |
+| `assets/props/poi/` | `Sign_1..4.glb`, `Sign_Small_1..2.glb`, `Lootbox.glb` | Quaternius „Cyberpunk Game Kit" (`trebeljahr/quaternius-showcase`) | **CC0-1.0** |
+| `assets/props/survival/` (Erweiterung) | `Can_Red.glb`, `WaterBottle_1.glb` | Quaternius „Survival Pack" (`trebeljahr/quaternius-showcase`) | **CC0-1.0** |
+| `assets/audio/ui/` | `{click,close,confirmation,drop,error,open}_001.wav` | Kenney „Interface Sounds" (`Calinou/kenney-interface-sounds`) | **CC0-1.0** |
 
 ### Was bewusst NICHT genommen wurde
 
@@ -410,6 +421,7 @@ sagt eindeutig MIT).
 | **Sky3D** 2.2-dev | TokisanGames/Sky3D | MIT (`LICENSE.txt`) | 6,4 MB | Tag/Nacht-Zyklus: Sonne, Mond, Sterne, Nebel. Läuft laut README auf Forward+, **Mobile und Compatibility** |
 | **GodotImposter** | zhangjt93/godot-imposter | MIT | 353 KB | Editor-Plugin: ferne Gebäude als Oktaeder-Impostors |
 | **Static Mesh Merger** 1.0.4 | EverettM12/Static-Mesh-Merger | MIT | 28 KB | Editor-Plugin: statische Meshes backen, Kollision bleibt erhalten |
+| **GLoot** 3.0.2 | peter-kish/gloot | MIT (`addons/gloot/LICENSE`) | 487 KB | Grid-, Gewichts-, Stack- & Slot-Inventarsystem (`Inventory`, `GridConstraint`, `WeightConstraint`, `CtrlInventoryGrid`) |
 | *(nicht eingebunden)* | DmitriySalnikov/godot_debug_draw_3d | MIT | — | Debug-Linien zur Laufzeit. **Verworfen:** die Binärdateien stecken nicht im Repo (GDExtension lädt sie aus GitHub-Releases); unser eigenes `scripts/debug/debug_overlay.gd` reicht |
 
 ### Anpassungen an Sky3D (dokumentiert, damit Updates nachvollziehbar bleiben)
@@ -556,3 +568,24 @@ bpy ist **GPL-2.0-or-later** (Blender). Es wird nur als Werkzeug zum Backen und
 Rendern benutzt, **nicht** mit dem Spiel ausgeliefert — es entsteht keine
 abgeleitete Werk-Kombination, die das Spiel unter GPL stellen müsste. Das ist
 in Abschnitt 2b bereits so festgehalten.
+
+---
+
+## 6. UI-Komponenten in `addons/` (2026-12-08)
+
+| Komponente | Pfad | Quelle | Lizenz |
+|---|---|---|---|
+| `iRadialMenu` (`RadialMenu2D`, `RadialMenuItem`, `RadialMenuSettings`) | `addons/iRadialMenu/` | `iRadEntertainment/iRadialMenu` | **MIT** |
+| `Kenney Icon Font` (`kenney-icon-font.ttf`, 46 KB + `KenneyIcons`) | `addons/kenney_icons/` | `nicodinh/kenney-icon-font` | **CC0-1.0** |
+
+---
+
+## 7. Sandbox- & Spielplatz-Modelle in `assets/props/sandbox/`
+
+| Komponente | Pfad | Quelle | Lizenz |
+|---|---|---|---|
+| 12 Sandbox- & Spielplatz-GLBs (`Bouncer.glb`, `Cannon.glb`, `Cannonball.glb`, `SpikyBall.glb`, `Bomb.glb`, `Lever.glb`, `BearTrap_Open.glb`, `BearTrap_Closed.glb`, `MovingPlatform_Long.glb`, `Ladder_medium.glb`, `YellowBox.glb`, `PropaneTank.glb`) | `assets/props/sandbox/` (334 KB) | `trebeljahr/quaternius-showcase` (Quaternius Platformer & Survival Packs) | **CC0-1.0** (`assets/props/sandbox/LICENSE-CC0.txt`) |
+
+Alle 12 GLBs liegen optional im lokalen Asset-Pfad; ohne Asset-Ordner fallen `PlaygroundBuilder` und `GmodSandboxTool` vollstaendig auf eigene prozedurale Mesh-Geometrie zurueck.
+
+

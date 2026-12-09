@@ -1,63 +1,122 @@
 class_name WeatherSystem
 extends Node3D
-## Berliner Wetter (Roadmap 3.3) — Regen, Schnee, Sturm, Nebelbänke.
-##
-## Warum eigener Code statt `seloc0des/godot-weather-lite`: dessen README sagt
-## selbst, dass gewichtete Übergänge, Forecast, Save-Unterstützung und die
-## Gameplay-Hooks ("Schnee bremst den Spieler") nur in der Bezahlversion
-## stecken. Für 0 Sterne und einen Teaser lohnt keine Abhängigkeit.
-##
-## Performance (Ziel: 8 GB RAM, Onboard-GPU):
-##   * EIN `GPUParticles3D` mit `emitting = false` im Trockenen — kostet nichts.
-##   * Partikel folgen der Kamera: kein 1,5-km-Emitter, nur eine 40-m-Box.
-##   * Kein Post-Processing, keine zusätzlichen Materialien, keine Draw Calls
-##     im trockenen Zustand.
-##   * Wechsel über `weather_changed`, damit HUD/Audio reagieren können.
-##
-## Das Wetter ist DETERMINISTISCH: derselbe Seed ergibt dieselbe Folge. Damit
-## sind Tests reproduzierbar und ein Spielstand könnte später nur den Seed
-## speichern.
+## Vollwertiges Berliner Wettersystem:
+##   * 7 Zustaende: clear, overcast, drizzle, rain, storm, snow, fog
+##   * Sanftes Ueberblenden von Nebel, Strassen-Naesse & Windvektor
+##   * Echte Gewitterblitze (Lichtblitz + zeitverzoegerter Donner) & Bodenspritzer
+##   * Gameplay-Kopplung: Fahrzeug-Grip, Polizei-Sichtweite, Feuer-Loeschen,
+##     Strassen-Reflexionen (`ChunkGenerator.apply_wetness`), NPC-Schirme & HUD.
+##   * Deterministisch ueber `seed_value`, sodass Spielstaende & Tests
+##     reproduzierbar sind.
 
 signal weather_changed(kind: String)
+signal lightning_struck(strength: float)
 
-enum Kind { CLEAR, RAIN, STORM, SNOW, FOG }
+enum Kind { CLEAR, OVERCAST, DRIZZLE, RAIN, STORM, SNOW, FOG }
 
-const KIND_NAMES: Array[String] = ["clear", "rain", "storm", "snow", "fog"]
-## Wie lange ein Wetterzustand im Durchschnitt hält (Sekunden, ±50 %).
+const KIND_NAMES: Array[String] = [
+	"clear", "overcast", "drizzle", "rain", "storm", "snow", "fog"
+]
+const KIND_LABELS_DE := {
+	"clear": "Klar",
+	"overcast": "Bewölkt",
+	"drizzle": "Nieselregen",
+	"rain": "Regen",
+	"storm": "Gewitter",
+	"snow": "Schneefall",
+	"fog": "Dichter Nebel",
+}
 const MIN_HOLD: float = 90.0
 const MAX_HOLD: float = 240.0
-## Partikelbox um die Kamera (m): 40 x 24 x 40 reicht für Sichtweite 40.
 const AREA_XZ: float = 40.0
 const AREA_Y: float = 24.0
 
-## Wetterautomatik an/aus. Aus = immer `start_kind`.
 @export var automatic: bool = true
 @export var start_kind: String = "clear"
 @export var seed_value: int = 2026
-## Kamera, an die die Partikelbox gebunden wird (sonst Hauptkamera).
 @export var follow_target: NodePath
 
 var kind: String = "clear"
+var wind_vector: Vector3 = Vector3(1.2, 0.0, 0.4)
+var current_wetness: float = 0.0
+var target_wetness: float = 0.0
+var _current_fog: float = 0.0028
+var _target_fog: float = 0.0028
+var _current_fog_col: Color = Color(0.62, 0.64, 0.66)
+var _target_fog_col: Color = Color(0.62, 0.64, 0.66)
+
 var _rng := RandomNumberGenerator.new()
 var _hold_left: float = 0.0
 var _rain: GPUParticles3D = null
 var _snow: GPUParticles3D = null
+var _splashes: GPUParticles3D = null
 var _target: Node3D = null
+var _flash_light: DirectionalLight3D = null
+var _flash_energy: float = 0.0
+var _lightning_cd: float = 7.5
+var _thunder_wait: float = -1.0
+var _rain_audio: AudioStreamPlayer = null
+var _cached_env: Environment = null
 
 
 func _ready() -> void:
+	add_to_group(&"weather_system")
 	_rng.seed = seed_value
-	set_process(automatic)
+	set_process(true)
 	_build_emitters()
+	_build_lightning_and_audio()
 	apply_kind(start_kind, false)
 
 
 func _process(delta: float) -> void:
+	var needs_step: bool = _flash_energy > 0.01 or _thunder_wait > 0.0 or kind == "storm" \
+		or absf(current_wetness - target_wetness) > 0.002 \
+		or absf(_current_fog - _target_fog) > 0.00005
+	if needs_step:
+		_step_atmosphere(delta)
 	if not automatic:
 		return
 	_hold_left -= delta
 	if _hold_left <= 0.0:
 		_roll_next()
+
+
+func _step_atmosphere(delta: float) -> void:
+	var k_blend: float = clampf(delta * 0.45, 0.0, 1.0)
+	current_wetness = lerpf(current_wetness, target_wetness, k_blend)
+	_current_fog = lerpf(_current_fog, _target_fog, k_blend)
+	_current_fog_col = _current_fog_col.lerp(_target_fog_col, k_blend)
+	if _cached_env == null or not is_instance_valid(_cached_env):
+		_cached_env = _environment()
+	if _cached_env != null:
+		_cached_env.fog_density = _current_fog
+		_cached_env.fog_light_color = _current_fog_col
+	if _flash_energy > 0.01:
+		_flash_energy = maxf(0.0, _flash_energy - delta * 7.5)
+		if _flash_light != null:
+			_flash_light.light_energy = _flash_energy
+			_flash_light.visible = _flash_energy > 0.02
+	if kind == "storm":
+		_lightning_cd -= delta
+		if _lightning_cd <= 0.0:
+			_lightning_cd = _rng.randf_range(5.5, 14.0)
+			force_lightning()
+	if _thunder_wait > 0.0:
+		_thunder_wait -= delta
+		if _thunder_wait <= 0.0:
+			_thunder_wait = -1.0
+			var pos: Vector3 = _target.global_position if _target != null and is_instance_valid(_target) else global_position
+			if is_inside_tree():
+				AudioDirector.play_at(&"thunder", pos + Vector3(18.0, 12.0, -14.0), 0.72, _rng.randf_range(0.86, 1.08))
+
+
+func force_lightning() -> void:
+	_flash_energy = _rng.randf_range(2.2, 3.8)
+	if _flash_light != null:
+		_flash_light.visible = true
+		_flash_light.light_energy = _flash_energy
+	_thunder_wait = _rng.randf_range(0.25, 1.25)
+	lightning_struck.emit(_flash_energy)
 
 
 ## Setzt das Wetter. `announce = false` beim Initialaufbau.
@@ -66,42 +125,165 @@ func apply_kind(next: String, announce: bool = true) -> void:
 		push_warning("WeatherSystem: unbekanntes Wetter '%s'" % next)
 		next = "clear"
 	kind = next
+	var rain_on: bool = next in ["drizzle", "rain", "storm"]
 	if _rain != null:
-		_rain.emitting = next == "rain" or next == "storm"
-		# Sturm: schneller und schräger; Regen: senkrecht.
-		_rain.amount_ratio = 1.0 if next == "storm" else 0.6
-		_rain.visible = _rain.emitting
+		_rain.emitting = rain_on
+		_rain.visible = rain_on
+		match next:
+			"storm":
+				_rain.amount_ratio = 1.0
+			"rain":
+				_rain.amount_ratio = 0.60
+			"drizzle":
+				_rain.amount_ratio = 0.28
+			_:
+				_rain.amount_ratio = 0.60
+		var pm := _rain.process_material as ParticleProcessMaterial
+		if pm != null:
+			var wx: float = 5.2 if next == "storm" else (1.8 if next == "rain" else 0.4)
+			wind_vector = Vector3(wx, 0.0, wx * 0.35)
+			pm.gravity = Vector3(wx * 1.4, -19.5 if next == "storm" else -17.5, wx * 0.5)
+	if _splashes != null:
+		_splashes.emitting = next == "rain" or next == "storm"
+		_splashes.visible = _splashes.emitting
+		_splashes.amount_ratio = 1.0 if next == "storm" else 0.55
 	if _snow != null:
 		_snow.emitting = next == "snow"
 		_snow.visible = _snow.emitting
-	_apply_fog(next)
+		if next == "snow":
+			wind_vector = Vector3(1.1, 0.0, 0.6)
+	if not rain_on and next != "snow":
+		wind_vector = Vector3(0.4, 0.0, 0.15)
+	_apply_targets(next)
+	_apply_fog_instant_if_headless()
+	_sync_rain_audio(next)
 	if announce:
 		weather_changed.emit(kind)
 
 
-## Nasse Straße, Sichtweite, Himmelston. Wirkt auf das vorhandene Environment —
-## es wird kein zweites angelegt.
-func _apply_fog(next: String) -> void:
-	var env: Environment = _environment()
-	if env == null:
-		return
+func _apply_targets(next: String) -> void:
 	match next:
 		"fog":
-			env.fog_density = 0.020
-			env.fog_light_color = Color(0.72, 0.74, 0.76)
+			target_wetness = 0.20
+			_target_fog = 0.022
+			_target_fog_col = Color(0.72, 0.74, 0.76)
 		"storm":
-			env.fog_density = 0.009
-			env.fog_light_color = Color(0.55, 0.57, 0.62)
+			target_wetness = 1.0
+			_target_fog = 0.0095
+			_target_fog_col = Color(0.46, 0.49, 0.56)
 		"rain":
-			env.fog_density = 0.006
-			env.fog_light_color = Color(0.64, 0.66, 0.68)
+			target_wetness = 0.85
+			_target_fog = 0.0065
+			_target_fog_col = Color(0.60, 0.63, 0.67)
+		"drizzle":
+			target_wetness = 0.45
+			_target_fog = 0.0046
+			_target_fog_col = Color(0.64, 0.66, 0.68)
+		"overcast":
+			target_wetness = 0.10
+			_target_fog = 0.0038
+			_target_fog_col = Color(0.60, 0.62, 0.64)
 		"snow":
-			env.fog_density = 0.012
-			env.fog_light_color = Color(0.82, 0.84, 0.88)
+			target_wetness = 0.35
+			_target_fog = 0.012
+			_target_fog_col = Color(0.82, 0.84, 0.88)
 		_:
-			# Trocken: die Werte aus `WorldEnvironmentSetup.create_environment()`.
-			env.fog_density = 0.0028
-			env.fog_light_color = Color(0.62, 0.64, 0.66)
+			target_wetness = 0.0
+			_target_fog = 0.0028
+			_target_fog_col = Color(0.62, 0.64, 0.66)
+
+
+func _apply_fog_instant_if_headless() -> void:
+	_current_fog = _target_fog
+	_current_fog_col = _target_fog_col
+	if not is_inside_tree():
+		return
+	var env: Environment = _environment()
+	if env != null:
+		env.fog_density = _target_fog
+		env.fog_light_color = _target_fog_col
+
+
+func _sync_rain_audio(next: String) -> void:
+	if _rain_audio == null:
+		return
+	if next in ["drizzle", "rain", "storm"] and is_inside_tree():
+		var st: AudioStream = AudioDirector.stream_for(&"rain_ambience") if AudioDirector != null else null
+		if st != null:
+			_rain_audio.stream = st
+			_rain_audio.volume_db = -14.0 if next == "drizzle" else (-7.5 if next == "rain" else -3.5)
+			if not _rain_audio.playing:
+				_rain_audio.play()
+	elif _rain_audio.playing:
+		_rain_audio.stop()
+
+
+func wetness() -> float:
+	return maxf(current_wetness, target_wetness * 0.7)
+
+
+func grip_multiplier() -> float:
+	var g: float = 1.0
+	match kind:
+		"storm":
+			g = 0.65
+		"rain":
+			g = 0.74
+		"snow":
+			g = 0.76
+		"drizzle":
+			g = 0.88
+	return g
+
+
+func sight_multiplier() -> float:
+	var s: float = 1.0
+	match kind:
+		"fog":
+			s = 0.50
+		"storm":
+			s = 0.68
+		"snow":
+			s = 0.78
+		"rain":
+			s = 0.82
+	return s
+
+
+func is_precipitating() -> bool:
+	return kind in ["drizzle", "rain", "storm", "snow"]
+
+
+func label_de() -> String:
+	return String(KIND_LABELS_DE.get(kind, "Klar"))
+
+
+func temperature_c() -> int:
+	var t: int = 20
+	match kind:
+		"snow":
+			t = -1
+		"storm":
+			t = 11
+		"rain":
+			t = 13
+		"drizzle":
+			t = 14
+		"fog":
+			t = 8
+		"overcast":
+			t = 16
+	return t
+
+
+func forecast_summary() -> String:
+	return "%s (%d°C)" % [label_de(), temperature_c()]
+
+
+func apply_from_save(saved_kind: String, saved_seed: int = 2026) -> void:
+	seed_value = saved_seed
+	_rng.seed = seed_value
+	apply_kind(saved_kind, true)
 
 
 func _environment() -> Environment:
@@ -119,21 +301,23 @@ func _environment() -> Environment:
 	return null
 
 
-## Wetterwechsel nach Ablauf der Haltezeit. Gewichtung: meist klar, Regen
-## häufiger als Schnee (Berlin).
+## Wetterwechsel nach Ablauf der Haltezeit. Berliner Gewichtung.
 func _roll_next() -> void:
 	_hold_left = _rng.randf_range(MIN_HOLD, MAX_HOLD)
 	var roll: float = _rng.randf()
 	var next: String = "clear"
-	if roll < 0.34:
+	if roll < 0.22:
+		next = "overcast"
+	elif roll < 0.34:
+		next = "drizzle"
+	elif roll < 0.52:
 		next = "rain"
-	elif roll < 0.46:
+	elif roll < 0.62:
 		next = "storm"
-	elif roll < 0.58:
+	elif roll < 0.72:
 		next = "snow"
-	elif roll < 0.70:
+	elif roll < 0.82:
 		next = "fog"
-	# Kein Wechsel auf dasselbe Wetter: das sähe wie ein Aussetzer aus.
 	if next != kind:
 		apply_kind(next)
 
@@ -141,10 +325,34 @@ func _roll_next() -> void:
 func _build_emitters() -> void:
 	_rain = _make_emitter("Rain", _rain_mesh(), _rain_material(), 600)
 	_snow = _make_emitter("Snow", _snow_mesh(), _snow_material(), 400)
+	_splashes = _make_emitter("RainSplashes", _splash_mesh(), _splash_material(), 180)
+	_splashes.position = Vector3(0.0, 0.3, 0.0)
+	_splashes.lifetime = 0.28
+	var spm := _splashes.process_material as ParticleProcessMaterial
+	if spm != null:
+		spm.emission_box_extents = Vector3(14.0, 0.2, 14.0)
+		spm.direction = Vector3(0.0, 1.0, 0.0)
+		spm.spread = 35.0
+		spm.gravity = Vector3(0.0, -9.8, 0.0)
+		spm.initial_velocity_min = 1.6
+		spm.initial_velocity_max = 2.8
 
 
-## Ein Partikel-Emitter, der der Kamera folgt. `local_coords = false` sorgt
-## dafür, dass die Partikel in der Welt bleiben, während die Box mitwandert.
+func _build_lightning_and_audio() -> void:
+	_flash_light = DirectionalLight3D.new()
+	_flash_light.name = "LightningFlash"
+	_flash_light.light_color = Color(0.84, 0.90, 1.0)
+	_flash_light.light_energy = 0.0
+	_flash_light.shadow_enabled = false
+	_flash_light.visible = false
+	_flash_light.rotation_degrees = Vector3(-55.0, 35.0, 0.0)
+	add_child(_flash_light)
+	_rain_audio = AudioStreamPlayer.new()
+	_rain_audio.name = "RainAudio"
+	_rain_audio.bus = AudioDirector.AMBIENCE_BUS
+	add_child(_rain_audio)
+
+
 func _make_emitter(label: String, mesh: Mesh, material: Material,
 		amount: int) -> GPUParticles3D:
 	var node := GPUParticles3D.new()
@@ -156,9 +364,6 @@ func _make_emitter(label: String, mesh: Mesh, material: Material,
 	node.visible = false
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.draw_order = GPUParticles3D.DRAW_ORDER_VIEW_DEPTH
-	# Godot 4: `GPUParticles3D` hat KEIN `mesh`-Property (gemessen:
-	# "Invalid assignment of property 'mesh'"). Geometrie kommt ueber
-	# `draw_pass_1`, in Godot 3 hiess das noch anders.
 	node.draw_pass_1 = mesh
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -185,7 +390,6 @@ func _make_emitter(label: String, mesh: Mesh, material: Material,
 
 func _rain_mesh() -> Mesh:
 	var mesh := BoxMesh.new()
-	# Ein Tropfen ist ein 4 cm langes, 1 cm breites Rechteck — ohne Textur.
 	mesh.size = Vector3(0.012, 0.35, 0.012)
 	return mesh
 
@@ -208,7 +412,18 @@ func _snow_material() -> Material:
 	return mat
 
 
-## Emitter-Box folgt der Kamera. Ohne das regnet es nur über dem Ursprung.
+func _splash_mesh() -> Mesh:
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.06, 0.015, 0.06)
+	return mesh
+
+
+func _splash_material() -> Material:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.78, 0.84, 0.92, 0.42)
+	return mat
+
+
 func _process_follow() -> void:
 	if _target == null:
 		_target = _find_target()

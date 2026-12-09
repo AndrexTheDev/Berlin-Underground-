@@ -11,6 +11,10 @@ extends GutTest
 ##
 ## Diese Tests halten die Kette Manifest -> UV -> Material fest.
 
+const CG_SCRIPT: GDScript = preload("res://scripts/world/chunk_generator.gd")
+const NL_SCRIPT: GDScript = preload("res://scripts/world/nightlife_builder.gd")
+
+
 func test_manifest_wird_gelesen() -> void:
 	PbrTextures.clear_cache()
 	# Die Werte stammen aus dem Manifest und sind in Runde I gegen die
@@ -28,11 +32,10 @@ func test_unbekanntes_material_ist_null() -> void:
 
 
 func test_fassade_nutzt_kachelgroesse_des_stils() -> void:
-	var cg: GDScript = load("res://scripts/world/chunk_generator.gd")
 	# Klinker und Altbau-Putz haben sehr verschiedene Kachelgroessen
 	# (2.4 vs 12.0 m) — genau deshalb war ein fester Faktor 3.0 falsch.
-	var k: float = cg.call("_fassade_kachel", &"klinker")
-	var a: float = cg.call("_fassade_kachel", &"altbau")
+	var k: float = CG_SCRIPT.call("_fassade_kachel", &"klinker")
+	var a: float = CG_SCRIPT.call("_fassade_kachel", &"altbau")
 	assert_almost_eq(k, 2.4, 0.01)
 	assert_almost_eq(a, 12.0, 0.01)
 	assert_gt(a, k * 3.0, "Altbau-Putz ist grobkoerniger als Klinker")
@@ -41,8 +44,7 @@ func test_fassade_nutzt_kachelgroesse_des_stils() -> void:
 func test_klinkerfuge_ist_sichtbar() -> void:
 	# Der eigentliche Zweck: eine 24-cm-Fuge muss auf 512 px mehr als ein
 	# Pixel breit sein, sonst wirkt die Wand wie eine Flaeche.
-	var cg: GDScript = load("res://scripts/world/chunk_generator.gd")
-	var kachel: float = cg.call("_fassade_kachel", &"klinker")
+	var kachel: float = CG_SCRIPT.call("_fassade_kachel", &"klinker")
 	var mm_pro_px: float = kachel / 512.0 * 1000.0
 	var fuge_px: float = 240.0 / mm_pro_px
 	assert_gt(fuge_px, 20.0,
@@ -53,8 +55,7 @@ func test_klinkerfuge_ist_sichtbar() -> void:
 func test_material_skaliert_uv_nicht_doppelt() -> void:
 	# Die metrische Skalierung steckt in den Mesh-UVs. Das Material darf
 	# nicht ein zweites Mal skalieren — genau das war der Bug.
-	var cg: GDScript = load("res://scripts/world/chunk_generator.gd")
-	var inst: Node = cg.new()
+	var inst: Node = CG_SCRIPT.new()
 	add_child_autofree(inst)
 	for styl: StringName in [&"klinker", &"altbau", &"plattenbau"]:
 		var mat: StandardMaterial3D = inst.call("_facade_material", styl)
@@ -66,9 +67,8 @@ func test_material_skaliert_uv_nicht_doppelt() -> void:
 func test_fassade_ohne_manifest_faellt_zurueck() -> void:
 	# Ohne Manifest darf nichts abstuerzen und kein UV von 0 entstehen
 	# (0 Divisionen in der Textur = einfarbige Wand).
-	var cg: GDScript = load("res://scripts/world/chunk_generator.gd")
 	PbrTextures.clear_cache()
-	var k: float = cg.call("_fassade_kachel", &"klinker")
+	var k: float = CG_SCRIPT.call("_fassade_kachel", &"klinker")
 	assert_gt(k, 0.5, "Rueckfallwert ist brauchbar")
 
 
@@ -77,8 +77,7 @@ func test_nebenstrasse_kachelt_metrisch() -> void:
 	# Strassen-Quad hat UV 0..1 und wird auf 7 m x 250 m gestreckt. Mit dem
 	# alten festen uv1_scale (6, 6) war eine Pflasterkachel 41.7 m gross —
 	# das 17-fache der gemessenen 2.4 m, also ein verwaschener Fleck.
-	var cg: GDScript = load("res://scripts/world/chunk_generator.gd")
-	var inst: Node = cg.new()
+	var inst: Node = CG_SCRIPT.new()
 	add_child_autofree(inst)
 	var mat: StandardMaterial3D = inst.call("_side_street_material")
 	assert_not_null(mat)
@@ -94,8 +93,7 @@ func test_nebenstrasse_kachelt_metrisch() -> void:
 func test_boden_asphalt_ist_nah_am_manifest() -> void:
 	# Der Boden war schon vorher fast richtig (10.4 statt 9.6 m) — dieser
 	# Test haelt fest, dass er nicht durch eine spaetere Aenderung kippt.
-	var cg: GDScript = load("res://scripts/world/chunk_generator.gd")
-	var inst: Node = cg.new()
+	var inst: Node = CG_SCRIPT.new()
 	add_child_autofree(inst)
 	var mat: StandardMaterial3D = inst.call("_ground_material")
 	var kachel: float = WorldBuilder.CHUNK_SIZE / mat.uv1_scale.x
@@ -108,8 +106,7 @@ func test_clubfront_kachelt_metrisch() -> void:
 	# Dritte Fundstelle derselben Falle: BoxMesh hat UV 0..1 pro Seite,
 	# `uv1_scale` war fest 0.4 — auf einer 20-m-Wand also 50 m je Kachel
 	# statt 3.6 m. Der Club sah aus wie eine einfarbige Flaeche.
-	var s: GDScript = load("res://scripts/world/nightlife_builder.gd")
-	var inst: Node = s.new()
+	var inst: Node = NL_SCRIPT.new()
 	add_child_autofree(inst)
 	var breite: float = float(inst.get("CLUB_FRONT_WIDTH"))
 	var hoehe: float = float(inst.get("CLUB_FRONT_HEIGHT"))
@@ -123,8 +120,7 @@ func test_clubfront_kachelt_metrisch() -> void:
 
 
 func test_club_innenraum_kachelt_metrisch() -> void:
-	var s: GDScript = load("res://scripts/world/nightlife_builder.gd")
-	var inst: Node = s.new()
+	var inst: Node = NL_SCRIPT.new()
 	add_child_autofree(inst)
 	var mat: StandardMaterial3D = inst.call("_interior_material")
 	var kw: float = float(inst.get("ROOM_WIDTH")) / mat.uv1_scale.x
