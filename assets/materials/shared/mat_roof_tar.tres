@@ -1,0 +1,15 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/shared/buildings/roof_tar_color.png" id="1_mmeuo"]
+[ext_resource type="Texture2D" path="res://assets/textures/shared/buildings/roof_tar_normalgl.png" id="2_1hhfk"]
+
+[resource]
+resource_name = "mat_roof_tar"
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.76, 0.75, 0.75, 1)
+albedo_texture = ExtResource("1_mmeuo")
+metallic_specular = 0.3
+roughness = 0.88
+normal_enabled = true
+normal_scale = 0.85
+normal_texture = ExtResource("2_1hhfk")

@@ -1,0 +1,8 @@
+CC0 1.0 Universal (Public Domain Dedication)
+
+All 3D models in this directory (`Sign_1.glb`..`Sign_4.glb`, `Sign_Small_1.glb`,
+`Sign_Small_2.glb`, `Lootbox.glb`) are from:
+Quaternius — Cyberpunk Game Kit
+Source mirror: https://github.com/trebeljahr/quaternius-showcase (public/glb/cyberpunk_pack/)
+Upstream URL: https://quaternius.com/packs/cyberpunkgamekit.html
+License: CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)

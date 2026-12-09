@@ -1,0 +1,16 @@
+Quelle: Quaternius (Abruf 2026-12-07 ueber den geprueften Spiegel
+        https://github.com/trebeljahr/quaternius-showcase)
+
+Lizenz: CC0 1.0 Universal (Public Domain Dedication)
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Nachweis im Spiegel (`LICENSES.md`):
+  - `real_time_strategy_pack` -> https://quaternius.com/packs/ultimatefantasyrts.html (CC0-1.0)
+  - `house_interior_pack`      -> https://quaternius.com/packs/ultimatehomeinterior.html (CC0-1.0)
+  - `platformer_pack`          -> https://quaternius.com/packs/modularplatformer.html (CC0-1.0)
+
+Dateien:
+  Crate.glb     (real_time_strategy_pack) 252 Dreiecke -> Holzkiste ("crate")
+  Barrel.glb    (real_time_strategy_pack) 316 Dreiecke -> Fass ("barrel")
+  Chair_1.glb   (house_interior_pack)     216 Dreiecke -> Stuhl ("chair")
+  Fence.glb     (platformer_pack)         212 Dreiecke -> Absperrung ("barrier")

@@ -1,0 +1,116 @@
+name: Geometrie-Validierung
+
+# Prueft die GENERIERTE Welt auf Masstabs-, Layout- und Physikfehler.
+#
+# Laeuft headless mit dem Dummy-Renderer: es wird nichts gezeichnet, es werden
+# AABBs, AABB-Schnitte und PhysicsServer3D-Abfragen ausgewertet. Damit laeuft
+# der Job auf einem normalen Runner ohne GPU.
+#
+# Was er NICHT kann: Bildfehler finden. Dafuer braucht es einen Viewport.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  # Godot 4.7 — muss zur `config/features` in project.godot passen.
+  GODOT_VERSION: "4.7.2"
+  GODOT_BIN: godot
+
+jobs:
+  validate-world:
+    name: Welt-Geometrie (headless)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Godot ${GODOT_VERSION} installieren
+        run: |
+          set -eu
+          URL="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl -fsSL -o /tmp/godot.zip "$URL"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64
+          sudo mv /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+
+      - name: Cache .godot (Import)
+        uses: actions/cache@v4
+        with:
+          path: .godot
+          key: godot-import-${{ env.GODOT_VERSION }}-${{ hashFiles('project.godot') }}
+          restore-keys: godot-import-${{ env.GODOT_VERSION }}-
+
+      - name: Import (Klassenregistrierung)
+        run: |
+          set -eu
+          mkdir -p build/test-results
+          godot --headless --path . --import 2>&1 | tee build/test-results/import.log | tail -n 20
+          # Ein Parse-Fehler beim Import heisst: die Welt ist nicht validierbar.
+          if grep -qE "SCRIPT ERROR|Parse Error|Failed to load" build/test-results/import.log; then
+            echo "::error::Import meldet Skriptfehler"
+            exit 1
+          fi
+
+      - name: Welt validieren
+        run: |
+          set -eu
+          godot --headless --path . --script res://tests/validate_world.gd \
+            -- --json=build/test-results/world-validation.json \
+               2>&1 | tee build/test-results/world-validation.log
+        # Exit 1 bei ERROR -> Job rot. Das ist gewollt.
+
+      - name: Ergebnis in die Job-Zusammenfassung
+        if: always()
+        run: |
+          {
+            echo "## Geometrie-Validierung"
+            echo ""
+            echo '```'
+            sed -n '/GEOMETRIE-VALIDIERUNG/,$p' build/test-results/world-validation.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report als Artefakt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-validation-report
+          path: |
+            build/test-results/world-validation.json
+            build/test-results/world-validation.log
+          if-no-files-found: warn
+
+  selftest:
+    name: Validator-Selbsttest
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Godot ${GODOT_VERSION} installieren
+        run: |
+          set -eu
+          URL="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          curl -fsSL -o /tmp/godot.zip "$URL"
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          chmod +x /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64
+          sudo mv /tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+
+      # Der Selbsttest ist der wichtigere Job: er prueft, dass der Validator
+      # absichtlich eingebaute Fehler WIRKLICH findet. Ohne ihn koennte die
+      # Welt-Validierung dauerhaft gruen sein und nichts messen.
+      - name: Selbsttest der Validatoren
+        run: |
+          set -eu
+          mkdir -p build/test-results
+          godot --headless --path . --import > /dev/null 2>&1
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_validation_suite.gd -gexit \
+            2>&1 | tee build/test-results/validation-selftest.log | tail -n 24

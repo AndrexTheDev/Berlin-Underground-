@@ -1,0 +1,10 @@
+Quelle: Kenney, "Furniture Kit"
+URL:    https://kenney.nl/assets/furniture-kit
+Abruf:  2026-12-07 ueber https://github.com/shorepine/kenney (3d/furniture/)
+Lizenz: CC0-1.0 (Creative Commons Zero, https://creativecommons.org/publicdomain/zero/1.0/)
+
+Dateien (alle ohne externe Texturen, images=[]):
+  bed_single.glb, bookcase_closed.glb, bookcase_open.glb, chair_desk.glb,
+  coat_rack.glb, counter_bar.glb, desk.glb, drawer_table.glb, fridge.glb,
+  potted_plant.glb, rug_rect.glb, sofa.glb, speaker.glb, stool_bar.glb,
+  table.glb, tv_cabinet.glb, tv_modern.glb

@@ -1,0 +1,8 @@
+CC0 1.0 Universal (Public Domain Dedication)
+
+All 3D assets in this folder (`Skull.glb`, `Bones.glb`, `Bones2.glb`) are by Quaternius
+(Modular Dungeon Pack / Modular Dungeon 1), released under CC0 1.0 Universal:
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Source repository mirror:
+https://github.com/trebeljahr/quaternius-showcase

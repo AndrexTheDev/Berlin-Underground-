@@ -1,0 +1,19 @@
+CC0 1.0 Universal (Public Domain Dedication)
+
+All 3D models in this directory are by Quaternius under CC0-1.0
+(https://creativecommons.org/publicdomain/zero/1.0/), mirrored in
+https://github.com/trebeljahr/quaternius-showcase:
+
+- Ultimate Nature Pack (public/glb/nature_pack/):
+  CommonTree_1.glb, CommonTree_2.glb, CommonTree_3.glb,
+  BirchTree_1.glb, BirchTree_2.glb,
+  PineTree_1.glb, PineTree_2.glb, PineTree_3.glb,
+  Willow_1.glb, Willow_2.glb,
+  Bush_1.glb, Bush_2.glb, BushBerries_1.glb,
+  Flowers.glb, Grass.glb, Grass_Short.glb, Plant_1.glb, Plant_2.glb,
+  Lilypad.glb, TreeStump.glb, WoodLog.glb, Rock_Moss_1.glb
+  Upstream: https://quaternius.com/packs/ultimatenature.html
+
+- Ultimate Crops Pack (public/glb/crops_pack/):
+  Wheat_1.glb, Corn_3.glb, Mushroom_1.glb, Mushroom_2.glb
+  Upstream: https://quaternius.com/packs/ultimatecrops.html

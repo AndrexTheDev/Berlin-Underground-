@@ -1,0 +1,16 @@
+Quellen:
+1) Quaternius, "Survival Pack" & "RPG Items Pack"
+   Spiegel: https://github.com/trebeljahr/quaternius-showcase
+   (public/glb/survival_pack/, public/glb/rpg_items_pack/)
+   Lizenz: CC0-1.0 (Public Domain Dedication, LICENSES.md)
+   Dateien: backpack.glb, bandages.glb, battery_big.glb, battery_small.glb,
+            can_closed.glb, duffel_bag.glb, first_aid_hard.glb, key.glb,
+            phone.glb, pouch.glb, propane_tank.glb, radio.glb,
+            stash_chest.glb, water_bottle.glb
+
+2) Kenney, "Furniture Kit"
+   Spiegel: https://github.com/shorepine/kenney (3d/furniture/)
+   Lizenz: CC0-1.0 (Creative Commons Zero, https://creativecommons.org/publicdomain/zero/1.0/)
+   Dateien: cardboard_box_closed.glb, cardboard_box_open.glb, laptop.glb
+
+Alle GLBs sind am 2026-12-07 ohne externe Texturen (images=[]) verifiziert.

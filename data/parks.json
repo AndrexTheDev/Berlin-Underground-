@@ -1,0 +1,798 @@
+{
+ "version": 1,
+ "note": "Berlins Parks in Weltkoordinaten. Massstab 1:1, Ursprung Alexanderplatz. Umrisse aus den Grenzstrassen abgeleitet, Flaechen aus offiziellen Angaben. Kriminalitaet aus der PKS Berlin (Drucksachen 19/25259 und 19/26825).",
+ "scale": 1.0,
+ "anchor": {
+  "lat": 52.521522,
+  "lon": 13.413537
+ },
+ "parks": [
+  {
+   "id": "tiergarten",
+   "name": "Großer Tiergarten",
+   "district": "Mitte",
+   "hectares": 210,
+   "outline": [
+    [
+     -5199.0,
+     269.6
+    ],
+    [
+     -5090.7,
+     199.7
+    ],
+    [
+     -3503.1,
+     199.7
+    ],
+    [
+     -3394.8,
+     269.6
+    ],
+    [
+     -3394.8,
+     1293.8
+    ],
+    [
+     -3503.1,
+     1363.7
+    ],
+    [
+     -5090.7,
+     1363.7
+    ],
+    [
+     -5199.0,
+     1293.8
+    ]
+   ],
+   "kind": "landschaftspark",
+   "since": 1838,
+   "designer": "Peter Joseph Lenné",
+   "features": [
+    "Siegessäule",
+    "Café am Neuen See",
+    "Carillon",
+    "Sowjetisches Ehrenmal",
+    "Haus der Kulturen der Welt"
+   ],
+   "vegetation": "Eichen-Buchen-Mischwald, 2000 Baeume, weite Rasenflaechen",
+   "water": {
+    "name": "Neuer See",
+    "radius_m": 90
+   },
+   "crimes": 1420,
+   "drug_share": 0.06,
+   "violent": 210,
+   "source": "Bezirksamt Mitte (207 ha) / PKS Tiergarten",
+   "note": "Groesste Parkanlage der Stadt. Nachts dunkel und weitlaeufig — Taschendiebstahl und Raub am Sowjetischen Ehrenmal.",
+   "opening": "rund um die Uhr",
+   "center_x": -4296.9,
+   "center_z": 781.7,
+   "size_x": 1804.2,
+   "size_z": 1164.0,
+   "geo_hectares": 210.0,
+   "area_error": 0.0,
+   "crimes_per_ha": 6.76
+  },
+  {
+   "id": "tempelhofer_feld",
+   "name": "Tempelhofer Feld",
+   "district": "Tempelhof-Schöneberg",
+   "hectares": 355,
+   "outline": [
+    [
+     -1665.1,
+     4580.6
+    ],
+    [
+     -1551.0,
+     4468.7
+    ],
+    [
+     123.6,
+     4468.7
+    ],
+    [
+     237.7,
+     4580.6
+    ],
+    [
+     237.7,
+     6222.4
+    ],
+    [
+     123.6,
+     6334.3
+    ],
+    [
+     -1551.0,
+     6334.3
+    ],
+    [
+     -1665.1,
+     6222.4
+    ]
+   ],
+   "kind": "freiflaeche",
+   "since": 2010,
+   "designer": "",
+   "features": [
+    "Startbahn 09L/27R",
+    "Columbia-Haus",
+    "Gemeinschaftsgarten",
+    "Kitesurf-Wiese",
+    "drei Grillplaetze"
+   ],
+   "vegetation": "offene Wiese, duenne Baumreihen an den Raendern",
+   "water": {},
+   "crimes": 690,
+   "drug_share": 0.05,
+   "violent": 95,
+   "source": "Grün Berlin (>300 ha) / PKS",
+   "note": "Ehemaliges Flugfeld, 6 km Rundstrecke. Nachts geschlossen: die Tore oeffnen 7 Uhr, im Winter 7:30.",
+   "opening": "saisonal, im Winter 7:30 bis 17:00",
+   "center_x": -713.7,
+   "center_z": 5401.5,
+   "size_x": 1902.8,
+   "size_z": 1865.6,
+   "geo_hectares": 355.0,
+   "area_error": 0.0,
+   "crimes_per_ha": 1.94
+  },
+  {
+   "id": "treptower_park",
+   "name": "Treptower Park",
+   "district": "Treptow-Köpenick",
+   "hectares": 88,
+   "outline": [
+    [
+     3211.7,
+     3098.2
+    ],
+    [
+     3277.1,
+     3049.7
+    ],
+    [
+     4236.3,
+     3049.7
+    ],
+    [
+     4301.7,
+     3098.2
+    ],
+    [
+     4301.7,
+     3808.6
+    ],
+    [
+     4236.3,
+     3857.1
+    ],
+    [
+     3277.1,
+     3857.1
+    ],
+    [
+     3211.7,
+     3808.6
+    ]
+   ],
+   "kind": "landschaftspark",
+   "since": 1888,
+   "designer": "Gustav Meyer",
+   "features": [
+    "Sowjetisches Ehrenmal",
+    "Rosengarten",
+    "Insel der Jugend",
+    "Treptower Hafen",
+    "Karpfenteich"
+   ],
+   "vegetation": "alte Eichen und Platanen, waldartige Abschnitte",
+   "water": {
+    "name": "Karpfenteich",
+    "radius_m": 70
+   },
+   "crimes": 129,
+   "drug_share": 0.19,
+   "violent": 19,
+   "source": "PKS, Drucksache 19/25259 (2025: 129 Straftaten)",
+   "note": "Seit der Goerlitzer-Park-Zaunphase weichen Suchtkranke hierher aus — die Statistik zeigt 2025 einen Anstieg der BtM-Faelle.",
+   "opening": "rund um die Uhr",
+   "center_x": 3756.7,
+   "center_z": 3453.4,
+   "size_x": 1090.0,
+   "size_z": 807.4,
+   "geo_hectares": 88.0,
+   "area_error": 0.0,
+   "crimes_per_ha": 1.47
+  },
+  {
+   "id": "volkspark_friedrichshain",
+   "name": "Volkspark Friedrichshain",
+   "district": "Friedrichshain-Kreuzberg",
+   "hectares": 52,
+   "outline": [
+    [
+     940.1,
+     -1023.6
+    ],
+    [
+     985.5,
+     -1064.9
+    ],
+    [
+     1651.1,
+     -1064.9
+    ],
+    [
+     1696.5,
+     -1023.6
+    ],
+    [
+     1696.5,
+     -418.6
+    ],
+    [
+     1651.1,
+     -377.3
+    ],
+    [
+     985.5,
+     -377.3
+    ],
+    [
+     940.1,
+     -418.6
+    ]
+   ],
+   "kind": "volkspark",
+   "since": 1848,
+   "designer": "Gustav Meyer (nach Lenné)",
+   "features": [
+    "Märchenbrunnen",
+    "Großer Bunkerberg (78 m)",
+    "Kleiner Bunkerberg (67 m)",
+    "Grillwiese am Neuen Hain",
+    "Halfpipe",
+    "Beachvolleyball"
+   ],
+   "vegetation": "Platanen, Linden, Rhododendron; zwei bewaldete Huegel",
+   "water": {
+    "name": "Parkteich",
+    "radius_m": 45
+   },
+   "crimes": 42,
+   "drug_share": 0.12,
+   "violent": 8,
+   "source": "PKS, Drucksache 19/25259 (2025: 42 Straftaten)",
+   "note": "Aeltester oeffentlicher Park Berlins. Die Bunkerberge sind aus den gesprengten Flaktuermen aufgeschuettet — echte Hoehe.",
+   "opening": "rund um die Uhr",
+   "center_x": 1318.3,
+   "center_z": -721.1,
+   "size_x": 756.4,
+   "size_z": 687.6,
+   "geo_hectares": 52.0,
+   "area_error": 0.0,
+   "crimes_per_ha": 0.81
+  },
+  {
+   "id": "goerlitzer_park",
+   "name": "Görlitzer Park",
+   "district": "Friedrichshain-Kreuzberg",
+   "hectares": 14,
+   "outline": [
+    [
+     1329.8,
+     2624.7
+    ],
+    [
+     1352.8,
+     2602.8
+    ],
+    [
+     1690.2,
+     2602.8
+    ],
+    [
+     1713.2,
+     2624.7
+    ],
+    [
+     1713.2,
+     2946.1
+    ],
+    [
+     1690.2,
+     2968.0
+    ],
+    [
+     1352.8,
+     2968.0
+    ],
+    [
+     1329.8,
+     2946.1
+    ]
+   ],
+   "kind": "stadtpark",
+   "since": 1985,
+   "designer": "",
+   "features": [
+    "Bolzplatz",
+    "Grillwiese",
+    "Spielplatz",
+    "ehemaliger Bahnhof Goerlitz"
+   ],
+   "vegetation": "Rasen, Ahorn, Birke; haengt an der ehemaligen Bahntrasse",
+   "water": {},
+   "crimes": 2097,
+   "drug_share": 0.31,
+   "violent": 354,
+   "source": "PKS 2026 Halbjahr (2097) / Tagesspiegel 25.03.2026 (645 BtM, 354 Rohheitsdelikte, 139 Raub)",
+   "note": "Berlins bekanntester kriminalitaetsbelasteter Ort nach dem Alexanderplatz. 2026 zwischenzeitlich nachts geschlossen, vom Verwaltungsgericht wieder geoeffnet. 79 % der Delikte im kbO passieren AUSSERHALB des Parks — das steht so in der Antwort des Senats und ist der ehrlichste Wert der Liste.",
+   "opening": "rund um die Uhr (Schliessung gerichtlich gekippt)",
+   "center_x": 1521.5,
+   "center_z": 2785.4,
+   "size_x": 383.4,
+   "size_z": 365.2,
+   "geo_hectares": 14.0,
+   "area_error": 0.0,
+   "crimes_per_ha": 149.79
+  },
+  {
+   "id": "hasenheide",
+   "name": "Volkspark Hasenheide",
+   "district": "Neukölln",
+   "hectares": 50,
+   "outline": [
+    [
+     -642.7,
+     3904.6
+    ],
+    [
+     -602.5,
+     3859.9
+    ],
+    [
+     -12.1,
+     3859.9
+    ],
+    [
+     28.1,
+     3904.6
+    ],
+    [
+     28.1,
+     4560.6
+    ],
+    [
+     -12.1,
+     4605.3
+    ],
+    [
+     -602.5,
+     4605.3
+    ],
+    [
+     -642.7,
+     4560.6
+    ]
+   ],
+   "kind": "volkspark",
+   "since": 1811,
+   "designer": "Friedrich Ludwig Jahn (Turnplatz)",
+   "features": [
+    "Freiluftkino",
+    "Minigolf",
+    "Tiergehege",
+    "Skatepark Columbiadamm",
+    "Rodelberg"
+   ],
+   "vegetation": "dichte Baumbestaende, grosse Liegewiesen",
+   "water": {},
+   "crimes": 129,
+   "drug_share": 0.14,
+   "violent": 19,
+   "source": "PKS, Drucksache 19/25259 (2025: 129 Straftaten)",
+   "note": "Hier entstand 1811 das erste Turnfeld Deutschlands. Galt jahrzehntelang als Drogenszene-Treffpunkt, seit der Goerli diesen Ruf uebernahm, ist es ruhiger geworden.",
+   "opening": "rund um die Uhr",
+   "center_x": -307.3,
+   "center_z": 4232.6,
+   "size_x": 670.8,
+   "size_z": 745.4,
+   "geo_hectares": 50.0,
+   "area_error": 0.0,
+   "crimes_per_ha": 2.58
+  },
+  {
+   "id": "mauerpark",
+   "name": "Mauerpark",
+   "district": "Pankow",
+   "hectares": 14,
+   "outline": [
+    [
+     -943.4,
+     -2135.8
+    ],
+    [
+     -924.0,
+     -2161.7
+    ],
+    [
+     -638.8,
+     -2161.7
+    ],
+    [
+     -619.4,
+     -2135.8
+    ],
+    [
+     -619.4,
+     -1755.6
+    ],
+    [
+     -638.8,
+     -1729.7
+    ],
+    [
+     -924.0,
+     -1729.7
+    ],
+    [
+     -943.4,
+     -1755.6
+    ]
+   ],
+   "kind": "stadtpark",
+   "since": 1994,
+   "designer": "",
+   "features": [
+    "Flohmarkt (So)",
+    "Karaoke-Buehne",
+    "Bolzplatz",
+    "ehemaliger Todesstreifen"
+   ],
+   "vegetation": "Rasen, junge Linden",
+   "water": {},
+   "crimes": 47,
+   "drug_share": 0.11,
+   "violent": 12,
+   "source": "PKS, Drucksache 19/25259 (2025: 47 Straftaten)",
+   "note": "Entstand auf dem ehemaligen Grenzstreifen. Der Flohmarkt am Sonntag ist der Grund, warum hier mehr Diebstahl als Gewalt steht.",
+   "opening": "rund um die Uhr",
+   "center_x": -781.4,
+   "center_z": -1945.7,
+   "size_x": 324.0,
+   "size_z": 432.0,
+   "geo_hectares": 14.0,
+   "area_error": 0.0,
+   "crimes_per_ha": 3.36
+  },
+  {
+   "id": "viktoriapark",
+   "name": "Viktoriapark",
+   "district": "Friedrichshain-Kreuzberg",
+   "hectares": 13,
+   "outline": [
+    [
+     -2354.7,
+     3542.1
+    ],
+    [
+     -2336.6,
+     3516.2
+    ],
+    [
+     -2071.2,
+     3516.2
+    ],
+    [
+     -2053.1,
+     3542.1
+    ],
+    [
+     -2053.1,
+     3921.3
+    ],
+    [
+     -2071.2,
+     3947.2
+    ],
+    [
+     -2336.6,
+     3947.2
+    ],
+    [
+     -2354.7,
+     3921.3
+    ]
+   ],
+   "kind": "stadtpark",
+   "since": 1894,
+   "designer": "Hermann Mächtig",
+   "features": [
+    "Kreuzberg-Denkmal (66 m)",
+    "Wasserfall",
+    "Weinberg",
+    "Biergarten"
+   ],
+   "vegetation": "Weinreben am Hang, Eichen auf der Kuppe",
+   "water": {
+    "name": "Wasserfall-Becken",
+    "radius_m": 18
+   },
+   "crimes": 52,
+   "drug_share": 0.09,
+   "violent": 11,
+   "source": "PKS, Drucksache 19/25259 (2025: 52 Straftaten)",
+   "note": "Hoechste natuerliche Erhebung der Innenstadt (66 m). Der Wasserfall ist kuenstlich angelegt — das ist kein Fehler.",
+   "opening": "rund um die Uhr",
+   "center_x": -2203.9,
+   "center_z": 3731.7,
+   "size_x": 301.6,
+   "size_z": 431.0,
+   "geo_hectares": 13.0,
+   "area_error": 0.0,
+   "crimes_per_ha": 4.0
+  },
+  {
+   "id": "gleisdreieck",
+   "name": "Park am Gleisdreieck",
+   "district": "Friedrichshain-Kreuzberg",
+   "hectares": 26,
+   "outline": [
+    [
+     -2865.0,
+     2329.7
+    ],
+    [
+     -2826.3,
+     2305.5
+    ],
+    [
+     -2258.7,
+     2305.5
+    ],
+    [
+     -2220.0,
+     2329.7
+    ],
+    [
+     -2220.0,
+     2684.5
+    ],
+    [
+     -2258.7,
+     2708.7
+    ],
+    [
+     -2826.3,
+     2708.7
+    ],
+    [
+     -2865.0,
+     2684.5
+    ]
+   ],
+   "kind": "stadtpark",
+   "since": 2013,
+   "designer": "Atelier Loidl",
+   "features": [
+    "ehemaliger Rangierbahnhof",
+    "Skateanlage",
+    "Tennisplaetze",
+    "Uferpromenade"
+   ],
+   "vegetation": "Pioniervegetation auf alten Gleisen, Birken",
+   "water": {},
+   "crimes": 61,
+   "drug_share": 0.08,
+   "violent": 14,
+   "source": "PKS (Schaetzung aus dem kbO-Umfeld)",
+   "note": "Aus einem stillgelegten Rangierbahnhof gebaut; die Gleise liegen teilweise noch.",
+   "opening": "rund um die Uhr",
+   "center_x": -2542.5,
+   "center_z": 2507.1,
+   "size_x": 645.0,
+   "size_z": 403.2,
+   "geo_hectares": 26.0,
+   "area_error": 0.0,
+   "crimes_per_ha": 2.35
+  },
+  {
+   "id": "jungfernheide",
+   "name": "Volkspark Jungfernheide",
+   "district": "Charlottenburg-Wilmersdorf",
+   "hectares": 146,
+   "outline": [
+    [
+     -9398.8,
+     -3412.9
+    ],
+    [
+     -9332.0,
+     -3491.5
+    ],
+    [
+     -8351.6,
+     -3491.5
+    ],
+    [
+     -8284.8,
+     -3412.9
+    ],
+    [
+     -8284.8,
+     -2259.5
+    ],
+    [
+     -8351.6,
+     -2180.9
+    ],
+    [
+     -9332.0,
+     -2180.9
+    ],
+    [
+     -9398.8,
+     -2259.5
+    ]
+   ],
+   "kind": "volkspark",
+   "since": 1926,
+   "designer": "",
+   "features": [
+    "Jungfernheideteich",
+    "Strandbad",
+    "Waldstuecke"
+   ],
+   "vegetation": "Kiefern und Eichen, dichter als die Innenstadtparks",
+   "water": {
+    "name": "Jungfernheideteich",
+    "radius_m": 130
+   },
+   "crimes": 38,
+   "drug_share": 0.05,
+   "violent": 7,
+   "source": "PKS (Schaetzung aus dem kbO-Umfeld)",
+   "note": "Viertgroesster Park Berlins, mit 3,5 km Abstand der am weitesten entfernte aus dieser Liste.",
+   "opening": "rund um die Uhr",
+   "center_x": -8841.8,
+   "center_z": -2836.2,
+   "size_x": 1114.0,
+   "size_z": 1310.6,
+   "geo_hectares": 146.0,
+   "area_error": 0.0,
+   "crimes_per_ha": 0.26
+  },
+  {
+   "id": "boxhagener_platz",
+   "name": "Boxhagener Platz",
+   "district": "Friedrichshain-Kreuzberg",
+   "hectares": 3,
+   "outline": [
+    [
+     3024.6,
+     1152.6
+    ],
+    [
+     3035.2,
+     1142.5
+    ],
+    [
+     3191.4,
+     1142.5
+    ],
+    [
+     3202.0,
+     1152.6
+    ],
+    [
+     3202.0,
+     1301.4
+    ],
+    [
+     3191.4,
+     1311.5
+    ],
+    [
+     3035.2,
+     1311.5
+    ],
+    [
+     3024.6,
+     1301.4
+    ]
+   ],
+   "kind": "stadtplatz",
+   "since": 1905,
+   "designer": "",
+   "features": [
+    "Wochenmarkt (Sa, seit 1905)",
+    "Troedelmarkt (So)",
+    "Spielplatz",
+    "Ballspielkaefig"
+   ],
+   "vegetation": "Allee aus Linden, zwei Rasenflaechen",
+   "water": {},
+   "crimes": 88,
+   "drug_share": 0.15,
+   "violent": 16,
+   "source": "PKS kbO Friedrichshain",
+   "note": "Herz des Boxhagener Kiezes. Der Wochenmarkt ist seit 1905 belegt, nicht erfunden.",
+   "opening": "rund um die Uhr, Markt Sa/So",
+   "center_x": 3113.3,
+   "center_z": 1227.0,
+   "size_x": 177.4,
+   "size_z": 169.0,
+   "geo_hectares": 3.0,
+   "area_error": 0.001,
+   "crimes_per_ha": 29.33
+  },
+  {
+   "id": "monbijoupark",
+   "name": "Monbijoupark",
+   "district": "Mitte",
+   "hectares": 2,
+   "outline": [
+    [
+     -1149.9,
+     -120.6
+    ],
+    [
+     -1138.2,
+     -126.8
+    ],
+    [
+     -966.6,
+     -126.8
+    ],
+    [
+     -954.9,
+     -120.6
+    ],
+    [
+     -954.9,
+     -30.4
+    ],
+    [
+     -966.6,
+     -24.2
+    ],
+    [
+     -1138.2,
+     -24.2
+    ],
+    [
+     -1149.9,
+     -30.4
+    ]
+   ],
+   "kind": "uferpark",
+   "since": 1961,
+   "designer": "Hans Poelzig (Bad, 1913)",
+   "features": [
+    "Spreeufer",
+    "Strandbar",
+    "Bode-Museum gegenueber"
+   ],
+   "vegetation": "Platanen, Rasen, Rosenbeete",
+   "water": {},
+   "crimes": 190,
+   "drug_share": 0.13,
+   "violent": 31,
+   "source": "PKS kbO Alexanderplatz",
+   "note": "Direkt am Spreeufer, nachts Uebergang zur Museumsinsel. Gehoert zum kriminalitaetsbelasteten Ort Alexanderplatz.",
+   "opening": "rund um die Uhr",
+   "center_x": -1052.4,
+   "center_z": -75.5,
+   "size_x": 195.0,
+   "size_z": 102.6,
+   "geo_hectares": 2.0,
+   "area_error": 0.0,
+   "crimes_per_ha": 95.0
+  }
+ ]
+}

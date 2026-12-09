@@ -1,0 +1,15 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/shared/props/wood_grain_color.png" id="1_w53xp"]
+[ext_resource type="Texture2D" path="res://assets/textures/shared/props/wood_grain_normalgl.png" id="2_iwu5h"]
+
+[resource]
+resource_name = "mat_wood_props"
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.92, 0.88, 0.84, 1)
+albedo_texture = ExtResource("1_w53xp")
+metallic_specular = 0.32
+roughness = 0.82
+normal_enabled = true
+normal_scale = 0.75
+normal_texture = ExtResource("2_iwu5h")

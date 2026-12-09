@@ -1,0 +1,9 @@
+[gd_scene load_steps=3 format=3 uid="uid://b0berlinunderground1"]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+headless_smoke = false
+spawn_props = true
+spawn_npcs = true

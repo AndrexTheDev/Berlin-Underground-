@@ -1,0 +1,36 @@
+{
+  "note": "Erzeugt von tools/build_texture_manifest.py aus den CC0-Kacheln. Der Blender-Lauf (tools/blender_bake_textures.py) schreibt dasselbe Format mit prozedural gerenderten PNGs.",
+  "license": "CC0-1.0",
+  "materials": {
+    "altbau": {
+      "albedo": "ground037_color.jpg",
+      "normal": "ground037_normalgl.jpg",
+      "tile_meters": 12.0,
+      "roughness": 0.86
+    },
+    "asphalt": {
+      "albedo": "asphalt021_color.jpg",
+      "normal": "asphalt021_normalgl.jpg",
+      "tile_meters": 9.6,
+      "roughness": 0.72
+    },
+    "beton": {
+      "albedo": "concrete012_color.jpg",
+      "normal": "concrete012_normalgl.jpg",
+      "tile_meters": 3.6,
+      "roughness": 0.88
+    },
+    "klinker": {
+      "albedo": "bricks066_color.jpg",
+      "normal": "bricks066_normalgl.jpg",
+      "tile_meters": 2.4,
+      "roughness": 0.82
+    },
+    "plattenbau": {
+      "albedo": "concrete012_color.jpg",
+      "normal": "concrete012_normalgl.jpg",
+      "tile_meters": 10.8,
+      "roughness": 0.9
+    }
+  }
+}

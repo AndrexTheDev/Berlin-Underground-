@@ -1,0 +1,14 @@
+CC0 1.0 Universal (Public Domain Dedication)
+
+All 3D models in this directory are by Quaternius under CC0-1.0
+(https://creativecommons.org/publicdomain/zero/1.0/), mirrored in
+https://github.com/trebeljahr/quaternius-showcase:
+
+- Ultimate Textured Buildings / Buildings Pack 3 (public/glb/buildings_pack_3/):
+  1Story_GableRoof_Mat.glb, 2Story_GableRoof_Mat.glb, 1Story_Mat.glb
+  Upstream: https://quaternius.com/packs/ultimatetexturedbuildings.html
+
+- Medieval Village Pack (public/glb/medieval_village_pack/):
+  BarnHouse_1.glb (House_1.glb), VillageInn.glb (Inn.glb),
+  Hay.glb, Cart.glb, Well.glb
+  Upstream: https://quaternius.com/packs/medievalvillage.html

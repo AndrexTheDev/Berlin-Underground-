@@ -1,0 +1,15 @@
+CC0 1.0 Universal (Public Domain Dedication)
+
+All 3D models in this directory are by Quaternius under CC0-1.0
+(https://creativecommons.org/publicdomain/zero/1.0/), mirrored in
+https://github.com/trebeljahr/quaternius-showcase:
+
+- Ultimate Platformer Pack / Platformer Game Pack:
+  Bouncer.glb, Cannon.glb, Cannonball.glb, SpikyBall.glb, Bomb.glb, Lever.glb,
+  BearTrap_Open.glb, BearTrap_Closed.glb, MovingPlatform_Long.glb,
+  Ladder_medium.glb, YellowBox.glb
+  Upstream: https://quaternius.com/packs/ultimateplatformer.html
+
+- Survival Pack:
+  PropaneTank.glb
+  Upstream: https://quaternius.com/packs/survival.html

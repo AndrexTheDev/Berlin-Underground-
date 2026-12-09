@@ -1,0 +1,17 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/grass004_color.jpg" id="1_3gktn"]
+[ext_resource type="Texture2D" path="res://assets/textures/grass004_normalgl.jpg" id="2_wfnll"]
+[ext_resource type="Texture2D" path="res://assets/textures/grass004_roughness.jpg" id="3_ex27f"]
+
+[resource]
+resource_name = "mat_ground_park"
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.84, 0.88, 0.8, 1)
+albedo_texture = ExtResource("1_3gktn")
+metallic_specular = 0.22
+roughness = 0.92
+roughness_texture = ExtResource("3_ex27f")
+normal_enabled = true
+normal_scale = 0.85
+normal_texture = ExtResource("2_wfnll")

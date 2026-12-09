@@ -1,0 +1,17 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/textures/shared/buildings/window_glass_atlas_color.png" id="1_jpxp4"]
+[ext_resource type="Texture2D" path="res://assets/textures/shared/buildings/window_glass_atlas_normalgl.png" id="2_mqnjq"]
+
+[resource]
+resource_name = "mat_glass_windows"
+transparency = 1
+vertex_color_use_as_albedo = true
+albedo_color = Color(0.72, 0.84, 0.92, 0.76)
+albedo_texture = ExtResource("1_jpxp4")
+metallic = 0.18
+metallic_specular = 0.85
+roughness = 0.12
+normal_enabled = true
+normal_scale = 0.3
+normal_texture = ExtResource("2_mqnjq")

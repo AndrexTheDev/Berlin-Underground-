@@ -1,0 +1,205 @@
+# --- Godot / Engine -------------------------------------------------------
+.godot/
+*.translation
+export.cfg
+export_presets.cfg
+# Godot-Import-Metadaten: werden aus den Assets erzeugt, nie von Hand gepflegt.
+# (*.import-Dateien von Addons bleiben getrackt, weil die Addons Quellcode sind.)
+/assets/**/*.import
+/worlds/**/*.import
+*.import
+!addons/**/*.import
+
+# --- Build / Tooling ------------------------------------------------------
+build/
+tools/vendor/
+*.log
+
+# --- Toolchain-Binaries (gross, per Skript reproduzierbar) ----------------
+# Frueher lag hier die 57-MB-Godot-xz und 50 MB Python-Wheels im Git. Das ist
+# kein Quellcode: `tools/bootstrap_toolchain.sh` holt beides in Sekunden.
+/toolchains/*.xz
+/toolchains/*.tar.gz
+/toolchains/wheels/
+/toolchains/bpy/
+/toolchains/py/
+
+# --- Spiel-Assets: erzeugt, nicht eingecheckt ------------------------------
+# Alles hier entsteht aus tools/build_chunks.py, tools/blender_export.py und
+# tools/blender_bake_textures.py. Lizenzen, Quellen und SHA256 stehen in
+# ASSETS_LICENSE_MANIFEST.md; regeneriert wird nach SETUP.md.
+/worlds/chunks/
+/worlds/*.manifest.json
+# Die Sperre wird auf INHALTE heruntergebrochen, nicht auf das Verzeichnis.
+# `/assets/**` haette auch `/assets/animations/` selbst ausgeschlossen — ein
+# spaeteres `!` kann einen Ordner nicht mehr zurueckholen, den schon ein
+# Muster weggefiltert hat (git wertet Verzeichnisse vorab aus).
+/assets/skyboxes/**
+!/assets/README.md
+
+# --- Mitgelieferte CC0-Assets (bewusst eingecheckt) ------------------------
+# Der Thin-Repo-Ansatz (alles per `tools/asset_fetch.py` holen) gilt weiter fuer
+# Skyboxen und Weltkacheln. Zwei Kategorien sind aber AUSGENOMMEN, weil ihr
+# Lizenznachweis lueckenlos ist und das Spiel ohne sie sichtbar aermer ist:
+#
+#   * Animationen — Quaternius Universal Animation Library, CC0 1.0. Die
+#     LICENSE-Datei liegt bei (`assets/animations/LICENSE`), das README des
+#     Archivs nennt Quaternius als Urheber. Ohne diese Clips laufen alle
+#     Figuren ueber AnimProcedural.
+#   * Texturen — 7 ambientCG-PBR-Sets, CC0 1.0, aus 2048 px auf 512 px
+#     gerechnet. Herkunft am 2026-12-01 gegen das Archiv nachgewiesen:
+#     mittlerer Kanalabstand 2.3-7.2 von 255 gegen die jeweilige
+#     2048-px-Originaldatei, also eindeutig daraus abgeleitet.
+#
+# Zusammen 5,2 MB in 25 Dateien. Die harten Grenzen stehen weiter: keine Datei
+# ueber 1 MB (test_repo_hygiene), keine Skyboxen, keine Chunk-GLBs.
+#
+# `.import`-Dateien bleiben IGNORIERT (Muster oben): Godot erzeugt sie beim
+# ersten Oeffnen neu, und sie enthalten maschinenabhaengige Pfade.
+!/assets/animations/**
+!/assets/textures/**
+!/assets/models/generated/**
+
+# --- Bildschirmfotos der Docs (Cycles-Renderings, reproduzierbar) ---------
+/docs/shots/
+
+# --- Schwere Daten / Rohdatensaetze --------------------------------------
+# LoD2-Rohdaten, OSM-Dumps, Textur-Atlanten und Audio-Streams bleiben lokal.
+/data_local/
+/assets_external/
+
+# --- Binaerformate: pauschal, egal wo sie landen -------------------------
+# Die Verzeichnismuster oben decken den Normalfall. Diese Liste ist der
+# Rueckfall, falls eine Datei woanders auftaucht (z. B. ein versehentlicher
+# Export nach /scripts oder /docs). `tests/test_repo_hygiene.gd` prueft sie.
+# Addons bleiben ausgenommen: deren Fonts/Beispiele gehoeren zum Quellcode.
+*.glb
+*.gltf
+*.fbx
+*.obj
+*.blend
+*.dae
+*.stl
+*.ply
+*.gml
+*.citygml
+*.las
+*.laz
+*.png
+*.jpg
+*.jpeg
+*.tga
+*.exr
+*.hdr
+*.ktx2
+*.dds
+*.psd
+*.tif
+*.wav
+*.mp3
+*.ogg
+*.flac
+*.mp4
+*.webm
+*.mkv
+*.xz
+*.whl
+*.zip
+*.7z
+*.rar
+*.tar
+*.gz
+*.exe
+*.apk
+*.dmg
+*.iso
+
+# Ausnahmen: die muessen getrackt bleiben.
+!addons/**/*.png
+!addons/**/*.ttf
+!addons/**/*.jpg
+!addons/**/*.svg
+!icon.svg
+!/tools/**/*.py
+# Ruecknahme der Pauschal-Sperre fuer die beiden belegten CC0-Kategorien
+# (Begruendung oben). Bewusst pfadgenau statt `!*.gltf`: eine Ausnahme fuer
+# eine Endung wuerde JEDE Datei dieses Typs freigeben, auch spaeter
+# hinzugefuegte Fremdassets ohne Nachweis.
+!/assets/animations/*.gltf
+!/assets/animations/*.bin
+!/assets/animations/LICENSE
+!/assets/textures/*.jpg
+!/assets/textures/*.png
+!/assets/textures/manifest.json
+!/assets/audio/*.ogg
+!/assets/audio/*.md
+!/assets/audio/ui/*.wav
+!/assets/audio/ui/LICENSE-CC0.txt
+!/assets/props/*.glb
+!/assets/props/colormap.png
+!/assets/props/Textures/*.png
+!/assets/props/street/*.glb
+!/assets/props/street/LICENSE-CC0.txt
+!/assets/props/survival/*.glb
+!/assets/props/survival/LICENSE-CC0.txt
+!/assets/props/loot/*.glb
+!/assets/props/loot/LICENSE-CC0.txt
+!/assets/props/interior/*.glb
+!/assets/props/interior/LICENSE-CC0.txt
+!/assets/props/city/*.glb
+!/assets/props/city/LICENSE-CC0.txt
+!/assets/props/quaternius/*.glb
+!/assets/props/quaternius/LICENSE-CC0.txt
+!/assets/props/poi/*.glb
+!/assets/props/poi/LICENSE-CC0.txt
+!/assets/props/sandbox/*.glb
+!/assets/props/sandbox/LICENSE-CC0.txt
+!/assets/props/vegetation/*.glb
+!/assets/props/vegetation/LICENSE-CC0.txt
+!/assets/props/brandenburg/*.glb
+!/assets/props/brandenburg/LICENSE-CC0.txt
+!/assets/props/kaykit/*.gltf
+!/assets/props/kaykit/*.bin
+!/assets/props/kaykit/*.png
+!/assets/props/kaykit/LICENSE-CC0.txt
+!/assets/vehicles/racing/*.glb
+!/assets/vehicles/racing/*.png
+!/assets/vehicles/racing/LICENSE-CC0.txt
+!/assets/vehicles/skate/*.glb
+!/assets/vehicles/skate/Textures/*.png
+!/assets/vehicles/skate/LICENSE-CC0.txt
+!/assets/vehicles/train/*.glb
+!/assets/vehicles/train/Textures/*.png
+!/assets/vehicles/train/LICENSE-CC0.txt
+!/assets/vehicles/cockpit/*.glb
+!/assets/vehicles/cockpit/LICENSE-CC0.txt
+!/assets/props/berlin_details/*.glb
+!/assets/props/berlin_details/LICENSE-CC0.txt
+!/assets/props/hand/*.glb
+!/assets/props/hand/LICENSE-CC0.txt
+!/assets/props/berlin_city/**
+!/assets/gore/*.glb
+!/assets/gore/LICENSE-CC0.txt
+
+# --- Ausnahmen: echte 3D-Modelle -----------------------------------------
+# MUESSEN nach den Binaerformat-Mustern stehen, sonst greifen sie nicht:
+# gitignore wertet von oben nach unten aus, die letzte Regel gewinnt.
+# Figuren (Scitizia), Fahrzeuge (Kenney Car Kit), Waffen (Kenney Weapon Pack)
+# — alle CC0, Lizenzdatei liegt im jeweiligen Ordner.
+!/assets/characters/**
+!/assets/vehicles/models/**
+!/assets/weapons/**
+!/assets/textures/shared/**
+!/assets/models/generated/**
+!/assets/models/animated/**
+
+# Import-Metadaten bleiben ueberall unter assets/ draussen (Projektregel oben),
+# auch innerhalb der Ausnahmen oben.
+/assets/**/*.import
+!*.gdshader
+
+# --- Python / OS ----------------------------------------------------------
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

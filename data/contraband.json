@@ -1,0 +1,78 @@
+{
+  "version": 1,
+  "note": "Illegale Beute & Schmuggelware fuer das Hehler-System (Getrennt von sauberem Geld).",
+  "items": [
+    {
+      "id": "stolen_phone",
+      "name": "Geklaute Smartphones",
+      "category": "loot",
+      "base_value_clean": 130,
+      "base_value_dirty": 180,
+      "weight": 1.5,
+      "heat_risk": 0.08
+    },
+    {
+      "id": "copper_cable",
+      "name": "Baustellen-Kupferkabel",
+      "category": "loot",
+      "base_value_clean": 95,
+      "base_value_dirty": 135,
+      "weight": 3.5,
+      "heat_risk": 0.05
+    },
+    {
+      "id": "car_parts",
+      "name": "Demontierte Autoteile",
+      "category": "smuggle",
+      "base_value_clean": 210,
+      "base_value_dirty": 290,
+      "weight": 4.5,
+      "heat_risk": 0.14
+    },
+    {
+      "id": "watch_luxury",
+      "name": "Schmuck & Luxusuhr",
+      "category": "loot",
+      "base_value_clean": 260,
+      "base_value_dirty": 340,
+      "weight": 0.6,
+      "heat_risk": 0.16
+    },
+    {
+      "id": "club_cashbox",
+      "name": "Gepluenderte Clubkasse",
+      "category": "loot",
+      "base_value_clean": 310,
+      "base_value_dirty": 410,
+      "weight": 2.5,
+      "heat_risk": 0.22
+    },
+    {
+      "id": "weed_brick",
+      "name": "Päckchen Gras (Park-Ware)",
+      "category": "drug_pack",
+      "base_value_clean": 160,
+      "base_value_dirty": 225,
+      "weight": 1.2,
+      "heat_risk": 0.18
+    },
+    {
+      "id": "coke_brick",
+      "name": "Abgepacktes Koks-Paket",
+      "category": "drug_pack",
+      "base_value_clean": 360,
+      "base_value_dirty": 500,
+      "weight": 1.0,
+      "heat_risk": 0.30
+    },
+    {
+      "id": "weapons_crate",
+      "name": "Schmuggelkiste (Teile)",
+      "category": "smuggle",
+      "base_value_clean": 420,
+      "base_value_dirty": 560,
+      "weight": 6.0,
+      "heat_risk": 0.32
+    }
+  ]
+}
