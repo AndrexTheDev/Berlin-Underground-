@@ -307,6 +307,42 @@ func test_batch6_skyline_beacons_transit_taillights_and_police_lightbar() -> voi
 		"Dach-Blaulicht leuchtet bei aktiver Sirene hell")
 
 
+func test_batch7_weather_precip_club_neon_and_bullet_tracer() -> void:
+	assert_true(ResourceLoader.exists("res://shaders/weather_precip.gdshader"),
+		"Niederschlags-Shader existiert")
+	assert_true(ResourceLoader.exists("res://shaders/club_neon.gdshader"),
+		"Club-Neon-Shader existiert")
+
+	var ws := WeatherSystem.new()
+	ws.automatic = false
+	ws.force_multimesh_precip = true
+	add_child_autofree(ws)
+	var sheet := ws.get_node_or_null("WeatherPrecipSheet") as MultiMeshInstance3D
+	assert_not_null(sheet, "Compatibility-Niederschlags-MultiMesh vorhanden")
+	assert_false(sheet.visible, "Bei klarem Wetter ist Niederschlag ausgeblendet")
+	ws.apply_kind("storm", false)
+	assert_true(sheet.visible, "Bei Sturm wird Niederschlags-MultiMesh aktiv")
+	assert_true(sheet.material_override is ShaderMaterial, "Niederschlag nutzt ShaderMaterial")
+
+	var nl := NightlifeBuilder.new()
+	add_child_autofree(nl)
+	nl.build()
+	var bar_signs := nl.find_children("BarNeonSign", "MeshInstance3D", true, false)
+	assert_gt(bar_signs.size(), 0, "Partymeilen-Bars tragen pulsierende BarNeonSign-Leuchten")
+	assert_true((bar_signs[0] as MeshInstance3D).material_override is ShaderMaterial,
+		"Club-/Bar-Neon nutzt 128-BPM-ShaderMaterial")
+
+	var tr_host := Node3D.new()
+	add_child_autofree(tr_host)
+	var shooter := Node3D.new()
+	tr_host.add_child(shooter)
+	PlayerCombatHelper.spawn_bullet_tracer(shooter, Vector3.ZERO, Vector3(0.0, 0.0, -24.0), false)
+	var tracer := tr_host.get_node_or_null("BulletTracer") as MeshInstance3D
+	assert_not_null(tracer, "Schuss erzeugt Leuchtspur-Tracer im Baum")
+	assert_almost_eq(tracer.scale.z, 24.0, 0.1, "Tracer-Laenge entspricht Schussdistanz")
+
+
+
 
 
 

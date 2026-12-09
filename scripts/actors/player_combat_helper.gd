@@ -451,3 +451,48 @@ static func apply_player_hit_zone(info: Dictionary, armor: float, player_y: floa
 		zone = "arm"
 	GameState.body_status.apply_hit_zone(zone, raw_dmg, armor)
 
+
+static var _tracer_mesh: BoxMesh = null
+static var _tracer_mat: StandardMaterial3D = null
+static var _tracer_sil_mat: StandardMaterial3D = null
+
+
+static func spawn_bullet_tracer(owner_node: Node3D, from: Vector3, to: Vector3,
+		is_silenced: bool = false) -> void:
+	if owner_node == null or not owner_node.is_inside_tree():
+		return
+	var dist: float = from.distance_to(to)
+	if dist < 0.35:
+		return
+	var host: Node = owner_node.get_parent() if owner_node.get_parent() != null else owner_node
+	if _tracer_mesh == null:
+		_tracer_mesh = BoxMesh.new()
+		_tracer_mesh.size = Vector3(0.015, 0.015, 1.0)
+	if _tracer_mat == null:
+		_tracer_mat = _make_tracer_mat(Color(1.0, 0.88, 0.46), Color(1.0, 0.78, 0.28), 3.6)
+	if _tracer_sil_mat == null:
+		_tracer_sil_mat = _make_tracer_mat(Color(0.70, 0.92, 1.0), Color(0.55, 0.86, 1.0), 2.4)
+	var mi := MeshInstance3D.new()
+	mi.name = "BulletTracer"
+	mi.mesh = _tracer_mesh
+	mi.material_override = _tracer_sil_mat if is_silenced else _tracer_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	host.add_child(mi)
+	mi.global_position = (from + to) * 0.5
+	var dir_v: Vector3 = (to - from).normalized()
+	var up_v: Vector3 = Vector3.RIGHT if absf(dir_v.dot(Vector3.UP)) > 0.98 else Vector3.UP
+	mi.look_at(to, up_v)
+	mi.scale = Vector3(1.0, 1.0, clampf(dist, 0.4, 95.0))
+	var tw := mi.create_tween()
+	tw.tween_property(mi, "scale:x", 0.05, 0.065)
+	tw.parallel().tween_property(mi, "scale:y", 0.05, 0.065)
+	tw.tween_callback(mi.queue_free)
+static func _make_tracer_mat(col: Color, emit: Color, energy: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.emission_enabled = true
+	m.emission = emit
+	m.emission_energy_multiplier = energy
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return m
+

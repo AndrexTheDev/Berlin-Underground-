@@ -50,6 +50,9 @@ var _hold_left: float = 0.0
 var _rain: GPUParticles3D = null
 var _snow: GPUParticles3D = null
 var _splashes: GPUParticles3D = null
+var _precip_mm: MultiMeshInstance3D = null
+var _precip_mat: ShaderMaterial = null
+var force_multimesh_precip: bool = false
 var _target: Node3D = null
 var _flash_light: DirectionalLight3D = null
 var _flash_energy: float = 0.0
@@ -154,6 +157,7 @@ func apply_kind(next: String, announce: bool = true) -> void:
 			wind_vector = Vector3(1.1, 0.0, 0.6)
 	if not rain_on and next != "snow":
 		wind_vector = Vector3(0.4, 0.0, 0.15)
+	_sync_precip_multimesh(next)
 	_apply_targets(next)
 	_apply_fog_instant_if_headless()
 	_sync_rain_audio(next)
@@ -323,9 +327,9 @@ func _roll_next() -> void:
 
 
 func _build_emitters() -> void:
-	_rain = _make_emitter("Rain", _rain_mesh(), _rain_material(), 600)
-	_snow = _make_emitter("Snow", _snow_mesh(), _snow_material(), 400)
-	_splashes = _make_emitter("RainSplashes", _splash_mesh(), _splash_material(), 180)
+	_rain = _make_emitter("Rain", _box_mesh(Vector3(0.012, 0.35, 0.012)), _mat_color(Color(0.72, 0.78, 0.86, 0.45)), 600)
+	_snow = _make_emitter("Snow", _box_mesh(Vector3(0.045, 0.045, 0.045)), _mat_color(Color(0.94, 0.95, 0.98, 0.85)), 400)
+	_splashes = _make_emitter("RainSplashes", _box_mesh(Vector3(0.06, 0.015, 0.06)), _mat_color(Color(0.78, 0.84, 0.92, 0.42)), 180)
 	_splashes.position = Vector3(0.0, 0.3, 0.0)
 	_splashes.lifetime = 0.28
 	var spm := _splashes.process_material as ParticleProcessMaterial
@@ -336,6 +340,73 @@ func _build_emitters() -> void:
 		spm.gravity = Vector3(0.0, -9.8, 0.0)
 		spm.initial_velocity_min = 1.6
 		spm.initial_velocity_max = 2.8
+	_build_precip_multimesh()
+
+
+static func _box_mesh(sz: Vector3) -> BoxMesh:
+	var m := BoxMesh.new()
+	m.size = sz
+	return m
+
+
+static func _mat_color(col: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	return m
+
+
+func _should_use_precip_sheet() -> bool:
+	if force_multimesh_precip:
+		return true
+	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
+
+func _build_precip_multimesh() -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.024, 0.44)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = quad
+	mm.instance_count = 160
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value ^ 0x517cc
+	for i: int in 160:
+		var rx: float = rng.randf_range(-16.0, 16.0)
+		var rz: float = rng.randf_range(-16.0, 16.0)
+		var yaw: float = rng.randf_range(0.0, PI)
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY.rotated(Vector3.UP, yaw), Vector3(rx, -4.0, rz)))
+		mm.set_instance_custom_data(i, Color(rng.randf(), rng.randf(), 0.0, 1.0))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "WeatherPrecipSheet"
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.visible = false
+	if ResourceLoader.exists("res://shaders/weather_precip.gdshader"):
+		var sh: Shader = load("res://shaders/weather_precip.gdshader") as Shader
+		if sh != null:
+			_precip_mat = ShaderMaterial.new()
+			_precip_mat.shader = sh
+			mmi.material_override = _precip_mat
+	add_child(mmi)
+	_precip_mm = mmi
+
+
+func _sync_precip_multimesh(next: String) -> void:
+	if _precip_mm == null or not is_instance_valid(_precip_mm):
+		return
+	var active: bool = next in ["drizzle", "rain", "storm", "snow"]
+	_precip_mm.visible = active and _should_use_precip_sheet()
+	if _precip_mat != null and active:
+		var snow: bool = next == "snow"
+		var spd: float = 2.6 if snow else (21.0 if next == "storm" else (16.0 if next == "rain" else 11.5))
+		var alpha: float = 0.72 if snow else (0.58 if next == "storm" else (0.44 if next == "rain" else 0.28))
+		var col := Vector3(0.94, 0.96, 0.99) if snow else Vector3(0.75, 0.82, 0.90)
+		_precip_mat.set_shader_parameter(&"wind_xz", Vector2(wind_vector.x, wind_vector.z))
+		_precip_mat.set_shader_parameter(&"fall_speed", spd)
+		_precip_mat.set_shader_parameter(&"is_snow", 1.0 if snow else 0.0)
+		_precip_mat.set_shader_parameter(&"precip_alpha", alpha)
+		_precip_mat.set_shader_parameter(&"precip_color", col)
 
 
 func _build_lightning_and_audio() -> void:
@@ -386,42 +457,6 @@ func _make_emitter(label: String, mesh: Mesh, material: Material,
 	node.position = Vector3(0.0, AREA_Y * 0.5, 0.0)
 	add_child(node)
 	return node
-
-
-func _rain_mesh() -> Mesh:
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.012, 0.35, 0.012)
-	return mesh
-
-
-func _rain_material() -> Material:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.72, 0.78, 0.86, 0.45)
-	return mat
-
-
-func _snow_mesh() -> Mesh:
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.045, 0.045, 0.045)
-	return mesh
-
-
-func _snow_material() -> Material:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.94, 0.95, 0.98, 0.85)
-	return mat
-
-
-func _splash_mesh() -> Mesh:
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.06, 0.015, 0.06)
-	return mesh
-
-
-func _splash_material() -> Material:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.78, 0.84, 0.92, 0.42)
-	return mat
 
 
 func _process_follow() -> void:

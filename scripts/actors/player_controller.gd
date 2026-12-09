@@ -1152,6 +1152,10 @@ func _execute_firearm_shot(weapon: Dictionary) -> void:
 		if GameState.wanted_level <= wanted_before:
 			GameState.escalate_wanted(1)
 	_shoot_ray.force_raycast_update()
+	var muzzle_p: Vector3 = _muzzle_mesh.global_position if _muzzle_mesh != null else camera.global_position
+	var aim_fwd: Vector3 = (-_shoot_ray.global_transform.basis.z).normalized()
+	var end_p: Vector3 = _shoot_ray.get_collision_point() if _shoot_ray.is_colliding() else (muzzle_p + aim_fwd * 52.0)
+	PlayerCombatHelper.spawn_bullet_tracer(self, muzzle_p, end_p, has_sil)
 	if not _shoot_ray.is_colliding():
 		return
 	var point: Vector3 = _shoot_ray.get_collision_point()
@@ -1215,13 +1219,7 @@ func _execute_firearm_shot(weapon: Dictionary) -> void:
 		(collider as RigidBody3D).apply_impulse(dir * float(weapon["damage"]) * 0.6, point - (collider as Node3D).global_position)
 
 
-## Einschlagmarke an der getroffenen Flaeche.
-##
-## Vorher erzeugte ein Schuss auf eine Fassade NICHTS — kein Marker, kein
-## Staub, kein Geraeusch ausser dem Schuss selbst. Der Spieler konnte nicht
-## erkennen, wo er getroffen hat. Der Marker laeuft ueber den vorhandenen
-## Decal-Pool (Ring-Buffer, fester Speicher, kein Node-Wachstum).
-## Auf einem NPC/Prop ist der Bluteffekt zustaendig, dort kein Marker.
+## Einschlagmarke & Muendungsblitz (Decal-Ring-Buffer).
 func _trigger_muzzle_flash() -> void:
 	_muzzle_timer = 0.055
 	if _muzzle_light != null:

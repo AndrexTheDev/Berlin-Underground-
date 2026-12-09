@@ -289,18 +289,39 @@ func _build_sign(body: StaticBody3D, venue: Dictionary, size: Vector3,
 		_height: float) -> void:
 	var color := _venue_color(venue)
 	var sign_mesh := MeshInstance3D.new()
+	sign_mesh.name = "ClubNeonSign"
 	sign_mesh.mesh = SharedMaterials.load_glb_array_mesh(
 		"res://assets/models/generated/buildings/wall_box_uv01.glb",
 		"", Vector3(minf(size.x * 0.8, 9.0), 1.1, 0.18), false, false, true)
 	sign_mesh.position = Vector3(0, _door_height() + 1.1, size.z * 0.5 + 0.1)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.emission_enabled = true
-	mat.emission = color
-	mat.emission_energy_multiplier = 2.2
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sign_mesh.material_override = mat
+	sign_mesh.material_override = _club_neon_mat(color, color.h * TAU)
 	body.add_child(sign_mesh)
+
+
+static func _club_neon_mat(color: Color, phase: float = 0.0) -> Material:
+	var key: String = "neon_%s_%.2f" % [color.to_html(), phase]
+	if _mats.has(key):
+		return _mats[key] as Material
+	var mat: Material = null
+	if ResourceLoader.exists("res://shaders/club_neon.gdshader"):
+		var sh: Shader = load("res://shaders/club_neon.gdshader") as Shader
+		if sh != null:
+			var sm := ShaderMaterial.new()
+			sm.shader = sh
+			sm.set_shader_parameter(&"neon_color", Vector3(color.r, color.g, color.b))
+			sm.set_shader_parameter(&"bpm", 128.0)
+			sm.set_shader_parameter(&"phase_offset", phase)
+			mat = sm
+	if mat == null:
+		var fb := StandardMaterial3D.new()
+		fb.albedo_color = color
+		fb.emission_enabled = true
+		fb.emission = color
+		fb.emission_energy_multiplier = 2.2
+		fb.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat = fb
+	_mats[key] = mat
+	return mat
 
 
 ## Eingangslicht: zwei Strahler links und rechts der Tür, warm, plus eine
@@ -400,8 +421,18 @@ func _build_party_area(venue: Dictionary) -> void:
 			"res://assets/props/berlin_details/beer_tap.glb",
 			Vector3(0.0, 1.0, -size.z * 0.5 - 0.42), Vector3.ZERO, Vector3.ONE)
 		if build_lights:
+			var neon_col := _random_neon_color(i)
+			var bar_sign := MeshInstance3D.new()
+			bar_sign.name = "BarNeonSign"
+			bar_sign.mesh = SharedMaterials.load_glb_array_mesh(
+				"res://assets/models/generated/buildings/wall_box_uv01.glb",
+				"", Vector3(2.8, 0.44, 0.14), false, false, true)
+			bar_sign.position = Vector3(0.0, size.y - 0.65, -size.z * 0.5 - 0.16)
+			bar_sign.material_override = _club_neon_mat(neon_col, float(i) * 0.85)
+			bar_sign.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			bar.add_child(bar_sign)
 			var neon := OmniLight3D.new()
-			neon.light_color = _random_neon_color(i)
+			neon.light_color = neon_col
 			neon.light_energy = 1.8
 			neon.omni_range = 7.0
 			neon.position = Vector3(0, 2.8, -size.z * 0.5 + 0.5)
