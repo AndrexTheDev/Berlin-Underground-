@@ -64,8 +64,9 @@ BPY="env LD_LIBRARY_PATH=build/toolchain/bpy/stubs build/toolchain/bpy/venv/bin/
 # 1) PBR-Texturen ZUERST (albedo + normal + manifest.json)
 $BPY tools/blender_bake_textures.py -- --out assets/textures
 
-# 2) Spiel-Assets über bpy: Props, Gibs, Fahrzeuge, Hero, Skyline
+# 2) Spiel-Assets über bpy: Props, Gibs, Fahrzeuge, Hero, Skyline + HL2-Detail-Assets
 $BPY tools/blender_export.py -- --mode all --out assets
+tools/blender/run_bpy.sh tools/blender/build_hl2_assets.py
 
 # 3) 100 GLB-Chunks (inkl. LoD2, Spree, Brücken) — ~20 s
 #    MUSS NACH 1) LAUFEN: die Chunks lesen assets/textures/manifest.json ein.

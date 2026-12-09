@@ -10,8 +10,11 @@ extends Node3D
 signal surf_started(line_name: String)
 signal surf_ended(distance_m: float)
 
+const TRAM_MODEL: String = "res://assets/vehicles/train/train-tram-modern.glb"
 const CAB_MODEL: String = "res://assets/vehicles/train/train-electric-city-a.glb"
 const MID_MODEL: String = "res://assets/vehicles/train/train-electric-city-b.glb"
+const TRACK_MODEL: String = "res://assets/vehicles/train/railroad-straight.glb"
+const PILLAR_MODEL: String = "res://assets/props/berlin_city/city_roads/bridge-pillar-wide.glb"
 const TEX_PATH: String = "res://assets/vehicles/train/Textures/colormap.png"
 
 const SCALE_SBAHN: float = 2.65
@@ -24,8 +27,11 @@ var current_speed_kmh: float = 0.0
 var total_surf_distance: float = 0.0
 
 var _trains: Array[Dictionary] = []
+var _tram_scene: PackedScene = null
 var _cab_scene: PackedScene = null
 var _mid_scene: PackedScene = null
+var _track_scene: PackedScene = null
+var _pillar_scene: PackedScene = null
 var _tex: Texture2D = null
 var _active_train_idx: int = -1
 var _last_car_pos: Vector3 = Vector3.ZERO
@@ -36,10 +42,16 @@ func setup(p: Node3D) -> void:
 	player = p
 	name = "TrainSurfSystem"
 	add_to_group(&"train_surf_system")
+	if ResourceLoader.exists(TRAM_MODEL):
+		_tram_scene = load(TRAM_MODEL) as PackedScene
 	if ResourceLoader.exists(CAB_MODEL):
 		_cab_scene = load(CAB_MODEL) as PackedScene
 	if ResourceLoader.exists(MID_MODEL):
 		_mid_scene = load(MID_MODEL) as PackedScene
+	if ResourceLoader.exists(TRACK_MODEL):
+		_track_scene = load(TRACK_MODEL) as PackedScene
+	if ResourceLoader.exists(PILLAR_MODEL):
+		_pillar_scene = load(PILLAR_MODEL) as PackedScene
 	if ResourceLoader.exists(TEX_PATH):
 		_tex = load(TEX_PATH) as Texture2D
 	_build_routes()
@@ -111,6 +123,15 @@ func _spawn_track_visuals(pts: PackedVector3Array, elevated: bool) -> void:
 			var steps: int = maxi(int(len_m / 28.0), 1)
 			for s: int in steps:
 				var pt: Vector3 = a.lerp(b, float(s) / float(steps))
+				if _pillar_scene != null:
+					var pil_inst: Node3D = _pillar_scene.instantiate() as Node3D
+					if pil_inst != null:
+						pil_inst.position = Vector3(pt.x, 0.0, pt.z)
+						pil_inst.scale = Vector3(8.5, maxf((pt.y - 0.55) / 0.5, 1.0), 8.5)
+						for pmi: MeshInstance3D in pil_inst.find_children("*", "MeshInstance3D", true, false):
+							pmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						add_child(pil_inst)
+						continue
 				var pil := MeshInstance3D.new()
 				var pbox := BoxMesh.new()
 				pbox.size = Vector3(1.4, pt.y, 1.4)
@@ -118,6 +139,21 @@ func _spawn_track_visuals(pts: PackedVector3Array, elevated: bool) -> void:
 				pil.material_override = pillar_mat
 				pil.position = Vector3(pt.x, pt.y * 0.5 - 0.3, pt.z)
 				add_child(pil)
+		if _track_scene != null:
+			var t_steps: int = maxi(int(len_m / 12.0), 1)
+			var seg_step: float = len_m / float(t_steps)
+			var dir_seg: Vector3 = span.normalized()
+			var look_dir: Vector3 = dir_seg if absf(dir_seg.dot(Vector3.UP)) < 0.98 else Vector3.FORWARD
+			for ts: int in t_steps:
+				var t_inst: Node3D = _track_scene.instantiate() as Node3D
+				if t_inst != null:
+					var tp: Vector3 = a.lerp(b, float(ts) / float(t_steps))
+					var t_pos: Vector3 = tp + Vector3(0.0, -0.05 if elevated else 0.01, 0.0)
+					t_inst.look_at_from_position(t_pos, t_pos - look_dir, Vector3.UP)
+					t_inst.scale = Vector3(2.2 if elevated else 1.85, 1.0, seg_step / 4.0)
+					for tmi: MeshInstance3D in t_inst.find_children("*", "MeshInstance3D", true, false):
+						tmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					add_child(t_inst)
 
 
 func _spawn_boarding_platform(pos: Vector3, title: String) -> void:
@@ -209,17 +245,19 @@ func _spawn_train(line_name: String, pts: PackedVector3Array, car_count: int,
 	var root := Node3D.new()
 	root.name = "SurfTrain_" + line_name.replace(" ", "_")
 	add_child(root)
-	var car_spacing: float = 2.75 * scale_f
-	var roof_y: float = 1.66 * scale_f
+	var car_spacing: float = (2.82 if not elevated else 2.75) * scale_f
+	var roof_y: float = (2.10 if not elevated else 2.02) * scale_f
 	var cars: Array[Node3D] = []
 	for ci: int in car_count:
 		var car := Node3D.new()
 		car.name = "Car_%d" % ci
-		var ps: PackedScene = _cab_scene if (ci == 0 or ci == car_count - 1) else _mid_scene
+		var ps: PackedScene = _tram_scene if (not elevated and _tram_scene != null) else (
+			_cab_scene if (ci == 0 or ci == car_count - 1) else _mid_scene)
 		if ps != null:
 			var vis: Node3D = ps.instantiate() as Node3D
 			if vis != null:
 				vis.scale = Vector3.ONE * scale_f
+				vis.position.y = 0.36 * scale_f
 				_tint_train_model(vis, accent)
 				AssetStyleHarmonizer.harmonize_tree(vis, 0.65)
 				car.add_child(vis)

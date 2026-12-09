@@ -91,8 +91,8 @@ static func roughness(set_name: String) -> Texture2D:
 	return texture(set_name, "roughness")
 
 
-## Setzt die drei Karten auf ein StandardMaterial3D. Karten, die fehlen,
-## bleiben unveraendert — so bleibt ein halb vorhandenes Set brauchbar.
+## Setzt die drei Karten auf ein StandardMaterial3D sowie optionale HL2-Mikro-Details.
+## Karten, die fehlen, bleiben unveraendert — so bleibt ein halb vorhandenes Set brauchbar.
 static func apply(mat: StandardMaterial3D, set_name: String,
 		scale: float = 1.0) -> bool:
 	var a: Texture2D = albedo(set_name)
@@ -115,7 +115,38 @@ static func apply(mat: StandardMaterial3D, set_name: String,
 	if scale != 1.0:
 		mat.uv1_scale = Vector3(mat.uv1_scale.x * scale, mat.uv1_scale.y * scale,
 			mat.uv1_scale.z)
+	apply_detail(mat)
 	return true
+
+
+## Laedt die prozeduralen HL2-Mikrodetail-Karten (`detail_micro_albedo/normal.png`)
+## und koppelt sie ueber Godot-Detail-Layer auf Naeherungsdistanz.
+static func apply_detail(mat: StandardMaterial3D) -> void:
+	if mat == null:
+		return
+	var da: Texture2D = _png_texture("detail_micro_albedo")
+	var dn: Texture2D = _png_texture("detail_micro_normal")
+	if da == null and dn == null:
+		return
+	mat.detail_enabled = true
+	mat.detail_uv_layer = BaseMaterial3D.DETAIL_UV_1
+	mat.detail_blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	if da != null:
+		mat.detail_albedo = da
+	if dn != null:
+		mat.detail_normal = dn
+
+
+static func _png_texture(base_name: String) -> Texture2D:
+	var key: String = "png_%s" % base_name
+	if _cache.has(key):
+		return _cache[key]
+	var path: String = "%s/%s.png" % [DIR, base_name]
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = load(path) as Texture2D
+	_cache[key] = tex
+	return tex
 
 
 ## Nur fuer Tests: Zwischenspeicher leeren.

@@ -597,3 +597,20 @@ Alle 12 GLBs liegen optional im lokalen Asset-Pfad; ohne Asset-Ordner fallen `Pl
 | `BreakableGlassCustom` (`breakable_glass_custom.gd`, `plugin.gd`, `plugin.cfg`, `icon.svg`) | `addons/BreakableGlassCustom/` (14 KB, Code + Icon) | `Stand43/godot_breakable_glass_custom` | **MIT** (`addons/BreakableGlassCustom/LICENSE`) |
 | Kenney Car Kit 3.1 Debris & Stahlfelgen (`debris-tire.glb`, `debris-door-window.glb`, `debris-door.glb`, `wheel-dark.glb`) | `assets/vehicles/models/` (< 42 KB je Datei) | `Arslan12216775/kenney_car-kit` | **CC0-1.0** (`assets/vehicles/models/LICENSE-CC0.txt`) |
 | Ratenunabhaengige Exponential-Kameraglaettung (`damp` / `damp_vec3` / `damp_angle`) | `scripts/actors/player_camera_rig.gd` | `gamespice-platform/camera` (`gs_camera_smoothing.gd`) | **MIT** |
+
+---
+
+## 9. HL2-Grafikpipeline, Decal-Addon & Berliner/Hand-Detail-GLBs (2026-12-09)
+
+| Komponente | Pfad | Quelle | Lizenz |
+|---|---|---|---|
+| `Godot-Compatibility-Decal-Node` (`DecalCompatibility`, `DecalInstanceCompatibility`, `decal.gdshader`, `decal_instance.gdshader`) | `addons/decal_compatibility/` (63 KB, 14 Dateien) | `antzGames/Godot-Compatibility-Decal-Node` | **MIT** (`addons/decal_compatibility/LICENSE`) |
+| Berliner Stadt-/Interieur-Erweiterung (7 Pack-Unterordner mit isolierten Texturen: `blaster`, `city_industrial`, `city_roads`, `food`, `mini_market`, `retro_urban`, `quaternius_detail`) | `assets/props/berlin_city/` (~700 KB Quelldaten) | `shorepine/kenney` (Kenney CC0 Kits) & `trebeljahr/quaternius-showcase` (Quaternius Urban/Interior) | **CC0-1.0** (`LICENSE-CC0*` je Unterordner) |
+| Kenney Train Kit Erweiterung (`+11` GLBs inkl. `train-tram-{classic,modern}`, `train-electric-{double,subway}-{a..c}`, `train-electric-city-c`, `railroad-straight`, `track-detailed`) | `assets/vehicles/train/` (+`Textures/colormap.png`) | `shorepine/kenney` | **CC0-1.0** (`assets/vehicles/train/LICENSE-CC0.txt`) |
+| Poly Haven Berlin Potsdamer Platz 360°-HDRI (`potsdamer_platz_1k.hdr`, gitignored, reproduzierbar via `tools/asset_fetch.py --targets potsdamer_hdri`) | `assets/skyboxes/potsdamer_platz_1k.hdr` | Poly Haven über `trebeljahr/quaternius-showcase` | **CC0-1.0** |
+| Blender-Fahrzeug- & Cockpit-GLBs (`police_helicopter.glb`, `bvg_doubledecker.glb`, 6 Cockpit-GLBs: `steering_wheel`, `moto_handlebar`, `car_seat`, `gear_shifter`, `rear_mirror`, `dash_cluster`) | `assets/vehicles/models/`, `assets/vehicles/cockpit/` (180 KB) | Eigenbau via `tools/blender/build_hl2_assets.py` (`bpy 4.5.9`) | **CC0-1.0** (`LICENSE-CC0.txt`) |
+| Blender-Berliner-Stadt- & Wahrzeichen-GLBs (17 GLBs: `spike_strip`, `toolgun`, `litfass_pillar`, `utility_cabinet`, `bvg_stop_pole`, `bollard_berlin`, `swing_frame`, `slide_chute`, `carousel_wheel`, `seesaw_beam`, `dj_booth`, `pa_speaker`, `beer_tap`, `skate_ramp`, `berlin_wall`, `fernsehturm_hi`, `treehouse_cabin`) | `assets/props/berlin_details/` (648 KB) | Eigenbau via `tools/blender/build_hl2_assets.py` (`bpy 4.5.9`) | **CC0-1.0** (`LICENSE-CC0.txt`) |
+| Blender-Hand-Props & Bekleidung (21 GLBs: 16 Hand-Requisiten + `cap`, `beanie`, `sunglasses`, `ski_mask`, `tactical_vest`) | `assets/props/hand/` (396 KB) | Eigenbau via `tools/blender/build_hl2_assets.py` (`bpy 4.5.9`) | **CC0-1.0** (`LICENSE-CC0.txt`) |
+| Blender-Gore-Organe (`organ_heart.glb`, `organ_ribs.glb`, `limb_stump_cap.glb`) | `assets/gore/` (+50 KB) | Eigenbau via `tools/blender/build_hl2_assets.py` (`bpy 4.5.9`) | **CC0-1.0** |
+| HL2-Mikro-Detail- & Einschuss-/Blut-Decal-PNGs (`detail_micro_albedo.png`, `detail_micro_normal.png`, `decal_bullet_hole.png`, `decal_blood_splat.png`) | `assets/textures/` (`animations + textures` = 4,68 MB < 5,72 MB Budget) | Eigenbau via `tools/blender/build_hl2_assets.py` | **CC0-1.0** |
+

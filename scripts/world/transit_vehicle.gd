@@ -56,10 +56,13 @@ var _dest_labels: Array[Label3D] = []
 var _collider_body: StaticBody3D = null
 var _glass_panes: Array[DestructibleGlassPane] = []
 var _interior_root: Node3D = null
+var _exterior_model: Node3D = null
 var _rng := RandomNumberGenerator.new()
 var _announce_cooldown: float = 0.0
 
 static var _shared_mats: Dictionary = {}
+static var _glb_cache: Dictionary = {}
+static var _train_tex: Texture2D = null
 
 
 func setup(cfg: Dictionary) -> void:
@@ -163,19 +166,23 @@ func _build_vehicle_mesh() -> void:
 	var h: float = body_size.y
 	var l: float = body_size.z
 
-	# Bodenplatte & Unterbau
-	_add_box("Floor", Vector3(w, 0.26, l), Vector3(0.0, 0.42, 0.0), floor_mat)
-	_add_box("Skirt", Vector3(w * 0.98, 0.68, l), Vector3(0.0, 0.88, 0.0), stripe_mat)
-	# Dach + Oberdeck-Streifen
-	_add_box("Roof", Vector3(w, 0.24, l), Vector3(0.0, h - 0.12, 0.0), main_mat)
-	if kind == Kind.BUS or kind == Kind.REGIO:
-		_add_box("UpperBand", Vector3(w * 0.98, 0.56, l * 0.98), Vector3(0.0, h - 0.50, 0.0), main_mat)
-	# Front & Heck
-	_add_box("FrontLower", Vector3(w, h * 0.42, 0.34), Vector3(0.0, h * 0.25, -l * 0.5 + 0.17), main_mat)
-	_add_box("BackWall", Vector3(w, h * 0.86, 0.34), Vector3(0.0, h * 0.48, l * 0.5 - 0.17), main_mat)
-	# Seitenwaende unterhalb der Fenster + zerstoerbare Panoramascheiben
-	_add_box("LeftWallLow", Vector3(0.14, h * 0.28, l - 0.6), Vector3(-w * 0.5 + 0.07, 1.18, 0.0), main_mat)
-	_add_box("RightWallLow", Vector3(0.14, h * 0.28, l - 2.6), Vector3(w * 0.5 - 0.07, 1.18, -0.6), main_mat)
+	var built_glb: bool = _build_exterior_glb(w, h, l, cinfo["main"] as Color, cinfo["stripe"] as Color)
+	if not built_glb:
+		# Bodenplatte & Unterbau (Fallback)
+		_add_box("Floor", Vector3(w, 0.26, l), Vector3(0.0, 0.42, 0.0), floor_mat)
+		_add_box("Skirt", Vector3(w * 0.98, 0.68, l), Vector3(0.0, 0.88, 0.0), stripe_mat)
+		# Dach + Oberdeck-Streifen
+		_add_box("Roof", Vector3(w, 0.24, l), Vector3(0.0, h - 0.12, 0.0), main_mat)
+		if kind == Kind.BUS or kind == Kind.REGIO:
+			_add_box("UpperBand", Vector3(w * 0.98, 0.56, l * 0.98), Vector3(0.0, h - 0.50, 0.0), main_mat)
+		# Front & Heck
+		_add_box("FrontLower", Vector3(w, h * 0.42, 0.34), Vector3(0.0, h * 0.25, -l * 0.5 + 0.17), main_mat)
+		_add_box("BackWall", Vector3(w, h * 0.86, 0.34), Vector3(0.0, h * 0.48, l * 0.5 - 0.17), main_mat)
+		# Seitenwaende unterhalb der Fenster
+		_add_box("LeftWallLow", Vector3(0.14, h * 0.28, l - 0.6), Vector3(-w * 0.5 + 0.07, 1.18, 0.0), main_mat)
+		_add_box("RightWallLow", Vector3(0.14, h * 0.28, l - 2.6), Vector3(w * 0.5 - 0.07, 1.18, -0.6), main_mat)
+
+	# Zerstoerbare Panoramascheiben
 	_add_transit_glass("GlassLeft", Vector2(l - 0.8, h * 0.44), Vector3(-w * 0.5 + 0.05, h * 0.62, 0.0), Vector3(0, -PI * 0.5, 0))
 	_add_transit_glass("GlassRight", Vector2(l - 2.8, h * 0.44), Vector3(w * 0.5 - 0.05, h * 0.62, -0.6), Vector3(0, PI * 0.5, 0))
 	_add_transit_glass("Windshield", Vector2(w * 0.90, h * 0.38), Vector3(0.0, h * 0.64, -l * 0.5 + 0.08), Vector3.ZERO)
@@ -295,16 +302,28 @@ func _build_transit_interior(w: float, h: float, l: float,
 
 	if kind == Kind.BUS:
 		# Grosses Bus-Lenkrad + Fahrschein-Drucker
-		var wheel_mi := MeshInstance3D.new()
-		wheel_mi.name = "BusSteeringWheel"
-		var tor := TorusMesh.new()
-		tor.inner_radius = 0.18
-		tor.outer_radius = 0.23
-		wheel_mi.mesh = tor
-		wheel_mi.position = Vector3(-0.35, 1.48, front_z + 0.24)
-		wheel_mi.rotation = Vector3(deg_to_rad(28.0), 0.0, 0.0)
-		wheel_mi.material_override = dark_mat
-		_interior_root.add_child(wheel_mi)
+		var sw_scene: PackedScene = _load_scene("res://assets/vehicles/cockpit/steering_wheel.glb")
+		if sw_scene != null:
+			var sw_inst: Node3D = sw_scene.instantiate() as Node3D
+			if sw_inst != null:
+				sw_inst.name = "BusSteeringWheel"
+				sw_inst.position = Vector3(-0.35, 1.48, front_z + 0.24)
+				sw_inst.rotation = Vector3(deg_to_rad(28.0), 0.0, 0.0)
+				sw_inst.scale = Vector3.ONE * 1.18
+				for mi: MeshInstance3D in sw_inst.find_children("*", "MeshInstance3D", true, false):
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_interior_root.add_child(sw_inst)
+		if _interior_root.get_node_or_null("BusSteeringWheel") == null:
+			var wheel_mi := MeshInstance3D.new()
+			wheel_mi.name = "BusSteeringWheel"
+			var tor := TorusMesh.new()
+			tor.inner_radius = 0.18
+			tor.outer_radius = 0.23
+			wheel_mi.mesh = tor
+			wheel_mi.position = Vector3(-0.35, 1.48, front_z + 0.24)
+			wheel_mi.rotation = Vector3(deg_to_rad(28.0), 0.0, 0.0)
+			wheel_mi.material_override = dark_mat
+			_interior_root.add_child(wheel_mi)
 		_add_box_to(_interior_root, "Farebox", Vector3(0.24, 0.34, 0.24),
 			Vector3(0.22, 1.42, front_z + 0.12), dark_mat)
 	else:
@@ -348,8 +367,120 @@ func get_driver_head_local_pos() -> Vector3:
 	return seat_local_offset + Vector3(0.0, 1.25, 0.0)
 
 
-func set_interior_view(_enabled: bool) -> void:
-	pass
+func set_interior_view(enabled: bool) -> void:
+	if _exterior_model != null and is_instance_valid(_exterior_model) and kind != Kind.BUS:
+		_exterior_model.visible = not enabled
+
+
+static func _load_scene(path: String) -> PackedScene:
+	if not ResourceLoader.exists(path):
+		return null
+	var ps: PackedScene = _glb_cache.get(path) as PackedScene
+	if ps == null:
+		ps = load(path) as PackedScene
+		if ps != null:
+			_glb_cache[path] = ps
+	return ps
+
+
+func _build_exterior_glb(w: float, h: float, l: float, main_col: Color, _stripe_col: Color) -> bool:
+	if kind == Kind.BUS:
+		var ps: PackedScene = _load_scene("res://assets/vehicles/models/bvg_doubledecker.glb")
+		if ps == null:
+			return false
+		var inst: Node3D = ps.instantiate() as Node3D
+		if inst == null:
+			return false
+		inst.name = "ExteriorGLB"
+		for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(inst)
+		_exterior_model = inst
+		return true
+
+	var paths: Array[String] = []
+	var raw_w: float = 1.13
+	var raw_h: float = 2.12
+	var raw_l: float = 2.69
+	match kind:
+		Kind.TRAM:
+			paths = [
+				"res://assets/vehicles/train/train-tram-modern.glb",
+				"res://assets/vehicles/train/train-tram-modern.glb",
+			]
+			raw_w = 1.13
+			raw_h = 2.12
+			raw_l = 2.69
+		Kind.SBAHN:
+			paths = [
+				"res://assets/vehicles/train/train-electric-city-a.glb",
+				"res://assets/vehicles/train/train-electric-city-b.glb",
+				"res://assets/vehicles/train/train-electric-city-c.glb",
+			]
+			raw_w = 1.10
+			raw_h = 2.04
+			raw_l = 2.40
+		Kind.UBAHN:
+			paths = [
+				"res://assets/vehicles/train/train-electric-subway-a.glb",
+				"res://assets/vehicles/train/train-electric-subway-b.glb",
+				"res://assets/vehicles/train/train-electric-subway-c.glb",
+			]
+			raw_w = 1.35
+			raw_h = 1.93
+			raw_l = 2.60
+		Kind.REGIO:
+			paths = [
+				"res://assets/vehicles/train/train-electric-double-a.glb",
+				"res://assets/vehicles/train/train-electric-double-b.glb",
+				"res://assets/vehicles/train/train-electric-double-c.glb",
+			]
+			raw_w = 1.28
+			raw_h = 2.28
+			raw_l = 2.50
+
+	if paths.is_empty():
+		return false
+	if _train_tex == null and ResourceLoader.exists("res://assets/vehicles/train/Textures/colormap.png"):
+		_train_tex = load("res://assets/vehicles/train/Textures/colormap.png") as Texture2D
+
+	var root := Node3D.new()
+	root.name = "ExteriorGLB"
+	var car_count: int = paths.size()
+	var car_len: float = l / float(car_count)
+	var scl := Vector3(w / raw_w, h / raw_h, car_len / raw_l)
+	var any_car: bool = false
+	for ci: int in range(car_count):
+		var cps: PackedScene = _load_scene(paths[ci])
+		if cps == null:
+			continue
+		var cinst: Node3D = cps.instantiate() as Node3D
+		if cinst == null:
+			continue
+		any_car = true
+		cinst.scale = scl
+		var z_off: float = -l * 0.5 + car_len * (float(ci) + 0.5)
+		cinst.position = Vector3(0.0, 0.36 * scl.y, z_off)
+		if ci == car_count - 1 and car_count > 1:
+			cinst.rotation.y = PI
+		for mi: MeshInstance3D in cinst.find_children("*", "MeshInstance3D", true, false):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			if mi.mesh != null:
+				for s: int in mi.mesh.get_surface_count():
+					var mat: Material = mi.get_active_material(s)
+					if mat is StandardMaterial3D:
+						var sm := (mat as StandardMaterial3D).duplicate() as StandardMaterial3D
+						if _train_tex != null and sm.albedo_texture == null:
+							sm.albedo_texture = _train_tex
+						sm.albedo_color = sm.albedo_color.lerp(main_col, 0.25)
+						mi.set_surface_override_material(s, sm)
+		root.add_child(cinst)
+	if not any_car:
+		root.queue_free()
+		return false
+	add_child(root)
+	_exterior_model = root
+	return true
 
 
 func _build_passengers() -> void:

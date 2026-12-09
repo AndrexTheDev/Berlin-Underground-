@@ -203,11 +203,7 @@ func apply_visual_accessories(model_root: Node3D) -> void:
 		att_h.name = "WardrobeGear_Head"
 		att_h.bone_name = "Cabeca"
 		sk.add_child(att_h)
-		var mi := MeshInstance3D.new()
-		mi.mesh = _gear_mesh(head_kind)
-		mi.material_override = _gear_mat(head_def.get("tint", [0.1, 0.1, 0.1]))
-		mi.position = _gear_offset(head_kind)
-		att_h.add_child(mi)
+		att_h.add_child(_build_gear_node(head_kind, head_def.get("tint", [0.1, 0.1, 0.1])))
 	var acc_id: String = String(equipped.get("accessory", "none_acc"))
 	var acc_def: Dictionary = catalog.get(acc_id, {})
 	var acc_kind: String = String(acc_def.get("visual_kind", "none"))
@@ -216,11 +212,49 @@ func apply_visual_accessories(model_root: Node3D) -> void:
 		att_c.name = "WardrobeGear_Chest"
 		att_c.bone_name = "Peito"
 		sk.add_child(att_c)
-		var mi_c := MeshInstance3D.new()
-		mi_c.mesh = _gear_mesh(acc_kind)
-		mi_c.material_override = _gear_mat(acc_def.get("tint", [0.15, 0.15, 0.15]))
-		mi_c.position = _gear_offset(acc_kind)
-		att_c.add_child(mi_c)
+		att_c.add_child(_build_gear_node(acc_kind, acc_def.get("tint", [0.15, 0.15, 0.15])))
+
+
+const GEAR_GLB_MAP := {
+	"cap": "res://assets/props/hand/cap.glb",
+	"beanie": "res://assets/props/hand/beanie.glb",
+	"mask": "res://assets/props/hand/ski_mask.glb",
+	"glasses": "res://assets/props/hand/sunglasses.glb",
+	"vest": "res://assets/props/hand/tactical_vest.glb",
+}
+
+
+static func _gear_glb_offset(kind: String) -> Vector3:
+	const GLB_OFFSETS := {
+		"cap": Vector3(0.0, 0.12, 0.01),
+		"beanie": Vector3(0.0, 0.12, 0.0),
+		"mask": Vector3(0.0, 0.0, 0.0),
+		"glasses": Vector3(0.0, 0.09, 0.05),
+		"vest": Vector3(0.0, -0.08, 0.0),
+	}
+	return GLB_OFFSETS.get(kind, Vector3.ZERO)
+
+
+func _build_gear_node(kind: String, tint_arr: Variant) -> Node3D:
+	if GEAR_GLB_MAP.has(kind):
+		var gpath: String = String(GEAR_GLB_MAP[kind])
+		if ResourceLoader.exists(gpath):
+			var ps: PackedScene = load(gpath) as PackedScene
+			if ps != null:
+				var inst: Node3D = ps.instantiate() as Node3D
+				if inst != null:
+					inst.position = _gear_glb_offset(kind)
+					var ov_mat: StandardMaterial3D = _gear_mat(tint_arr)
+					for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+						mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+						if kind in ["cap", "beanie", "mask"]:
+							mi.material_override = ov_mat
+					return inst
+	var mi := MeshInstance3D.new()
+	mi.mesh = _gear_mesh(kind)
+	mi.material_override = _gear_mat(tint_arr)
+	mi.position = _gear_offset(kind)
+	return mi
 
 
 func _gear_mesh(kind: String) -> Mesh:

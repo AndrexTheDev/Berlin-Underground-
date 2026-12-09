@@ -59,11 +59,27 @@ static func decorate_facade(body: Node3D, entry: Dictionary, height: float, sx: 
 		if c1 != null:
 			c1.position = Vector3(-1.15, 0.55, 0.45)
 			body.add_child(c1)
+		var bsk: Node3D = _load_mesh("res://assets/props/berlin_city/mini_market/shopping-basket.glb", Vector3.ONE * 0.85)
+		if bsk != null:
+			bsk.position = Vector3(-1.65, 0.02, 0.48)
+			body.add_child(bsk)
+		var bnc: Node3D = _load_mesh("res://assets/props/berlin_city/retro_urban/detail-bench.glb", Vector3.ONE * 1.9)
+		if bnc != null:
+			bnc.position = Vector3(1.85, 0.02, 0.62)
+			body.add_child(bnc)
 	elif kind == "armory" or kind == "workshop":
 		var crate: Node3D = _load_mesh("res://assets/props/poi/Lootbox.glb", Vector3.ONE * 0.46)
 		if crate != null:
 			crate.position = Vector3(-1.6, 0.02, 0.42)
 			body.add_child(crate)
+		var pal: Node3D = _load_mesh("res://assets/props/berlin_city/retro_urban/pallet.glb", Vector3.ONE * 0.85)
+		if pal != null:
+			pal.position = Vector3(1.7, 0.02, 0.52)
+			body.add_child(pal)
+		var cone: Node3D = _load_mesh("res://assets/props/berlin_city/city_roads/construction-cone.glb", Vector3.ONE * 7.0)
+		if cone != null:
+			cone.position = Vector3(2.25, 0.02, 0.62)
+			body.add_child(cone)
 
 
 static func _load_mesh(path: String, scl: Vector3) -> Node3D:

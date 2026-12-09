@@ -345,6 +345,10 @@ func _furnish_interior(root: Node3D, body: StaticBody3D, entry: Dictionary,
 				Vector3(hx - 0.5, 0.0, -1.35), 0.92, -PI * 0.5)
 			_place_prop(body, "res://assets/props/interior/fridge.glb",
 				Vector3(hx - 0.3, 0.0, back_z + 1.15), 1.75, -PI * 0.5)
+			_place_prop(body, "res://assets/props/berlin_city/quaternius_detail/Houseplant_2.glb",
+				Vector3(-hx + 0.3, 0.0, back_z + 0.25), 0.85, 0.0)
+			_place_prop(body, "res://assets/props/berlin_city/food/cup-coffee.glb",
+				Vector3(hx - 0.5, 0.92, -1.35), 0.16, 0.2)
 			GameState.ensure_rpg_systems()
 			_place_container(body, "%s_stash" % iid, "Safehouse-Versteck",
 				10, 8, "res://assets/props/loot/stash_chest.glb", "",
@@ -373,8 +377,16 @@ func _furnish_interior(root: Node3D, body: StaticBody3D, entry: Dictionary,
 				if spaeti_interact_cb.is_valid() else Callable()
 			_place_prop(body, "res://assets/props/interior/counter_bar.glb",
 				Vector3(-0.6, 0.0, mid_z - 0.5), 1.02, 0.0, counter_cb)
+			_place_prop(body, "res://assets/props/berlin_city/mini_market/cash-register.glb",
+				Vector3(-0.2, 1.02, mid_z - 0.5), 0.36, 0.0)
 			_place_prop(body, "res://assets/props/interior/fridge.glb",
 				Vector3(hx - 0.4, 0.0, back_z + 0.4), 1.80, 0.0)
+			_place_prop(body, "res://assets/props/berlin_city/mini_market/freezer.glb",
+				Vector3(0.1, 0.0, back_z + 0.45), 0.90, 0.0)
+			_place_prop(body, "res://assets/props/berlin_city/mini_market/bottle-return.glb",
+				Vector3(-hx + 0.45, 0.0, mid_z + 0.6), 1.65, PI * 0.5)
+			_place_prop(body, "res://assets/props/berlin_city/mini_market/shopping-basket.glb",
+				Vector3(-0.9, 0.0, mid_z + 0.35), 0.28, 0.3)
 			_place_prop(body, "res://assets/props/interior/stool_bar.glb",
 				Vector3(-0.6, 0.0, mid_z + 0.55), 0.72, 0.0)
 			_place_prop(body, "res://assets/props/interior/bookcase_closed.glb",
@@ -422,6 +434,12 @@ func _furnish_interior(root: Node3D, body: StaticBody3D, entry: Dictionary,
 			var mkt_cb: Callable = poi_shop_cb.bind(title, "market") if poi_shop_cb.is_valid() else Callable()
 			_place_prop(body, "res://assets/props/interior/counter_bar.glb",
 				Vector3(-0.4, 0.0, mid_z - 0.4), 1.02, 0.0, mkt_cb)
+			_place_prop(body, "res://assets/props/berlin_city/mini_market/cash-register.glb",
+				Vector3(-0.1, 1.02, mid_z - 0.4), 0.36, 0.0)
+			_place_prop(body, "res://assets/props/berlin_city/mini_market/freezer.glb",
+				Vector3(0.2, 0.0, back_z + 0.5), 0.90, 0.0)
+			_place_prop(body, "res://assets/props/berlin_city/mini_market/shopping-basket.glb",
+				Vector3(-hx + 0.5, 0.0, mid_z + 0.4), 0.28, 0.0)
 			_place_prop(body, "res://assets/props/interior/fridge.glb",
 				Vector3(hx - 0.4, 0.0, back_z + 0.4), 1.80, 0.0)
 			_place_prop(body, "res://assets/props/interior/bookcase_open.glb",
@@ -459,6 +477,10 @@ func _furnish_interior(root: Node3D, body: StaticBody3D, entry: Dictionary,
 				Vector3(0.0, 0.0, back_z), 0.68, 0.0)
 			_place_prop(body, "res://assets/props/interior/books.glb",
 				Vector3(0.45, 0.68, back_z), 0.18, -0.3)
+			_place_prop(body, "res://assets/props/berlin_city/quaternius_detail/Houseplant_2.glb",
+				Vector3(hx - 0.3, 0.0, -1.2), 0.85, 0.0)
+			_place_prop(body, "res://assets/props/berlin_city/food/bag.glb",
+				Vector3(-0.7, 0.0, mid_z + 0.2), 0.55, 0.4)
 			_place_container(body, "%s_drawer" % iid, "Kommode & Kiez-Kasse",
 				6, 4, "res://assets/props/loot/backpack.glb", table_id,
 				Vector3(-hx + 0.5, 0.0, back_z + 0.5), 1.05)

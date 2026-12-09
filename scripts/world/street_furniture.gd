@@ -443,11 +443,21 @@ func _bsr_mesh_prozedural() -> Mesh:
 
 
 func _poller_mesh() -> Mesh:
+	var modell: Mesh = _bake_glb("res://assets/props/berlin_details/bollard_berlin.glb",
+		0.98, "sf_poller_glb")
+	if modell != null:
+		return modell
+	return _poller_mesh_prozedural()
+
+
+func _poller_mesh_prozedural() -> Mesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_set_st_color(st, Color(0.20, 0.21, 0.23))
 	_append_cylinder(st, 0.075, 0.92, Vector3(0, 0.46, 0), 7)
 	_append_cylinder(st, 0.085, 0.06, Vector3(0, 0.93, 0), 7)
 	st.generate_normals()
+	_st_use_active_color = false
 	return st.commit()
 
 
@@ -706,7 +716,9 @@ static func _bsr_material() -> StandardMaterial3D:
 
 
 static func _poller_material() -> StandardMaterial3D:
-	return _material("poller", Color(0.20, 0.21, 0.23), 0.65, 0.55)
+	var mat: StandardMaterial3D = _material("poller", Color.WHITE, 0.65, 0.55)
+	mat.vertex_color_use_as_albedo = true
+	return mat
 
 
 static func _buegel_material() -> StandardMaterial3D:

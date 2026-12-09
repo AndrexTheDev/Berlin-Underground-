@@ -8,8 +8,11 @@ extends Node3D
 ##  * Klettergeruest & Rutsche (`Ladder_medium.glb`, reibungsarme Schraege)
 
 const BOUNCER_GLB := "res://assets/props/sandbox/Bouncer.glb"
-const PLANK_GLB := "res://assets/props/sandbox/MovingPlatform_Long.glb"
+const PLANK_GLB := "res://assets/props/berlin_details/seesaw_beam.glb"
 const LADDER_GLB := "res://assets/props/sandbox/Ladder_medium.glb"
+const SWING_GLB := "res://assets/props/berlin_details/swing_frame.glb"
+const CAROUSEL_GLB := "res://assets/props/berlin_details/carousel_wheel.glb"
+const SLIDE_GLB := "res://assets/props/berlin_details/slide_chute.glb"
 
 static var _shared_mats: Dictionary = {}
 static var _glb_cache: Dictionary = {}
@@ -79,12 +82,17 @@ static func _build_swing_set(root: Node3D, local_pos: Vector3) -> void:
 	frame.collision_layer = 1
 	frame.collision_mask = 0
 	var steel_m := _mat("pg_steel", Color(0.84, 0.22, 0.16), 0.42, 0.55)
-	_add_frame_box(frame, Vector3(4.6, 0.14, 0.14), Vector3(0.0, 3.25, 0.0), steel_m)
+	var swing_vis: Node3D = _load_glb(SWING_GLB)
+	var has_swing_glb: bool = swing_vis != null
+	if has_swing_glb:
+		swing_vis.scale = Vector3(1.24, 1.13, 1.0)
+		frame.add_child(swing_vis)
+	_add_frame_box(frame, Vector3(4.6, 0.14, 0.14), Vector3(0.0, 3.25, 0.0), steel_m, Vector3.ZERO, not has_swing_glb)
 	for sx: float in [-2.2, 2.2]:
 		for sz: float in [-0.9, 0.9]:
 			var leg_pos := Vector3(sx, 1.62, sz * 0.55)
 			var leg_rot := Vector3(0.32 if sz < 0.0 else -0.32, 0.0, 0.0)
-			_add_frame_box(frame, Vector3(0.12, 3.45, 0.12), leg_pos, steel_m, leg_rot)
+			_add_frame_box(frame, Vector3(0.12, 3.45, 0.12), leg_pos, steel_m, leg_rot, not has_swing_glb)
 	swing_root.add_child(frame)
 
 	var seat_m := _mat("pg_seat", Color(0.14, 0.46, 0.86), 0.55, 0.1)
@@ -185,7 +193,7 @@ static func _build_seesaw(root: Node3D, local_pos: Vector3) -> void:
 
 	var glb: Node3D = _load_glb(PLANK_GLB)
 	if glb != null:
-		glb.scale = Vector3(1.15, 0.55, 0.55)
+		glb.scale = Vector3(1.21, 1.1, 1.4)
 		plank.add_child(glb)
 	else:
 		var mi := MeshInstance3D.new()
@@ -194,15 +202,14 @@ static func _build_seesaw(root: Node3D, local_pos: Vector3) -> void:
 		mi.mesh = bm
 		mi.material_override = _mat("pg_plank", Color(0.92, 0.62, 0.14), 0.68, 0.08)
 		plank.add_child(mi)
-
-	for hx: float in [-1.9, 1.9]:
-		var seat_box := MeshInstance3D.new()
-		var sbm := BoxMesh.new()
-		sbm.size = Vector3(0.45, 0.18, 0.48)
-		seat_box.mesh = sbm
-		seat_box.material_override = _mat("pg_handle", Color(0.86, 0.20, 0.18), 0.5, 0.2)
-		seat_box.position = Vector3(hx, 0.15, 0.0)
-		plank.add_child(seat_box)
+		for hx: float in [-1.9, 1.9]:
+			var seat_box := MeshInstance3D.new()
+			var sbm := BoxMesh.new()
+			sbm.size = Vector3(0.45, 0.18, 0.48)
+			seat_box.mesh = sbm
+			seat_box.material_override = _mat("pg_handle", Color(0.86, 0.20, 0.18), 0.5, 0.2)
+			seat_box.position = Vector3(hx, 0.15, 0.0)
+			plank.add_child(seat_box)
 
 	var tip_cb := Callable(PlaygroundBuilder, "_on_seesaw_interact").bind(plank)
 	plank.set_meta(&"on_interact", tip_cb)
@@ -260,28 +267,34 @@ static func _build_carousel(root: Node3D, local_pos: Vector3) -> void:
 	cs.shape = cy
 	disc.add_child(cs)
 
-	var mi := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 1.85
-	cm.bottom_radius = 1.85
-	cm.height = 0.16
-	cm.radial_segments = 16
-	mi.mesh = cm
-	mi.material_override = _mat("pg_carousel", Color(0.22, 0.72, 0.46), 0.55, 0.15)
-	disc.add_child(mi)
+	var car_vis: Node3D = _load_glb(CAROUSEL_GLB)
+	if car_vis != null:
+		car_vis.scale = Vector3(1.34, 1.12, 1.34)
+		car_vis.position = Vector3(0.0, -0.08, 0.0)
+		disc.add_child(car_vis)
+	else:
+		var mi := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 1.85
+		cm.bottom_radius = 1.85
+		cm.height = 0.16
+		cm.radial_segments = 16
+		mi.mesh = cm
+		mi.material_override = _mat("pg_carousel", Color(0.22, 0.72, 0.46), 0.55, 0.15)
+		disc.add_child(mi)
 
-	var bar_m := _mat("pg_steel", Color(0.84, 0.22, 0.16), 0.42, 0.55)
-	for ri: int in 4:
-		var ang: float = float(ri) * PI * 0.5
-		var post := MeshInstance3D.new()
-		var pbm := CylinderMesh.new()
-		pbm.top_radius = 0.045
-		pbm.bottom_radius = 0.045
-		pbm.height = 0.95
-		post.mesh = pbm
-		post.material_override = bar_m
-		post.position = Vector3(cos(ang) * 1.45, 0.52, sin(ang) * 1.45)
-		disc.add_child(post)
+		var bar_m := _mat("pg_steel", Color(0.84, 0.22, 0.16), 0.42, 0.55)
+		for ri: int in 4:
+			var ang: float = float(ri) * PI * 0.5
+			var post := MeshInstance3D.new()
+			var pbm := CylinderMesh.new()
+			pbm.top_radius = 0.045
+			pbm.bottom_radius = 0.045
+			pbm.height = 0.95
+			post.mesh = pbm
+			post.material_override = bar_m
+			post.position = Vector3(cos(ang) * 1.45, 0.52, sin(ang) * 1.45)
+			disc.add_child(post)
 
 	disc.set_meta(&"on_interact", Callable(PlaygroundBuilder, "_on_carousel_interact").bind(disc))
 	car_root.add_child(disc)
@@ -386,12 +399,16 @@ static func _build_slide_tower(root: Node3D, local_pos: Vector3) -> void:
 	slide.physics_material_override = pmat
 	var yellow_m := _mat("pg_slide_y", Color(0.96, 0.78, 0.12), 0.35, 0.1)
 	var wood_m := _mat("pg_wood", Color(0.48, 0.32, 0.18), 0.85, 0.0)
+	var slide_vis: Node3D = _load_glb(SLIDE_GLB)
+	if slide_vis != null:
+		slide_vis.position = Vector3(0.0, 0.0, 1.9)
+		slide.add_child(slide_vis)
 	_add_frame_box(slide, Vector3(1.5, 0.14, 1.5), Vector3(0.0, 2.1, 0.0), wood_m)
 	for px: float in [-0.65, 0.65]:
 		for pz: float in [-0.65, 0.65]:
 			_add_frame_box(slide, Vector3(0.14, 2.2, 0.14), Vector3(px, 1.1, pz), wood_m)
 	_add_frame_box(slide, Vector3(0.88, 0.12, 3.6), Vector3(0.0, 1.05, 1.9),
-		yellow_m, Vector3(0.56, 0.0, 0.0))
+		yellow_m, Vector3(0.56, 0.0, 0.0), slide_vis == null)
 	var ladder: Node3D = _load_glb(LADDER_GLB)
 	if ladder != null:
 		ladder.position = Vector3(0.0, 0.0, -0.82)
@@ -401,7 +418,7 @@ static func _build_slide_tower(root: Node3D, local_pos: Vector3) -> void:
 
 
 static func _add_frame_box(body: StaticBody3D, sz: Vector3, pos: Vector3,
-		mat: Material, rot: Vector3 = Vector3.ZERO) -> void:
+		mat: Material, rot: Vector3 = Vector3.ZERO, with_visual: bool = true) -> void:
 	var cs := CollisionShape3D.new()
 	var bx := BoxShape3D.new()
 	bx.size = sz
@@ -409,11 +426,12 @@ static func _add_frame_box(body: StaticBody3D, sz: Vector3, pos: Vector3,
 	cs.position = pos
 	cs.rotation = rot
 	body.add_child(cs)
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = sz
-	mi.mesh = bm
-	mi.material_override = mat
-	mi.position = pos
-	mi.rotation = rot
-	body.add_child(mi)
+	if with_visual:
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = sz
+		mi.mesh = bm
+		mi.material_override = mat
+		mi.position = pos
+		mi.rotation = rot
+		body.add_child(mi)

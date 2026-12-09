@@ -273,6 +273,13 @@ func _build_shell(body: StaticBody3D, size: Vector3, height: float,
 	# Schild über dem Eingang: das ist das, was man von der Straße sieht und was
 	# den Club in der Dunkelheit erkennbar macht.
 	_build_sign(body, venue, size, height)
+	# Einlass-Absperrung & PA-Säulen vor der Clubtür
+	_add_nightlife_glb(body,
+		"res://assets/props/berlin_city/retro_urban/detail-barrier-strong-type-a.glb",
+		Vector3(-2.1, 0.0, hz + 1.1), Vector3(0.0, 0.15, 0.0), Vector3.ONE * 2.2)
+	_add_nightlife_glb(body,
+		"res://assets/props/berlin_city/retro_urban/detail-barrier-strong-type-a.glb",
+		Vector3(2.1, 0.0, hz + 1.1), Vector3(0.0, -0.15, 0.0), Vector3.ONE * 2.2)
 
 
 ## Schild über dem Eingang. Kein Label3D, sondern eine leuchtende Box mit dem
@@ -386,6 +393,12 @@ func _build_party_area(venue: Dictionary) -> void:
 		# später durch die Tür; hier zählt zuerst, dass es ihn gibt).
 		_box(bar, Vector3(size.x - 0.6, 0.2, size.z - 0.6), Vector3(0, 0.1, 0),
 			_interior_material(), "Boden")
+		_add_nightlife_glb(bar,
+			"res://assets/props/berlin_city/retro_urban/detail-bench.glb",
+			Vector3(-1.9, 0.0, -size.z * 0.5 - 0.85), Vector3.ZERO, Vector3.ONE * 2.1)
+		_add_nightlife_glb(bar,
+			"res://assets/props/berlin_details/beer_tap.glb",
+			Vector3(0.0, 1.0, -size.z * 0.5 - 0.42), Vector3.ZERO, Vector3.ONE)
 		if build_lights:
 			var neon := OmniLight3D.new()
 			neon.light_color = _random_neon_color(i)
@@ -667,6 +680,32 @@ func _interior_material() -> StandardMaterial3D:
 
 ## Eine Box als Mesh + Kollision. `kind` bestimmt nur den Knotennamen (damit
 ## man im Szenenbaum sieht, was was ist) — die Kollision ist für alle gleich.
+static var _glb_scene_cache: Dictionary = {}
+
+
+func _add_nightlife_glb(parent: Node3D, path: String, pos: Vector3,
+		rot: Vector3, scl: Vector3) -> void:
+	if not ResourceLoader.exists(path):
+		return
+	var ps: PackedScene = _glb_scene_cache.get(path) as PackedScene
+	if ps == null:
+		ps = load(path) as PackedScene
+		if ps != null:
+			_glb_scene_cache[path] = ps
+	if ps == null:
+		return
+	var inst: Node3D = ps.instantiate() as Node3D
+	if inst == null:
+		return
+	inst.position = pos
+	inst.rotation = rot
+	inst.scale = scl
+	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.visibility_range_end = 85.0
+	parent.add_child(inst)
+
+
 func _box(parent: Node3D, size: Vector3, offset: Vector3, mat: Material,
 		kind: String) -> void:
 	var mesh := MeshInstance3D.new()

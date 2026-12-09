@@ -43,6 +43,77 @@ func _ready() -> void:
 
 
 func _build_visual() -> void:
+	const HELI_GLB: String = "res://assets/vehicles/models/police_helicopter.glb"
+	var use_glb: bool = false
+	if ResourceLoader.exists(HELI_GLB):
+		var ps: PackedScene = load(HELI_GLB) as PackedScene
+		if ps != null:
+			var inst: Node3D = ps.instantiate() as Node3D
+			if inst != null:
+				inst.name = "HelicopterModel"
+				add_child(inst)
+				for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				_main_rotor = inst.find_child("MainRotor", true, false) as Node3D
+				_tail_rotor = inst.find_child("TailRotor", true, false) as Node3D
+				use_glb = true
+
+	if not use_glb:
+		_build_fallback_hull()
+
+	# Rotes Blinklicht & Suchscheinwerfer
+	_beacon_light = OmniLight3D.new()
+	_beacon_light.position = Vector3(0.0, 2.85, 5.38) if use_glb else Vector3(0.0, 1.85, 5.5)
+	_beacon_light.light_color = Color(1.0, 0.16, 0.12)
+	_beacon_light.omni_range = 10.0
+	_beacon_light.light_energy = 2.8
+	_beacon_light.shadow_enabled = false
+	add_child(_beacon_light)
+
+	_searchlight = SpotLight3D.new()
+	_searchlight.name = "Searchlight"
+	_searchlight.position = Vector3(0.0, 0.55, -1.70) if use_glb else Vector3(0.0, -0.2, -1.9)
+	_searchlight.spot_range = 56.0
+	_searchlight.spot_angle = 26.0
+	_searchlight.light_color = Color(0.95, 0.97, 1.0)
+	_searchlight.light_energy = 5.5
+	_searchlight.shadow_enabled = false
+	add_child(_searchlight)
+
+	# Rauch bei kritischem Schaden
+	_smoke = CPUParticles3D.new()
+	_smoke.position = Vector3(0.0, 1.9, 1.4) if use_glb else Vector3(0.0, 0.9, 1.4)
+	_smoke.amount = 16
+	_smoke.lifetime = 1.2
+	_smoke.emitting = false
+	_smoke.gravity = Vector3(0.0, 2.6, 0.0)
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.8, 0.8)
+	var sm := StandardMaterial3D.new()
+	sm.albedo_color = Color(0.14, 0.14, 0.16, 0.72)
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	qm.material = sm
+	_smoke.mesh = qm
+	add_child(_smoke)
+
+	# Hitbox auf Layer 6 (beschiessbar durch alle Waffen)
+	var hb := HeliHitbox.new()
+	hb.name = "HeliHitbox"
+	hb.owner_heli = self
+	hb.collision_layer = 1 << 5
+	hb.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var bx := BoxShape3D.new()
+	bx.size = Vector3(2.4, 2.2, 5.4)
+	cs.shape = bx
+	cs.position = Vector3(0.0, 1.35 if use_glb else 0.65, 0.0)
+	hb.add_child(cs)
+	add_child(hb)
+
+
+func _build_fallback_hull() -> void:
 	var blue_mat := StandardMaterial3D.new()
 	blue_mat.albedo_color = Color(0.09, 0.20, 0.46)
 	blue_mat.roughness = 0.38
@@ -90,57 +161,6 @@ func _build_visual() -> void:
 	_tail_rotor.position = Vector3(0.26, 1.35, 5.55)
 	add_child(_tail_rotor)
 	_add_box_to(_tail_rotor, "TailBlade", Vector3(0.05, 1.35, 0.14), Vector3.ZERO, white_mat)
-
-	# Rotes Blinklicht & Suchscheinwerfer
-	_beacon_light = OmniLight3D.new()
-	_beacon_light.position = Vector3(0.0, 1.85, 5.5)
-	_beacon_light.light_color = Color(1.0, 0.16, 0.12)
-	_beacon_light.omni_range = 10.0
-	_beacon_light.light_energy = 2.8
-	_beacon_light.shadow_enabled = false
-	add_child(_beacon_light)
-
-	_searchlight = SpotLight3D.new()
-	_searchlight.name = "Searchlight"
-	_searchlight.position = Vector3(0.0, -0.2, -1.9)
-	_searchlight.spot_range = 56.0
-	_searchlight.spot_angle = 26.0
-	_searchlight.light_color = Color(0.95, 0.97, 1.0)
-	_searchlight.light_energy = 5.5
-	_searchlight.shadow_enabled = false
-	add_child(_searchlight)
-
-	# Rauch bei kritischem Schaden
-	_smoke = CPUParticles3D.new()
-	_smoke.position = Vector3(0.0, 0.9, 1.4)
-	_smoke.amount = 16
-	_smoke.lifetime = 1.2
-	_smoke.emitting = false
-	_smoke.gravity = Vector3(0.0, 2.6, 0.0)
-	var qm := QuadMesh.new()
-	qm.size = Vector2(0.8, 0.8)
-	var sm := StandardMaterial3D.new()
-	sm.albedo_color = Color(0.14, 0.14, 0.16, 0.72)
-	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	qm.material = sm
-	_smoke.mesh = qm
-	add_child(_smoke)
-
-	# Hitbox auf Layer 6 (beschiessbar durch alle Waffen)
-	var hb := HeliHitbox.new()
-	hb.name = "HeliHitbox"
-	hb.owner_heli = self
-	hb.collision_layer = 1 << 5
-	hb.collision_mask = 0
-	var cs := CollisionShape3D.new()
-	var bx := BoxShape3D.new()
-	bx.size = Vector3(2.4, 1.9, 5.2)
-	cs.shape = bx
-	cs.position = Vector3(0.0, 0.65, 0.0)
-	hb.add_child(cs)
-	add_child(hb)
 
 
 func _add_box(nm: String, sz: Vector3, pos: Vector3, mat: Material) -> void:

@@ -6,6 +6,25 @@ extends RefCounted
 ##
 ## Teilt alle Meshes und Materialien statisch ueber alle Figuren hinweg.
 
+const HAND_GLB_MAP := {
+	"phone": {"path": "res://assets/props/hand/smartphone.glb", "pos": Vector3(0.0, 0.07, 0.02), "rot": Vector3.ZERO, "scale": 1.0},
+	"cigarette": {"path": "res://assets/props/hand/cigarette.glb", "pos": Vector3(0.0, 0.05, 0.04), "rot": Vector3.ZERO, "scale": 1.0},
+	"bottle": {"path": "res://assets/props/hand/beer_bottle.glb", "pos": Vector3(0.0, 0.02, 0.02), "rot": Vector3.ZERO, "scale": 1.0},
+	"coffee": {"path": "res://assets/props/hand/coffee_cup.glb", "pos": Vector3(0.0, 0.02, 0.02), "rot": Vector3.ZERO, "scale": 1.0},
+	"camera": {"path": "res://assets/props/hand/slr_camera.glb", "pos": Vector3(0.0, 0.06, 0.04), "rot": Vector3.ZERO, "scale": 1.0},
+	"bag": {"path": "res://assets/props/hand/shopping_bag.glb", "pos": Vector3(0.0, -0.26, 0.0), "rot": Vector3.ZERO, "scale": 1.0},
+	"broom": {"path": "res://assets/props/hand/broom.glb", "pos": Vector3(0.0, -0.90, 0.04), "rot": Vector3.ZERO, "scale": 1.0},
+	"wrench": {"path": "res://assets/props/hand/wrench.glb", "pos": Vector3(0.0, 0.04, 0.02), "rot": Vector3.ZERO, "scale": 1.0},
+	"guitar": {"path": "res://assets/props/hand/acoustic_guitar.glb", "pos": Vector3(-0.18, -0.22, 0.18), "rot": Vector3(0.0, 0.0, 0.45), "scale": 1.0},
+	"baton": {"path": "res://assets/props/hand/police_baton.glb", "pos": Vector3(0.0, 0.02, 0.02), "rot": Vector3.ZERO, "scale": 1.0},
+	"bat": {"path": "res://assets/props/hand/baseball_bat.glb", "pos": Vector3(0.0, 0.02, 0.02), "rot": Vector3.ZERO, "scale": 1.0},
+	"clipboard": {"path": "res://assets/props/hand/clipboard.glb", "pos": Vector3(0.0, 0.08, 0.06), "rot": Vector3(-0.6, 0.0, 0.0), "scale": 1.0},
+	"umbrella": {"path": "res://assets/props/hand/umbrella_open.glb", "pos": Vector3(0.0, 0.02, 0.04), "rot": Vector3.ZERO, "scale": 1.0},
+	"joint": {"path": "res://assets/props/hand/joint_cone.glb", "pos": Vector3(0.0, 0.05, 0.045), "rot": Vector3.ZERO, "scale": 1.0},
+	"vodka_bottle": {"path": "res://assets/props/hand/vodka_bottle.glb", "pos": Vector3(0.0, 0.02, 0.02), "rot": Vector3.ZERO, "scale": 1.0},
+	"molotov": {"path": "res://assets/props/hand/molotov.glb", "pos": Vector3(0.0, 0.02, 0.02), "rot": Vector3.ZERO, "scale": 1.0},
+}
+
 static var _cache: Dictionary = {}
 
 var _host: Node3D = null
@@ -102,6 +121,25 @@ static func _shared_cyl(key: String, r_top: float, r_bot: float, h: float) -> Cy
 static func _build_prop_node(prop_id: String) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Prop_%s" % prop_id
+	if HAND_GLB_MAP.has(prop_id):
+		var spec: Dictionary = HAND_GLB_MAP[prop_id] as Dictionary
+		var gpath: String = String(spec.get("path", ""))
+		if ResourceLoader.exists(gpath):
+			var ps: PackedScene = _cache.get("ps_" + gpath) as PackedScene
+			if ps == null:
+				ps = load(gpath) as PackedScene
+				if ps != null:
+					_cache["ps_" + gpath] = ps
+			if ps != null:
+				var inst: Node3D = ps.instantiate() as Node3D
+				if inst != null:
+					inst.position = spec.get("pos", Vector3.ZERO) as Vector3
+					inst.rotation = spec.get("rot", Vector3.ZERO) as Vector3
+					inst.scale = Vector3.ONE * float(spec.get("scale", 1.0))
+					for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+						mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					root.add_child(inst)
+					return root
 	match prop_id:
 		"phone":
 			var mi := MeshInstance3D.new()

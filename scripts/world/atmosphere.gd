@@ -104,11 +104,11 @@ static func wet_asphalt_material(mat: StandardMaterial3D, night: float) -> void:
 	if mat == null:
 		return
 	var k: float = clampf(night, 0.0, 1.0)
-	# Die Textur ist der Asphalt selbst; bei Nässe wird er dunkler und glänzt.
-	mat.albedo_color = Color(0.62, 0.63, 0.66).lerp(Color(0.32, 0.34, 0.40), k)
-	mat.roughness = lerpf(0.94, 0.42, k)
-	mat.metallic = lerpf(0.0, 0.22, k)
-	mat.metallic_specular = lerpf(0.35, 0.62, k)
+	# Die Textur ist der Asphalt selbst; bei Naesse wird er dunkler und faengt Pfuetzenlicht.
+	mat.albedo_color = Color(0.62, 0.63, 0.66).lerp(Color(0.28, 0.31, 0.38), k)
+	mat.roughness = lerpf(0.94, 0.34, k)
+	mat.metallic = lerpf(0.0, 0.28, k)
+	mat.metallic_specular = lerpf(0.35, 0.72, k)
 
 
 # -------------------------------------------------------------- Laternenlicht

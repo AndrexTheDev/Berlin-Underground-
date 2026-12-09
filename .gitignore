@@ -128,6 +128,7 @@ tools/vendor/
 !/assets/animations/*.bin
 !/assets/animations/LICENSE
 !/assets/textures/*.jpg
+!/assets/textures/*.png
 !/assets/textures/manifest.json
 !/assets/audio/*.ogg
 !/assets/audio/*.md
@@ -169,6 +170,13 @@ tools/vendor/
 !/assets/vehicles/train/*.glb
 !/assets/vehicles/train/Textures/*.png
 !/assets/vehicles/train/LICENSE-CC0.txt
+!/assets/vehicles/cockpit/*.glb
+!/assets/vehicles/cockpit/LICENSE-CC0.txt
+!/assets/props/berlin_details/*.glb
+!/assets/props/berlin_details/LICENSE-CC0.txt
+!/assets/props/hand/*.glb
+!/assets/props/hand/LICENSE-CC0.txt
+!/assets/props/berlin_city/**
 !/assets/gore/*.glb
 !/assets/gore/LICENSE-CC0.txt
 

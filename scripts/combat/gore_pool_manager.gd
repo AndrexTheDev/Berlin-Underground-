@@ -15,12 +15,15 @@ extends Node
 signal gore_budget_exhausted
 
 const MAX_DECALS: int = 50
+const MAX_BULLET_DECALS: int = 48
 const MAX_GIBS: int = 25
 const MAX_BLOOD_PARTICLES: int = 8
 const DECAL_FADE_START: float = 18.0
 const DECAL_LIFETIME: float = 34.0
 const GIB_SLEEP_AFTER: float = 22.0
 const POOL_GROW_TIME: float = 2.1
+const BULLET_DECAL_TEX_PATH: String = "res://assets/textures/decal_bullet_hole.png"
+const BLOOD_DECAL_TEX_PATH: String = "res://assets/textures/decal_blood_splat.png"
 
 ## Öffentlich lesbar fuer Tests (test_dismemberment_and_pooling.gd).
 var active_decals: int = 0
@@ -34,6 +37,10 @@ var _decal_is_pool: Array[bool] = []
 var _decal_shaders: Array[ShaderMaterial] = []
 var _decal_cursor: int = 0
 
+var _bullet_decals: Array[Node3D] = []
+var _bullet_decal_ages: PackedFloat32Array = PackedFloat32Array()
+var _bullet_cursor: int = 0
+
 var _gibs: Array[RigidBody3D] = []
 var _gib_ages: PackedFloat32Array = PackedFloat32Array()
 var _gib_trail_cd: PackedFloat32Array = PackedFloat32Array()
@@ -45,6 +52,8 @@ var _particle_cooldown: float = 0.0
 
 var _decal_mesh: QuadMesh
 var _decal_shader: Shader
+var _bullet_decal_tex: Texture2D
+var _blood_decal_tex: Texture2D
 var _particle_mat: StandardMaterial3D
 var _container: Node3D
 var _root_ready: bool = false
@@ -53,6 +62,10 @@ var _root_ready: bool = false
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 	_decal_shader = load("res://shaders/blood_splat.gdshader") as Shader
+	if ResourceLoader.exists(BULLET_DECAL_TEX_PATH):
+		_bullet_decal_tex = load(BULLET_DECAL_TEX_PATH) as Texture2D
+	if ResourceLoader.exists(BLOOD_DECAL_TEX_PATH):
+		_blood_decal_tex = load(BLOOD_DECAL_TEX_PATH) as Texture2D
 	_decal_mesh = QuadMesh.new()
 	_decal_mesh.size = Vector2.ONE
 	# FACE_Y: Quad liegt flach in XZ mit Normale +Y -> passt direkt zu Basis(right, normal, fwd)
@@ -104,6 +117,12 @@ func _tick_decals(delta: float) -> void:
 				mat.set_shader_parameter(&"dryness", dry)
 		if age >= DECAL_LIFETIME:
 			_decals[i].visible = false
+	for j in _bullet_decals.size():
+		if _bullet_decals[j] == null or not is_instance_valid(_bullet_decals[j]):
+			continue
+		_bullet_decal_ages[j] += delta
+		if _bullet_decal_ages[j] >= DECAL_LIFETIME:
+			_bullet_decals[j].visible = false
 
 
 func _tick_gibs(delta: float) -> void:
@@ -177,7 +196,9 @@ func spawn_decal(world_pos: Vector3, normal: Vector3, size: float = 1.0,
 		active_decals = _decals.size()
 	else:
 		var idx: int = _decal_cursor
-		if not is_instance_valid(_decals[idx]):
+		if not is_instance_valid(_decals[idx]) or _decals[idx] is DecalCompatibility:
+			if is_instance_valid(_decals[idx]):
+				_decals[idx].queue_free()
 			node = MeshInstance3D.new()
 			node.mesh = _decal_mesh
 			node.layers = 1 << 2
@@ -233,6 +254,53 @@ func spawn_blood_pool(world_pos: Vector3, size: float = 1.65) -> Node3D:
 	return spawn_decal(floor_pos, floor_norm, size, Color(0.36, 0.012, 0.012), true)
 
 
+## Projiziert ein Einschussloch per `DecalCompatibility` (MeshInstance3D,
+## kompatibel mit Mobile/Compatibility ohne native Decal-Nodes).
+func spawn_bullet_decal(world_pos: Vector3, normal: Vector3, size: float = 0.22) -> Node3D:
+	if not _ensure_world():
+		total_decals_requested += 1
+		return null
+	if _bullet_decal_tex == null:
+		return spawn_decal(world_pos, normal, size * 0.6, Color(0.24, 0.22, 0.20, 0.85))
+	total_decals_requested += 1
+	var node: DecalCompatibility
+	if _bullet_decals.size() < MAX_BULLET_DECALS:
+		node = DecalCompatibility.new()
+		node.layers = 1 << 2
+		node.texture = _bullet_decal_tex
+		node.enable_fade = false
+		_bullet_decals.append(node)
+		_bullet_decal_ages.append(0.0)
+		_container.add_child(node)
+	else:
+		var idx: int = _bullet_cursor
+		if not is_instance_valid(_bullet_decals[idx]):
+			node = DecalCompatibility.new()
+			node.layers = 1 << 2
+			node.texture = _bullet_decal_tex
+			node.enable_fade = false
+			_container.add_child(node)
+			_bullet_decals[idx] = node
+		else:
+			node = _bullet_decals[idx] as DecalCompatibility
+		_bullet_decal_ages[idx] = 0.0
+		_bullet_cursor = (_bullet_cursor + 1) % MAX_BULLET_DECALS
+		node.visible = true
+	active_decals = mini(_decals.size() + _bullet_decals.size(), MAX_DECALS)
+	var sz: float = clampf(size, 0.12, 0.45)
+	node.size = Vector3(sz, 0.24, sz)
+	node.modulate = Color(1.0, 1.0, 1.0, 0.94)
+	var up: Vector3 = normal.normalized() if normal.length_squared() > 0.001 else Vector3.UP
+	node.global_position = world_pos + up * 0.01
+	var right: Vector3 = up.cross(Vector3.FORWARD)
+	if right.length_squared() < 0.001:
+		right = up.cross(Vector3.RIGHT)
+	right = right.normalized()
+	var fwd: Vector3 = right.cross(up).normalized()
+	node.global_transform.basis = Basis(right, up, fwd).rotated(up, randf() * TAU)
+	return node
+
+
 ## Action-Film-Austrittswunde: spritzt Blutflecken an dahinterliegende Waende UND Boden.
 func spawn_hit_splatter(hit_pos: Vector3, direction: Vector3, power: float = 1.0) -> void:
 	if not _ensure_world():
@@ -249,10 +317,13 @@ func spawn_hit_splatter(hit_pos: Vector3, direction: Vector3, power: float = 1.0
 			q_wall.collision_mask = (1 << 0) | (1 << 1)
 			var w_hit: Dictionary = space.intersect_ray(q_wall)
 			if not w_hit.is_empty():
-				spawn_decal(
-					w_hit["position"] as Vector3,
-					w_hit["normal"] as Vector3,
-					randf_range(0.95, 1.75) * clampf(power, 0.7, 1.6))
+				var wn: Vector3 = w_hit["normal"] as Vector3
+				var wp: Vector3 = w_hit["position"] as Vector3
+				var wsz: float = randf_range(0.95, 1.75) * clampf(power, 0.7, 1.6)
+				if _blood_decal_tex != null and absf(wn.y) < 0.75:
+					_spawn_projected_blood(wp, wn, wsz)
+				else:
+					spawn_decal(wp, wn, wsz)
 				placed_wall = true
 			# Bodenspritzer unterhalb der Austrittswunde
 			var q_floor := PhysicsRayQueryParameters3D.create(
@@ -353,10 +424,50 @@ func get_active_gib_nodes() -> Array[RigidBody3D]:
 	return _gibs.duplicate()
 
 
+func _spawn_projected_blood(world_pos: Vector3, normal: Vector3, size: float) -> Node3D:
+	total_decals_requested += 1
+	var dc := DecalCompatibility.new()
+	dc.layers = 1 << 2
+	dc.texture = _blood_decal_tex
+	dc.enable_fade = false
+	dc.modulate = Color(0.85, 0.85, 0.85, 0.92)
+	var sz: float = clampf(size, 0.45, 2.1)
+	dc.size = Vector3(sz, 0.35, sz)
+	if _decals.size() < MAX_DECALS:
+		_decals.append(dc)
+		_decal_shaders.append(null)
+		_decal_ages.append(0.0)
+		_decal_is_pool.append(false)
+		_container.add_child(dc)
+		active_decals = _decals.size()
+	else:
+		var idx: int = _decal_cursor
+		if _decals[idx] != null and is_instance_valid(_decals[idx]):
+			_decals[idx].queue_free()
+		_decals[idx] = dc
+		_decal_shaders[idx] = null
+		_decal_ages[idx] = 0.0
+		_decal_is_pool[idx] = false
+		_decal_cursor = (_decal_cursor + 1) % MAX_DECALS
+		_container.add_child(dc)
+	var up: Vector3 = normal.normalized() if normal.length_squared() > 0.001 else Vector3.UP
+	dc.global_position = world_pos + up * 0.015
+	var right: Vector3 = up.cross(Vector3.FORWARD)
+	if right.length_squared() < 0.001:
+		right = up.cross(Vector3.RIGHT)
+	right = right.normalized()
+	var fwd: Vector3 = right.cross(up).normalized()
+	dc.global_transform.basis = Basis(right, up, fwd).rotated(up, randf() * TAU)
+	return dc
+
+
 func clear_all() -> void:
 	for d in _decals:
 		if d != null and is_instance_valid(d):
 			d.queue_free()
+	for bd in _bullet_decals:
+		if bd != null and is_instance_valid(bd):
+			bd.queue_free()
 	for g in _gibs:
 		if g != null and is_instance_valid(g):
 			g.queue_free()
@@ -367,6 +478,8 @@ func clear_all() -> void:
 	_particle_cursor = 0
 	_particle_cooldown = 0.0
 	_decals.clear()
+	_bullet_decals.clear()
+	_bullet_decal_ages.clear()
 	_decal_shaders.clear()
 	_decal_ages.clear()
 	_decal_is_pool.clear()
@@ -376,6 +489,7 @@ func clear_all() -> void:
 	active_decals = 0
 	active_gibs = 0
 	_decal_cursor = 0
+	_bullet_cursor = 0
 	_gib_cursor = 0
 	total_decals_requested = 0
 	total_gibs_requested = 0

@@ -34,6 +34,16 @@ func _build_visual_and_shape() -> void:
 	_spikes_root.name = "SpikesVisual"
 	add_child(_spikes_root)
 
+	const STRIP_GLB: String = "res://assets/props/berlin_details/spike_strip.glb"
+	if ResourceLoader.exists(STRIP_GLB):
+		var ps: PackedScene = load(STRIP_GLB) as PackedScene
+		if ps != null:
+			var inst: Node3D = ps.instantiate() as Node3D
+			if inst != null:
+				inst.scale = Vector3(1.10, 1.15, 1.15)
+				_spikes_root.add_child(inst)
+				return
+
 	var rail_mat := StandardMaterial3D.new()
 	rail_mat.albedo_color = Color(0.14, 0.15, 0.17)
 	rail_mat.roughness = 0.65
@@ -159,28 +169,51 @@ static func spawn_roadblock(host: Node, player: Node3D, rng: RandomNumberGenerat
 	col.shape = box
 	col.position = Vector3(0.0, 0.58, 0.0)
 	rb.add_child(col)
-	var bar := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(7.0, 0.95, 0.45)
-	bar.mesh = bm
-	bar.position = Vector3(0.0, 0.52, 0.0)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.14, 0.28, 0.76)
-	mat.roughness = 0.45
-	bar.material_override = mat
-	rb.add_child(bar)
-	var stripe := MeshInstance3D.new()
-	var sm := BoxMesh.new()
-	sm.size = Vector3(7.04, 0.22, 0.48)
-	stripe.mesh = sm
-	stripe.position = Vector3(0.0, 0.66, 0.0)
-	var smat := StandardMaterial3D.new()
-	smat.albedo_color = Color(0.95, 0.96, 0.98)
-	smat.emission_enabled = true
-	smat.emission = Color(0.18, 0.48, 1.0)
-	smat.emission_energy_multiplier = 1.4
-	stripe.material_override = smat
-	rb.add_child(stripe)
+	const CONSTR_BARRIER: String = "res://assets/props/berlin_city/city_roads/construction-barrier.glb"
+	const CONSTR_CONE: String = "res://assets/props/berlin_city/city_roads/construction-cone.glb"
+	var placed_glb: bool = false
+	if ResourceLoader.exists(CONSTR_BARRIER):
+		var cps: PackedScene = load(CONSTR_BARRIER) as PackedScene
+		if cps != null:
+			for sx: float in [-2.2, 0.0, 2.2]:
+				var ci: Node3D = cps.instantiate() as Node3D
+				if ci != null:
+					ci.position = Vector3(sx, 0.0, 0.0)
+					ci.scale = Vector3.ONE * 8.5
+					rb.add_child(ci)
+					placed_glb = true
+	if ResourceLoader.exists(CONSTR_CONE):
+		var kps: PackedScene = load(CONSTR_CONE) as PackedScene
+		if kps != null:
+			for sx: float in [-3.1, -1.1, 1.1, 3.1]:
+				var ki: Node3D = kps.instantiate() as Node3D
+				if ki != null:
+					ki.position = Vector3(sx, 0.0, -0.55)
+					ki.scale = Vector3.ONE * 8.5
+					rb.add_child(ki)
+	if not placed_glb:
+		var bar := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(7.0, 0.95, 0.45)
+		bar.mesh = bm
+		bar.position = Vector3(0.0, 0.52, 0.0)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.14, 0.28, 0.76)
+		mat.roughness = 0.45
+		bar.material_override = mat
+		rb.add_child(bar)
+		var stripe := MeshInstance3D.new()
+		var sm := BoxMesh.new()
+		sm.size = Vector3(7.04, 0.22, 0.48)
+		stripe.mesh = sm
+		stripe.position = Vector3(0.0, 0.66, 0.0)
+		var smat := StandardMaterial3D.new()
+		smat.albedo_color = Color(0.95, 0.96, 0.98)
+		smat.emission_enabled = true
+		smat.emission = Color(0.18, 0.48, 1.0)
+		smat.emission_energy_multiplier = 1.4
+		stripe.material_override = smat
+		rb.add_child(stripe)
 	if ResourceLoader.exists(barrier_glb):
 		var fps: PackedScene = load(barrier_glb) as PackedScene
 		if fps != null:

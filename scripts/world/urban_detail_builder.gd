@@ -19,6 +19,8 @@ const STICKER_COLORS: Array[Color] = [
 var _shared_built: bool = false
 var _pillar_mesh: CylinderMesh = null
 var _box_mesh: BoxMesh = null
+var _pillar_render_mesh: Mesh = null
+var _box_render_mesh: Mesh = null
 var _sign_mesh: BoxMesh = null
 var _sticker_mesh: QuadMesh = null
 
@@ -69,6 +71,80 @@ func _ensure_meshes() -> void:
 	stm.roughness = 0.52
 	_sticker_mesh.material = stm
 
+	_pillar_render_mesh = _bake_glb_mesh(
+		"res://assets/props/berlin_details/litfass_pillar.glb", 3.3,
+		ProceduralTextures.plaster_normal(128), 0.45)
+	_box_render_mesh = _bake_glb_mesh(
+		"res://assets/props/berlin_details/utility_cabinet.glb", 1.48,
+		ProceduralTextures.panel_normal(64), 0.32)
+
+
+static func _bake_glb_mesh(path: String, target_h: float, norm_tex: Texture2D,
+		norm_scale: float) -> Mesh:
+	if not ResourceLoader.exists(path):
+		return null
+	var ps: PackedScene = load(path) as PackedScene
+	if ps == null:
+		return null
+	var inst: Node = ps.instantiate()
+	if inst == null:
+		return null
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var lo_y: float = 1e9
+	var hi_y: float = -1e9
+	for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh == null:
+			continue
+		var xf: Transform3D = mi.transform
+		var pnode: Node = mi.get_parent()
+		while pnode != null and pnode != inst:
+			if pnode is Node3D:
+				xf = (pnode as Node3D).transform * xf
+			pnode = pnode.get_parent()
+		for surf: int in mi.mesh.get_surface_count():
+			var arr: Array = mi.mesh.surface_get_arrays(surf)
+			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+			var mat: Material = mi.get_active_material(surf)
+			var c := Color(1, 1, 1)
+			if mat is StandardMaterial3D:
+				c = (mat as StandardMaterial3D).albedo_color
+			var order: PackedInt32Array = idx if idx.size() > 0 else PackedInt32Array(range(verts.size()))
+			for k: int in order:
+				var p: Vector3 = xf * verts[k]
+				var n: Vector3 = (xf.basis * norms[k]).normalized() if norms.size() > k else Vector3.UP
+				st.set_color(c)
+				st.set_normal(n)
+				st.add_vertex(p)
+				lo_y = minf(lo_y, p.y)
+				hi_y = maxf(hi_y, p.y)
+	inst.free()
+	var out: ArrayMesh = st.commit()
+	if out == null or out.get_surface_count() == 0:
+		return null
+	var h: float = hi_y - lo_y
+	if h > 0.0001 and target_h > 0.0:
+		var f: float = target_h / h
+		var arr: Array = out.surface_get_arrays(0)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		for i: int in v.size():
+			v[i] = Vector3(v[i].x * f, (v[i].y - lo_y) * f, v[i].z * f)
+		arr[Mesh.ARRAY_VERTEX] = v
+		var scaled := ArrayMesh.new()
+		scaled.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		out = scaled
+	var mm := StandardMaterial3D.new()
+	mm.vertex_color_use_as_albedo = true
+	mm.roughness = 0.72
+	if norm_tex != null:
+		mm.normal_enabled = true
+		mm.normal_texture = norm_tex
+		mm.normal_scale = norm_scale
+	out.surface_set_material(0, mm)
+	return out
+
 
 func build_for_chunk(chunk_node: Node3D, coord: Vector2i) -> void:
 	if chunk_node == null or not is_instance_valid(chunk_node):
@@ -93,20 +169,24 @@ func build_for_chunk(chunk_node: Node3D, coord: Vector2i) -> void:
 			continue
 		var gy: float = WorldBuilder.ground_height(pt.x, pt.z) + WorldBuilder.SIDEWALK_Y
 		if k % 3 == 0 and pillar_xf.size() < 2:
-			var ppos := Vector3(pt.x, gy + 1.32, pt.z)
+			var ppos := Vector3(pt.x, gy if _pillar_render_mesh != null else gy + 1.32, pt.z)
 			pillar_xf.append(Transform3D(Basis.IDENTITY, ppos))
 			# Drei Plakat-Bahnen um die Litfasssaeule herum.
+			var rad: float = 0.69 if _pillar_render_mesh != null else 0.59
+			var base_py: float = gy + 1.55 if _pillar_render_mesh != null else ppos.y
 			for a_i: int in range(3):
 				var ang: float = float(a_i) * (TAU / 3.0) + rng.randf_range(-0.2, 0.2)
-				var s_pos := ppos + Vector3(cos(ang) * 0.59, rng.randf_range(-0.35, 0.45), sin(ang) * 0.59)
+				var s_pos := Vector3(pt.x + cos(ang) * rad, base_py + rng.randf_range(-0.35, 0.45), pt.z + sin(ang) * rad)
 				var basis := Basis(Vector3.UP, -ang + PI * 0.5)
 				sticker_xf.append(Transform3D(basis, s_pos))
 				sticker_cols.append(STICKER_COLORS[(k + a_i) % STICKER_COLORS.size()])
 		elif k % 2 == 1:
 			var rot_y: float = rng.randf_range(0.0, TAU)
-			var b_pos := Vector3(pt.x, gy + 0.57, pt.z)
+			var b_pos := Vector3(pt.x, gy if _box_render_mesh != null else gy + 0.57, pt.z)
+			var st_y: float = gy + 0.86 if _box_render_mesh != null else b_pos.y + 0.12
 			box_xf.append(Transform3D(Basis(Vector3.UP, rot_y), b_pos))
-			sticker_xf.append(Transform3D(Basis(Vector3.UP, rot_y), b_pos + Vector3(cos(rot_y) * 0.22, 0.12, sin(rot_y) * 0.22)))
+			sticker_xf.append(Transform3D(Basis(Vector3.UP, rot_y),
+				Vector3(pt.x + cos(rot_y) * 0.27, st_y, pt.z + sin(rot_y) * 0.27)))
 			sticker_cols.append(STICKER_COLORS[rng.randi_range(0, STICKER_COLORS.size() - 1)])
 		else:
 			var s_pos := Vector3(pt.x, gy + 2.45, pt.z)
@@ -114,8 +194,10 @@ func build_for_chunk(chunk_node: Node3D, coord: Vector2i) -> void:
 
 	var root := Node3D.new()
 	root.name = "UrbanDetails"
-	_add_mm(root, "Litfasssaeulen", _pillar_mesh, pillar_xf, [])
-	_add_mm(root, "Stromkaesten", _box_mesh, box_xf, [])
+	_add_mm(root, "Litfasssaeulen",
+		_pillar_render_mesh if _pillar_render_mesh != null else _pillar_mesh, pillar_xf, [])
+	_add_mm(root, "Stromkaesten",
+		_box_render_mesh if _box_render_mesh != null else _box_mesh, box_xf, [])
 	_add_mm(root, "Strassenschilder", _sign_mesh, sign_xf, [])
 	_add_mm(root, "PlakateSticker", _sticker_mesh, sticker_xf, sticker_cols)
 	chunk_node.add_child(root)

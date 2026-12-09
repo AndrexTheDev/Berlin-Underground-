@@ -12,17 +12,29 @@ extends RefCounted
 ## der Aufrufer behaelt den prozeduralen Himmel. Das Spiel startet immer.
 
 const SKY_DIR: String = "res://assets/skyboxes"
-## Der staedtische Himmel: Haeuserkante am Horizont, bedeckt. Passt zu
-## Berlin-Mitte, waehrend `kloppenheim_02` ein freier Himmel ohne Stadt ist.
+## Echter Berliner Himmel (Potsdamer Platz 360°-HDRI, CC0) mit Fallback auf
+## `urban_street_01_2k.hdr` und `kloppenheim_02_puresky_2k.hdr`.
+const BERLIN_HDRI: String = "potsdamer_platz_1k.hdr"
 const DEFAULT_HDRI: String = "urban_street_01_2k.hdr"
 ## Zweiter Himmel fuer Wetterwechsel (freier Himmel, mehr Blau).
 const ALT_HDRI: String = "kloppenheim_02_puresky_2k.hdr"
 
 
+static func _resolve_path(hdri: String) -> String:
+	if hdri == DEFAULT_HDRI:
+		for candidate: String in [BERLIN_HDRI, DEFAULT_HDRI]:
+			var cp: String = "%s/%s" % [SKY_DIR, candidate]
+			if ResourceLoader.exists(cp):
+				return cp
+		return ""
+	var exact: String = "%s/%s" % [SKY_DIR, hdri]
+	return exact if ResourceLoader.exists(exact) else ""
+
+
 ## Baut eine `Sky` aus dem HDRI. Gibt null zurueck, wenn die Datei fehlt.
 static func build(hdri: String = DEFAULT_HDRI) -> Sky:
-	var path: String = "%s/%s" % [SKY_DIR, hdri]
-	if not ResourceLoader.exists(path):
+	var path: String = _resolve_path(hdri)
+	if path.is_empty():
 		return null
 	var tex: Texture2D = load(path) as Texture2D
 	if tex == null:
@@ -57,4 +69,4 @@ static func apply_to(env: Environment, hdri: String = DEFAULT_HDRI) -> bool:
 
 ## Ist ein HDRI vorhanden? Fuer Tests und HUD-Diagnose.
 static func available(hdri: String = DEFAULT_HDRI) -> bool:
-	return ResourceLoader.exists("%s/%s" % [SKY_DIR, hdri])
+	return not _resolve_path(hdri).is_empty()

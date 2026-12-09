@@ -10,6 +10,27 @@ extends Node3D
 ## waehrend dieses Innenraum-Cockpit den kompletten Fahrerraum bildet.
 
 const CAR_WINDOW_TINT := Color(0.56, 0.76, 0.86, 0.22)
+const COCKPIT_DIR := "res://assets/vehicles/cockpit/"
+
+static var _cockpit_cache: Dictionary = {}
+
+
+static func _load_cockpit_glb(fname: String) -> Node3D:
+	var path: String = COCKPIT_DIR + fname
+	if not ResourceLoader.exists(path):
+		return null
+	var ps: PackedScene = _cockpit_cache.get(path) as PackedScene
+	if ps == null:
+		ps = load(path) as PackedScene
+		if ps != null:
+			_cockpit_cache[path] = ps
+	if ps == null:
+		return null
+	var inst: Node3D = ps.instantiate() as Node3D
+	if inst != null:
+		for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return inst
 
 var vehicle: RigidBody3D = null
 var skin: StringName = &"civilian"
@@ -282,16 +303,19 @@ func _build_motorcycle_cockpit(spec: Dictionary) -> void:
 	_steering_pivot.position = wheel_pivot_local
 	add_child(_steering_pivot)
 
-	# Gabelbruecke & Lenkerstange
-	_box_part(_steering_pivot, "TripleClamp", Vector3(0.24, 0.04, 0.08), Vector3(0, 0.0, 0), chrome)
-	_cyl_part(_steering_pivot, "HandlebarBar", 0.018, 0.66, Vector3(0, 0.04, 0.02), chrome, Vector3(0, 0, PI * 0.5))
-	for sx: float in [-0.28, 0.28]:
-		_cyl_part(_steering_pivot, "Grip_%d" % int(signf(sx)), 0.024, 0.14, Vector3(sx, 0.04, 0.02), rubber, Vector3(0, 0, PI * 0.5))
-		_box_part(_steering_pivot, "BrakeLever_%d" % int(signf(sx)), Vector3(0.11, 0.012, 0.02), Vector3(sx * 0.82, 0.03, -0.03), chrome)
-		# Rueckspiegel links/rechts
-		_cyl_part(_steering_pivot, "MirrorArm_%d" % int(signf(sx)), 0.008, 0.14, Vector3(sx * 0.76, 0.12, 0.0), chrome)
-		_box_part(_steering_pivot, "MirrorHead_%d" % int(signf(sx)), Vector3(0.11, 0.06, 0.02), Vector3(sx * 0.84, 0.19, 0.0), dash_m)
-		_box_part(_steering_pivot, "MirrorGlass_%d" % int(signf(sx)), Vector3(0.095, 0.045, 0.005), Vector3(sx * 0.84, 0.19, 0.012), chrome)
+	var hb_glb: Node3D = _load_cockpit_glb("moto_handlebar.glb")
+	if hb_glb != null:
+		_steering_pivot.add_child(hb_glb)
+	else:
+		# Gabelbruecke & Lenkerstange (Fallback)
+		_box_part(_steering_pivot, "TripleClamp", Vector3(0.24, 0.04, 0.08), Vector3(0, 0.0, 0), chrome)
+		_cyl_part(_steering_pivot, "HandlebarBar", 0.018, 0.66, Vector3(0, 0.04, 0.02), chrome, Vector3(0, 0, PI * 0.5))
+		for sx: float in [-0.28, 0.28]:
+			_cyl_part(_steering_pivot, "Grip_%d" % int(signf(sx)), 0.024, 0.14, Vector3(sx, 0.04, 0.02), rubber, Vector3(0, 0, PI * 0.5))
+			_box_part(_steering_pivot, "BrakeLever_%d" % int(signf(sx)), Vector3(0.11, 0.012, 0.02), Vector3(sx * 0.82, 0.03, -0.03), chrome)
+			_cyl_part(_steering_pivot, "MirrorArm_%d" % int(signf(sx)), 0.008, 0.14, Vector3(sx * 0.76, 0.12, 0.0), chrome)
+			_box_part(_steering_pivot, "MirrorHead_%d" % int(signf(sx)), Vector3(0.11, 0.06, 0.02), Vector3(sx * 0.84, 0.19, 0.0), dash_m)
+			_box_part(_steering_pivot, "MirrorGlass_%d" % int(signf(sx)), Vector3(0.095, 0.045, 0.005), Vector3(sx * 0.84, 0.19, 0.012), chrome)
 
 	# Runder Tacho direkt ueber der Gabelbruecke
 	_build_gauge_pod(_steering_pivot, Vector3(0, 0.06, -0.07), true)
@@ -324,10 +348,15 @@ func _build_cabin_interior(spec: Dictionary) -> void:
 		Vector3(0, dash_y + 0.13, dash_z - 0.02), dark_m)
 	_box_part(self, "CenterConsole", Vector3(0.24, 0.22, 0.62),
 		Vector3(0, dash_y - 0.16, dash_z + 0.36), trim_m)
-	_box_part(self, "GearShifter", Vector3(0.035, 0.16, 0.035),
-		Vector3(0.02, dash_y - 0.02, dash_z + 0.34), metal_m, Vector3(0.15, 0, 0))
-	_box_part(self, "ShifterKnob", Vector3(0.055, 0.055, 0.055),
-		Vector3(0.02, dash_y + 0.06, dash_z + 0.32), dark_m)
+	var shifter_glb: Node3D = _load_cockpit_glb("gear_shifter.glb")
+	if shifter_glb != null:
+		shifter_glb.position = Vector3(0.02, dash_y - 0.06, dash_z + 0.34)
+		add_child(shifter_glb)
+	else:
+		_box_part(self, "GearShifter", Vector3(0.035, 0.16, 0.035),
+			Vector3(0.02, dash_y - 0.02, dash_z + 0.34), metal_m, Vector3(0.15, 0, 0))
+		_box_part(self, "ShifterKnob", Vector3(0.055, 0.055, 0.055),
+			Vector3(0.02, dash_y + 0.06, dash_z + 0.32), dark_m)
 
 	# Tacho & Drehzahlmesser hinter dem Lenkrad
 	var driver_x: float = 0.0 if center_seat else wheel_pivot_local.x
@@ -360,9 +389,15 @@ func _build_cabin_interior(spec: Dictionary) -> void:
 	for s_idx: int in range(seat_xs.size()):
 		var sx: float = seat_xs[s_idx]
 		var sz: float = driver_head_local.z + 0.06
-		_box_part(self, "SeatCushion_%d" % s_idx, Vector3(0.46, 0.10, 0.46), Vector3(sx, 0.24, sz - 0.10), seat_m)
-		_box_part(self, "SeatBack_%d" % s_idx, Vector3(0.44, 0.48, 0.10),
-			Vector3(sx, 0.50, sz + 0.14), seat_m, Vector3(deg_to_rad(-10.0), 0, 0))
+		var seat_glb: Node3D = _load_cockpit_glb("car_seat.glb")
+		if seat_glb != null:
+			seat_glb.name = "CarSeat_%d" % s_idx
+			seat_glb.position = Vector3(sx, 0.18, sz)
+			add_child(seat_glb)
+		else:
+			_box_part(self, "SeatCushion_%d" % s_idx, Vector3(0.46, 0.10, 0.46), Vector3(sx, 0.24, sz - 0.10), seat_m)
+			_box_part(self, "SeatBack_%d" % s_idx, Vector3(0.44, 0.48, 0.10),
+				Vector3(sx, 0.50, sz + 0.14), seat_m, Vector3(deg_to_rad(-10.0), 0, 0))
 		var hr := _box_part(self, "Headrest_%d" % s_idx, Vector3(0.22, 0.16, 0.09),
 			Vector3(sx, 0.82, sz + 0.18), seat_m)
 		if s_idx == 0:
@@ -393,12 +428,17 @@ func _build_cabin_interior(spec: Dictionary) -> void:
 		# Sonnenblende & Rueckspiegel
 		_box_part(self, "SunVisorDriver", Vector3(0.36, 0.10, 0.02),
 			Vector3(driver_x, cab_top - 0.08, wind_mid_z + 0.18), dark_m, Vector3(0.28, 0, 0))
-		_box_part(self, "RearviewMirrorMount", Vector3(0.03, 0.07, 0.03),
-			Vector3(0, cab_top - 0.08, wind_mid_z + 0.14), dark_m)
-		_box_part(self, "RearviewMirrorBody", Vector3(0.22, 0.06, 0.025),
-			Vector3(0, cab_top - 0.12, wind_mid_z + 0.15), dark_m)
-		_box_part(self, "RearviewMirrorGlass", Vector3(0.20, 0.048, 0.006),
-			Vector3(0, cab_top - 0.12, wind_mid_z + 0.165), metal_m)
+		var mir_glb: Node3D = _load_cockpit_glb("rear_mirror.glb")
+		if mir_glb != null:
+			mir_glb.position = Vector3(0, cab_top - 0.12, wind_mid_z + 0.15)
+			add_child(mir_glb)
+		else:
+			_box_part(self, "RearviewMirrorMount", Vector3(0.03, 0.07, 0.03),
+				Vector3(0, cab_top - 0.08, wind_mid_z + 0.14), dark_m)
+			_box_part(self, "RearviewMirrorBody", Vector3(0.22, 0.06, 0.025),
+				Vector3(0, cab_top - 0.12, wind_mid_z + 0.15), dark_m)
+			_box_part(self, "RearviewMirrorGlass", Vector3(0.20, 0.048, 0.006),
+				Vector3(0, cab_top - 0.12, wind_mid_z + 0.165), metal_m)
 	elif skin == &"race":
 		# Offenes Cockpit: Ueberrollbuegel & Frontstrebe
 		for side: float in [-0.36, 0.36]:
@@ -411,6 +451,12 @@ func _build_cabin_interior(spec: Dictionary) -> void:
 
 
 func _build_steering_wheel(pivot: Node3D, rim_m: Material, spoke_m: Material, accent_m: Material) -> void:
+	var sw_glb: Node3D = _load_cockpit_glb("steering_wheel.glb")
+	if sw_glb != null:
+		var scl: float = 1.18 if (skin == &"truck" or skin == &"bvg") else 1.0
+		sw_glb.scale = Vector3.ONE * scl
+		pivot.add_child(sw_glb)
+		return
 	var r: float = 0.175 if skin != &"truck" and skin != &"bvg" else 0.21
 	var segs: int = 12
 	for i: int in range(segs):
@@ -431,6 +477,11 @@ func _build_gauge_pod(parent: Node3D, pos: Vector3, single_pod: bool) -> void:
 	pod.name = "GaugeCluster"
 	pod.position = pos
 	parent.add_child(pod)
+	if not single_pod:
+		var dash_glb: Node3D = _load_cockpit_glb("dash_cluster.glb")
+		if dash_glb != null:
+			dash_glb.position = Vector3(0.0, -0.06, -0.068)
+			pod.add_child(dash_glb)
 	var bezel := _mat(Color(0.06, 0.07, 0.08), 0.6, 0.2)
 	var needle_m := _mat(Color(0.98, 0.28, 0.16), 0.3, 0.1, true, 1.8)
 	var dial_tex: Texture2D = ProceduralTextures.speedo_dial_tex(128, false)

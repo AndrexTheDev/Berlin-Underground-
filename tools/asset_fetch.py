@@ -110,6 +110,16 @@ CATALOGUE = {
         ],
         "subdir": "textures",
     },
+    "potsdamer_hdri": {
+        "desc": "Potsdamer Platz Berlin 1K HDRI (Poly Haven via quaternius-showcase) — CC0 1.0",
+        "licence": "CC0-1.0",
+        "attribution": "Poly Haven (polyhaven.com), Archiv: trebeljahr/quaternius-showcase",
+        "urls": [
+            "https://codeload.github.com/trebeljahr/quaternius-showcase/tar.gz/HEAD",
+        ],
+        "extract": ["public/hdri/potsdamer_platz_1k.hdr"],
+        "subdir": "skyboxes",
+    },
     "lod2": {
         "desc": "Berlin LoD2 CityGML (3D-Gebaeude) — Datenlizenz Deutschland Zero 2.0",
         "licence": "dl-de-zero-2.0",

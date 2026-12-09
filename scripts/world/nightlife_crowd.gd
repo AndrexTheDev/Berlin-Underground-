@@ -127,18 +127,43 @@ func _build_counter(pos: Vector3, length: float) -> StaticBody3D:
 	top.position = Vector3(0.0, BAR_HEIGHT + 0.03, 0.0)
 	top.material_override = _plate_material()
 	body.add_child(top)
-	# Zwei Flaschen als Silhouette. Duenne Zylinder, kein eigenes Material.
+	# Zapfhahn + Späti-/Clubflaschen auf dem Tresen
+	var tap_m: Mesh = StreetFurniture.bake_glb(
+		"res://assets/props/berlin_details/beer_tap.glb", 0.52, "club_tap_glb", 0.0, true, false)
+	if tap_m != null:
+		var tap_mi := MeshInstance3D.new()
+		tap_mi.mesh = tap_m
+		tap_mi.position = Vector3(0.0, BAR_HEIGHT, -0.05)
+		var tmat := StandardMaterial3D.new()
+		tmat.vertex_color_use_as_albedo = true
+		tmat.roughness = 0.35
+		tmat.metallic = 0.55
+		tap_mi.material_override = tmat
+		body.add_child(tap_mi)
+	var b_paths: Array[String] = [
+		"res://assets/props/hand/beer_bottle.glb",
+		"res://assets/props/hand/vodka_bottle.glb",
+	]
 	for i in 2:
-		var bottle := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = 0.035
-		cyl.bottom_radius = 0.045
-		cyl.height = 0.30
-		bottle.mesh = cyl
-		bottle.position = Vector3(-length * 0.3 + float(i) * 0.5,
-			BAR_HEIGHT + 0.18, -0.1)
-		bottle.material_override = _bottle_material()
-		body.add_child(bottle)
+		var bm_glb: Mesh = StreetFurniture.bake_glb(
+			b_paths[i], 0.28, "club_btl_%d" % i, 0.0, true, false)
+		if bm_glb != null:
+			var b_mi := MeshInstance3D.new()
+			b_mi.mesh = bm_glb
+			b_mi.position = Vector3(-length * 0.3 + float(i) * 0.5, BAR_HEIGHT, -0.1)
+			b_mi.material_override = _bottle_material()
+			body.add_child(b_mi)
+		else:
+			var bottle := MeshInstance3D.new()
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = 0.035
+			cyl.bottom_radius = 0.045
+			cyl.height = 0.30
+			bottle.mesh = cyl
+			bottle.position = Vector3(-length * 0.3 + float(i) * 0.5,
+				BAR_HEIGHT + 0.18, -0.1)
+			bottle.material_override = _bottle_material()
+			body.add_child(bottle)
 	body.set_meta(&"interactive", true)
 	return body
 
@@ -262,8 +287,13 @@ func _spawn_club_furniture(builder: Node) -> void:
 				center + Vector3(sx, 0.0, -hinter + 0.90), 0.0, vc_mat)
 		_add_club_prop("res://assets/props/interior/sofa.glb", 0.82,
 			center + Vector3(ext.x * 0.34, 0.0, -ext.y * 0.62), -PI * 0.5, vc_mat)
+		_add_club_prop("res://assets/props/berlin_details/dj_booth.glb", 1.06,
+			center + Vector3(0.0, 0.0, -ext.y * 0.82), 0.0, vc_mat)
+		var spk_path: String = "res://assets/props/berlin_details/pa_speaker.glb" \
+			if ResourceLoader.exists("res://assets/props/berlin_details/pa_speaker.glb") \
+			else "res://assets/props/interior/speaker.glb"
 		for side: float in [-1.0, 1.0]:
-			_add_club_prop("res://assets/props/interior/speaker.glb", 1.35,
+			_add_club_prop(spk_path, 1.45,
 				center + Vector3(side * ext.x * 0.36, 0.0, -ext.y * 0.84),
 				0.2 * -side, vc_mat)
 		_add_club_prop("res://assets/props/interior/coat_rack.glb", 1.72,

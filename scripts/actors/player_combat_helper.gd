@@ -230,6 +230,16 @@ static func _spawn_smoke_puff(player: Node3D) -> void:
 static func _build_toolgun_viewmodel() -> Node3D:
 	var root := Node3D.new()
 	root.name = "ToolgunViewModel"
+	var glb_path: String = "res://assets/props/berlin_details/toolgun.glb"
+	if ResourceLoader.exists(glb_path):
+		var ps: PackedScene = load(glb_path) as PackedScene
+		if ps != null:
+			var inst: Node3D = ps.instantiate() as Node3D
+			if inst != null:
+				inst.name = "ToolgunMesh"
+				inst.scale = Vector3.ONE * 1.15
+				root.add_child(inst)
+				return root
 	var body_m := StandardMaterial3D.new()
 	body_m.albedo_color = Color(0.22, 0.25, 0.30)
 	body_m.metallic = 0.65
@@ -385,8 +395,11 @@ static func spawn_impact_mark(point: Vector3, normal: Vector3, collider: Object,
 		return
 	if normal.length_squared() < 0.01:
 		return
-	GorePool.spawn_decal(point, normal, randf_range(0.09, 0.16),
-		Color(0.62, 0.60, 0.56, 0.55))
+	if GorePool.has_method("spawn_bullet_decal"):
+		GorePool.call("spawn_bullet_decal", point, normal, randf_range(0.18, 0.28))
+	else:
+		GorePool.spawn_decal(point, normal, randf_range(0.09, 0.16),
+			Color(0.62, 0.60, 0.56, 0.55))
 	if spark_particles != null and spark_particles.is_inside_tree():
 		spark_particles.global_position = point + normal.normalized() * 0.04
 		spark_particles.direction = normal.normalized()

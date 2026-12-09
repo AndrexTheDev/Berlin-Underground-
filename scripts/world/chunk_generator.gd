@@ -122,6 +122,7 @@ func _build_bridges(origin: Vector2, size: float) -> void:
 		return
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pillars: Array[Transform3D] = []
 	for deck: Rect2 in decks:
 		var lx: float = deck.position.x + deck.size.x * 0.5 - origin.x
 		var lz: float = deck.position.y + deck.size.y * 0.5 - origin.y
@@ -135,11 +136,20 @@ func _build_bridges(origin: Vector2, size: float) -> void:
 			Vector3(0.28, 0.90, d))
 		_add_box_to_surface(st, Vector3(lx + w * 0.5 - 0.18, WorldBuilder.BRIDGE_Y + 0.45, lz),
 			Vector3(0.28, 0.90, d))
+		var py: float = WorldBuilder.BRIDGE_Y - h - 3.6
+		for px_off: float in [-w * 0.34, w * 0.34]:
+			for pz_off: float in [-d * 0.28, d * 0.28]:
+				pillars.append(Transform3D(Basis.IDENTITY, Vector3(lx + px_off, py, lz + pz_off)))
 	var mi := MeshInstance3D.new()
 	mi.name = "Bridges"
 	mi.mesh = st.commit()
 	mi.material_override = _attika_material()
 	chunk_root.add_child(mi)
+	var pillar_mesh: Mesh = _backe_strassenmodell(
+		"res://assets/props/berlin_city/city_roads/bridge-pillar.glb", 4.0, "bridge_pillar_glb")
+	if pillar_mesh != null:
+		_add_multimesh("BridgePillars", pillars, pillar_mesh,
+			_vertex_mat(Color.WHITE, 0.80, 0.08), 0.0, LOD_FAR)
 
 
 static func _add_box_to_surface(st: SurfaceTool, center: Vector3, sz: Vector3) -> void:
@@ -592,6 +602,9 @@ func _build_facade_details(parcels: Array) -> void:
 	var fenster: Array[Transform3D] = []
 	var sockel: Array[Transform3D] = []
 	var attika: Array[Transform3D] = []
+	var roof_ac: Array[Transform3D] = []
+	var roof_ant: Array[Transform3D] = []
+	var roof_chim: Array[Transform3D] = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector2i(coord.x * 43 + 11, coord.y * 29 + 5))
 	for p: Dictionary in parcels:
@@ -611,6 +624,19 @@ func _build_facade_details(parcels: Array) -> void:
 		var att: float = minf(ATTIKA_HOEHE, h * 0.08)
 		attika.append(Transform3D(basis.scaled(Vector3(size.x + 0.24, att, size.y + 0.24)),
 			Vector3(c.x, h - att * 0.5, c.z)))
+		# Dachdetails (Klima, Antennen, Schornsteine) auf Nicht-Club-Daechern
+		if h >= 8.5 and WorldBuilder.club_height_limit(c.x, c.z, size.x * 0.5, size.y * 0.5) <= 0.0:
+			var r_off_x: float = rng.randf_range(-size.x * 0.28, size.x * 0.28)
+			var r_off_z: float = rng.randf_range(-size.y * 0.28, size.y * 0.28)
+			var roof_pos: Vector3 = Vector3(c.x, h, c.z) + basis * Vector3(r_off_x, 0.0, r_off_z)
+			if rng.randf() < 0.65:
+				roof_ac.append(Transform3D(basis, roof_pos))
+			if rng.randf() < 0.45:
+				var ant_pos: Vector3 = Vector3(c.x, h, c.z) + basis * Vector3(-r_off_x * 0.8, 0.0, -r_off_z * 0.8)
+				roof_ant.append(Transform3D(basis, ant_pos))
+			if rng.randf() < 0.55:
+				var ch_pos: Vector3 = Vector3(c.x, h, c.z) + basis * Vector3(size.x * 0.26, 0.0, -size.y * 0.24)
+				roof_chim.append(Transform3D(basis, ch_pos))
 		# Fenster: gleichmaessig ueber die vier Waende, je Geschoss eine Reihe.
 		var geschosse: int = maxi(1, int(h / GESCHOSS_HOEHE) - 1)
 		for g in geschosse:
@@ -642,6 +668,15 @@ func _build_facade_details(parcels: Array) -> void:
 	_add_multimesh("Fenster", fenster, _unit_quad(), _window_material(), 0.0, LOD_NEAR)
 	_add_multimesh("Sockel", sockel, _unit_box(), _sockel_material(), 0.0, LOD_FAR)
 	_add_multimesh("Attika", attika, _unit_box(), _attika_material(), 0.0, LOD_FAR)
+	var ac_m: Mesh = _backe_strassenmodell("res://assets/props/berlin_city/quaternius_detail/AC.glb", 0.95, "roof_ac_glb")
+	if ac_m != null:
+		_add_multimesh("RoofAC", roof_ac, ac_m, _vertex_mat(Color.WHITE, 0.65, 0.35), 0.0, LOD_NEAR)
+	var ant_m: Mesh = _backe_strassenmodell("res://assets/props/berlin_city/quaternius_detail/Antenna_1.glb", 2.4, "roof_ant_glb")
+	if ant_m != null:
+		_add_multimesh("RoofAntennas", roof_ant, ant_m, _vertex_mat(Color.WHITE, 0.50, 0.65), 0.0, LOD_FAR)
+	var chim_m: Mesh = _backe_strassenmodell("res://assets/props/berlin_city/city_industrial/chimney-small.glb", 1.85, "roof_chim_glb")
+	if chim_m != null:
+		_add_multimesh("RoofChimneys", roof_chim, chim_m, _vertex_mat(Color.WHITE, 0.85, 0.08), 0.0, LOD_FAR)
 
 
 static func _window_material() -> Material:
@@ -922,7 +957,8 @@ func _build_decor() -> void:
 					else:
 						signs_stop.append(sxf)
 				else:
-					bollards.append(Transform3D(Basis.IDENTITY, Vector3(lx, 0.5, lz)))
+					var b_y: float = WorldBuilder.SIDEWALK_Y if _has_bollard_glb() else 0.5
+					bollards.append(Transform3D(Basis.IDENTITY, Vector3(lx, b_y, lz)))
 		elif WorldBuilder.can_build_at(wx, wz) and rng.randf() < 0.18:
 			# y = 0, nicht 2.4: der Zylinder-Mittelpunkt lag bei 2.4, das
 			# geladene Modell hat seine Basis bereits auf 0.
@@ -949,7 +985,10 @@ func _build_decor() -> void:
 	_add_multimesh("Trees", trees, cc0_tree if cc0_tree != null else _tree_mesh(),
 		_vertex_mat(Color.WHITE, 0.88, 0.0) if cc0_tree != null else _simple_mat(Color(0.16, 0.28, 0.12), 0.9, 0.0), 0.0, LOD_NEAR)
 	_add_multimesh("TreesFar", trees, _tree_mesh_far(), _simple_mat(Color(0.16, 0.28, 0.12), 0.9, 0.0), LOD_NEAR, LOD_FAR)
-	_add_multimesh("Bollards", bollards, _bollard_mesh(), _simple_mat(Color(0.20, 0.20, 0.22), 0.7, 0.5), 0.0, LOD_NEAR)
+	var b_glb: Mesh = _bollard_glb_mesh()
+	_add_multimesh("Bollards", bollards, b_glb if b_glb != null else _bollard_mesh(),
+		_vertex_mat(Color.WHITE, 0.55, 0.45) if b_glb != null else _simple_mat(Color(0.20, 0.20, 0.22), 0.7, 0.5),
+		0.0, LOD_NEAR)
 
 
 func _add_multimesh(node_name: String, transforms: Array[Transform3D], mesh: Mesh, mat: Material, range_begin: float, range_end: float) -> void:
@@ -1118,6 +1157,11 @@ func _backe_strassenmodell(pfad: String, ziel_hoehe: float, cache_key: String) -
 		if mi.mesh == null:
 			continue
 		var xf: Transform3D = mi.transform
+		var pnode: Node = mi.get_parent()
+		while pnode != null and pnode != inst:
+			if pnode is Node3D:
+				xf = (pnode as Node3D).transform * xf
+			pnode = pnode.get_parent()
 		for surf in mi.mesh.get_surface_count():
 			var arr: Array = mi.mesh.surface_get_arrays(surf)
 			var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
@@ -1240,6 +1284,15 @@ static func _load_prop_mesh(pfad: String, ziel_hoehe: float) -> Mesh:
 	if mat != null:
 		st.set_material(mat)
 	return st.commit()
+
+
+func _has_bollard_glb() -> bool:
+	return _bollard_glb_mesh() != null
+
+
+func _bollard_glb_mesh() -> Mesh:
+	return _backe_strassenmodell(
+		"res://assets/props/berlin_details/bollard_berlin.glb", 1.0, "bollard_glb")
 
 
 func _bollard_mesh() -> Mesh:

@@ -10,6 +10,9 @@ extends RefCounted
 const SKULL_PATH := "res://assets/gore/Skull.glb"
 const BONES_PATH := "res://assets/gore/Bones.glb"
 const BONES2_PATH := "res://assets/gore/Bones2.glb"
+const STUMP_CAP_PATH := "res://assets/gore/limb_stump_cap.glb"
+const ORGAN_HEART_PATH := "res://assets/gore/organ_heart.glb"
+const ORGAN_RIBS_PATH := "res://assets/gore/organ_ribs.glb"
 
 static var _mesh_cache: Dictionary = {}
 static var _mat_cache: Dictionary = {}
@@ -168,6 +171,9 @@ static func _flesh_chunk_mesh() -> Mesh:
 
 
 static func _viscera_coil_mesh() -> Mesh:
+	var m: Mesh = _load_normalized_glb(ORGAN_HEART_PATH, 0.13, "organ_heart")
+	if m != null:
+		return m
 	if _mesh_cache.has("viscera_coil"):
 		return _mesh_cache["viscera_coil"]
 	var t := TorusMesh.new()
@@ -180,6 +186,9 @@ static func _viscera_coil_mesh() -> Mesh:
 
 
 static func _rib_arc_mesh() -> Mesh:
+	var m: Mesh = _load_normalized_glb(ORGAN_RIBS_PATH, 0.22, "organ_ribs")
+	if m != null:
+		return m
 	if _mesh_cache.has("rib_arc"):
 		return _mesh_cache["rib_arc"]
 	var t := TorusMesh.new()
@@ -191,18 +200,28 @@ static func _rib_arc_mesh() -> Mesh:
 	return t
 
 
+static func _stump_cap_mesh() -> Mesh:
+	return _load_normalized_glb(STUMP_CAP_PATH, 0.20, "stump_cap")
+
+
 ## Stumpf-Kappe: zerrissener blutiger Fleischkragen + herausragender weisser Knochen.
 ## Gibt ein MeshInstance3D ("Stump_<parent>") zurueck (Testvertrag!).
 static func create_stump_node(parent_bone: StringName, bone_size: Vector3) -> MeshInstance3D:
 	var stump := MeshInstance3D.new()
 	stump.name = "Stump_%s" % String(parent_bone)
 	var base_r: float = clampf(maxf(bone_size.x, bone_size.z) * 0.85, 0.055, 0.15)
-	var collar := SphereMesh.new()
-	collar.radius = base_r
-	collar.height = base_r * 1.4
-	collar.radial_segments = 8
-	collar.rings = 5
-	stump.mesh = collar
+	var cap_m: Mesh = _stump_cap_mesh()
+	if cap_m != null:
+		stump.mesh = cap_m
+		var sf: float = (base_r * 2.0) / 0.20
+		stump.scale = Vector3.ONE * sf
+	else:
+		var collar := SphereMesh.new()
+		collar.radius = base_r
+		collar.height = base_r * 1.4
+		collar.radial_segments = 8
+		collar.rings = 5
+		stump.mesh = collar
 	stump.material_override = _blood_flesh_mat()
 	stump.visibility_range_end = 55.0
 	stump.visibility_range_end_margin = 8.0
@@ -213,8 +232,12 @@ static func create_stump_node(parent_bone: StringName, bone_size: Vector3) -> Me
 	marrow.mesh = _bone_shaft_mesh()
 	marrow.material_override = _bone_mat()
 	var dir_y: float = -1.0 if String(parent_bone) in ["upperarm_l", "upperarm_r", "thigh_l", "thigh_r", "chest"] else 1.0
-	marrow.position = Vector3(0.0, dir_y * base_r * 0.65, 0.0)
-	marrow.scale = Vector3(base_r * 9.5, 0.9, base_r * 9.5)
+	if cap_m != null:
+		marrow.position = Vector3(0.0, dir_y * 0.065, 0.0)
+		marrow.scale = Vector3(0.95, 0.9, 0.95)
+	else:
+		marrow.position = Vector3(0.0, dir_y * base_r * 0.65, 0.0)
+		marrow.scale = Vector3(base_r * 9.5, 0.9, base_r * 9.5)
 	marrow.visibility_range_end = 55.0
 	stump.add_child(marrow)
 	return stump
@@ -233,18 +256,35 @@ static func create_torso_wound() -> Node3D:
 	crater.visibility_range_end = 55.0
 	root.add_child(crater)
 
-	# 3 Paare gebogener Rippen im aufgerissenen Brustkorb
-	for i in 3:
-		var rib := MeshInstance3D.new()
-		rib.mesh = _rib_arc_mesh()
-		rib.material_override = _bloody_bone_mat()
-		rib.scale = Vector3(1.15 - float(i) * 0.08, 0.85, 0.45)
-		rib.rotation_degrees = Vector3(84.0, 0.0, 0.0)
-		rib.position = Vector3(0.0, 0.075 - float(i) * 0.048, 0.105)
-		rib.visibility_range_end = 55.0
-		root.add_child(rib)
+	var ribs_glb: Mesh = _load_normalized_glb(ORGAN_RIBS_PATH, 0.22, "organ_ribs")
+	if ribs_glb != null:
+		var rib_cage := MeshInstance3D.new()
+		rib_cage.mesh = ribs_glb
+		rib_cage.material_override = _bloody_bone_mat()
+		rib_cage.position = Vector3(0.0, 0.02, 0.095)
+		rib_cage.visibility_range_end = 55.0
+		root.add_child(rib_cage)
+	else:
+		# Fallback: 3 Paare gebogener Rippen im aufgerissenen Brustkorb
+		for i in 3:
+			var rib := MeshInstance3D.new()
+			rib.mesh = _rib_arc_mesh()
+			rib.material_override = _bloody_bone_mat()
+			rib.scale = Vector3(1.15 - float(i) * 0.08, 0.85, 0.45)
+			rib.rotation_degrees = Vector3(84.0, 0.0, 0.0)
+			rib.position = Vector3(0.0, 0.075 - float(i) * 0.048, 0.105)
+			rib.visibility_range_end = 55.0
+			root.add_child(rib)
 
-	# Glaenzende Eingeweide / Organe in der Wunde
+	# Glaenzendes Organ / Herz / Eingeweide in der Wunde
+	var heart_glb: Mesh = _load_normalized_glb(ORGAN_HEART_PATH, 0.13, "organ_heart")
+	if heart_glb != null:
+		var organ := MeshInstance3D.new()
+		organ.mesh = heart_glb
+		organ.material_override = _viscera_mat()
+		organ.position = Vector3(0.02, 0.02, 0.118)
+		organ.visibility_range_end = 55.0
+		root.add_child(organ)
 	for j in 2:
 		var gut := MeshInstance3D.new()
 		gut.mesh = _viscera_coil_mesh()

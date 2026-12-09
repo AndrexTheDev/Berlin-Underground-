@@ -187,31 +187,43 @@ func _spawn_stop_post(veh: TransitVehicle, stop_idx: int, st: Dictionary,
 	post.add_child(cs)
 
 	# BVG / DB Mast + Gelbes H-Schild
-	var pole := MeshInstance3D.new()
-	var pcyl := CylinderMesh.new()
-	pcyl.top_radius = 0.06
-	pcyl.bottom_radius = 0.07
-	pcyl.height = 2.8
-	pole.mesh = pcyl
-	pole.material_override = _mat("pt_pole", Color(0.24, 0.26, 0.28), 0.65)
-	pole.position = Vector3(0.0, 1.4, 0.0)
-	pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	post.add_child(pole)
-
+	const POLE_GLB: String = "res://assets/props/berlin_details/bvg_stop_pole.glb"
 	var sign_col: Color = Color(0.84, 0.14, 0.16) if kind == TransitVehicle.Kind.REGIO \
 		else (Color(0.22, 0.62, 0.34) if kind == TransitVehicle.Kind.SBAHN else Color(0.95, 0.78, 0.10))
-	var board := MeshInstance3D.new()
-	var bbm := BoxMesh.new()
-	bbm.size = Vector3(0.75, 0.75, 0.10)
-	board.mesh = bbm
-	board.material_override = _mat("pt_sign_%d" % int(kind), sign_col, 0.45)
-	board.position = Vector3(0.0, 2.55, 0.0)
-	board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	post.add_child(board)
+	var placed_pole: bool = false
+	if ResourceLoader.exists(POLE_GLB):
+		var pps: PackedScene = load(POLE_GLB) as PackedScene
+		if pps != null:
+			var pinst: Node3D = pps.instantiate() as Node3D
+			if pinst != null:
+				for mi: MeshInstance3D in pinst.find_children("*", "MeshInstance3D", true, false):
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				post.add_child(pinst)
+				placed_pole = true
+	if not placed_pole:
+		var pole := MeshInstance3D.new()
+		var pcyl := CylinderMesh.new()
+		pcyl.top_radius = 0.06
+		pcyl.bottom_radius = 0.07
+		pcyl.height = 2.8
+		pole.mesh = pcyl
+		pole.material_override = _mat("pt_pole", Color(0.24, 0.26, 0.28), 0.65)
+		pole.position = Vector3(0.0, 1.4, 0.0)
+		pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		post.add_child(pole)
+
+		var board := MeshInstance3D.new()
+		var bbm := BoxMesh.new()
+		bbm.size = Vector3(0.75, 0.75, 0.10)
+		board.mesh = bbm
+		board.material_override = _mat("pt_sign_%d" % int(kind), sign_col, 0.45)
+		board.position = Vector3(0.0, 2.55, 0.0)
+		board.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		post.add_child(board)
 
 	var lbl := Label3D.new()
 	lbl.text = "H  %s\n%s\n[F] Einsteigen" % [veh.line_id, sname]
-	lbl.position = Vector3(0.0, 3.25, 0.0)
+	lbl.position = Vector3(0.0, 3.45 if placed_pole else 3.25, 0.0)
 	lbl.font_size = 24
 	lbl.pixel_size = 0.007
 	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -269,6 +281,18 @@ func _build_glass_shelter(post_pos: Vector3, line_tag: String, stop_idx: int) ->
 	gp_side.rotation.y = PI * 0.5
 	gp_side.setup_pane(Vector2(1.12, 2.18), false, Color(0.56, 0.78, 0.88, 0.26), 34.0)
 	shelter.add_child(gp_side)
+
+	const BENCH_GLB: String = "res://assets/props/berlin_city/retro_urban/detail-bench.glb"
+	if ResourceLoader.exists(BENCH_GLB):
+		var bps: PackedScene = load(BENCH_GLB) as PackedScene
+		if bps != null:
+			var bench: Node3D = bps.instantiate() as Node3D
+			if bench != null:
+				bench.position = Vector3(0.0, 0.0, -0.32)
+				bench.scale = Vector3.ONE * 1.45
+				for mi: MeshInstance3D in bench.find_children("*", "MeshInstance3D", true, false):
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				shelter.add_child(bench)
 
 
 func _on_stop_interacted(player_node: Node3D, veh: TransitVehicle, stop_idx: int) -> void:
