@@ -103,7 +103,9 @@ func _build_tire_hitboxes(wheel_points: Array[Vector3]) -> void:
 		if not arr.is_empty():
 			var first_n: Node3D = arr[0] as Node3D
 			if first_n != null and first_n.is_inside_tree() and vehicle.is_inside_tree():
-				pos = vehicle.to_local(first_n.global_position)
+				var cand: Vector3 = vehicle.to_local(first_n.global_position)
+				if (absf(cand.x) > 0.3 or absf(cand.z) > 0.5) and cand.y <= 0.15:
+					pos = cand
 		var area := Area3D.new()
 		area.name = "TireHitbox_%d" % i
 		area.position = pos
@@ -272,6 +274,16 @@ func blown_count() -> int:
 	return c
 
 
+func is_wheel_blown(wheel_idx: int) -> bool:
+	if wheel_idx >= 0 and wheel_idx < tire_blown.size():
+		return tire_blown[wheel_idx]
+	return false
+
+
+func get_tire_hitboxes() -> Array[Area3D]:
+	return _tire_hitboxes
+
+
 func wheel_rest_offset(wheel_idx: int) -> float:
 	if wheel_idx >= 0 and wheel_idx < 4 and tire_blown[wheel_idx]:
 		return -BLOWN_REST_DROP
@@ -420,3 +432,36 @@ static func _load_rim_scene() -> PackedScene:
 		if ResourceLoader.exists(RIM_WHEEL_PATH):
 			_rim_scene = load(RIM_WHEEL_PATH) as PackedScene
 	return _rim_scene
+
+
+func spawn_carjacked_driver(skin_id: StringName, attacker: Node3D = null) -> Node3D:
+	if vehicle == null or not vehicle.is_inside_tree():
+		return null
+	var tree: SceneTree = vehicle.get_tree()
+	var host: Node = tree.current_scene if tree != null and tree.current_scene != null else vehicle.get_parent()
+	if host == null:
+		return null
+	var npc := HumanoidActor.new()
+	npc.name = "CarjackedDriver_%d" % (abs(vehicle.get_instance_id()) % 10000)
+	npc.is_police = (skin_id == &"police")
+	npc.is_hostile = (skin_id == &"police")
+	npc.has_gun = (skin_id == &"police")
+	host.add_child(npc)
+	var left_dir: Vector3 = -vehicle.global_transform.basis.x
+	left_dir.y = 0.0
+	if left_dir.length_squared() < 0.01:
+		left_dir = Vector3.LEFT
+	left_dir = left_dir.normalized()
+	var drop_pos: Vector3 = vehicle.global_position + left_dir * 2.1
+	drop_pos.y = WorldBuilder.ground_height(drop_pos.x, drop_pos.z) + 0.1
+	npc.global_position = drop_pos
+	npc.play_action("stumble", 0.9, false)
+	npc.speak_simlish("scared" if not npc.is_hostile else "police", 2.2)
+	var flee_dir: Vector3 = left_dir
+	if attacker != null and is_instance_valid(attacker):
+		var away: Vector3 = drop_pos - attacker.global_position
+		away.y = 0.0
+		if away.length_squared() > 0.01:
+			flee_dir = away.normalized()
+	npc.set_nav_direction(flee_dir if not npc.is_hostile else -flee_dir, 1.45)
+	return npc

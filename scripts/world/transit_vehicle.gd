@@ -322,6 +322,8 @@ func _build_transit_interior(w: float, h: float, l: float,
 	speedo.rotation.x = -0.25
 	var smat := StandardMaterial3D.new()
 	smat.albedo_texture = ProceduralTextures.speedo_dial_tex(128, false)
+	smat.normal_enabled = true
+	smat.normal_texture = ProceduralTextures.radial_ridge_normal(128, "dial_norm")
 	smat.emission_enabled = true
 	smat.emission_texture = smat.albedo_texture
 	smat.emission_energy_multiplier = 0.8

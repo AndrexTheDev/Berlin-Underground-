@@ -145,6 +145,12 @@ var _radio_player: AudioStreamPlayer = null
 var _is_wrecked: bool = false
 var _stolen_counted: bool = false
 var _swear_panic_timer: float = 0.0
+var has_npc_driver: bool = false
+var _alarm_timer: float = 0.0
+var _siren_yield_timer: float = 0.0
+var _siren_check_accum: float = 0.0
+var _taillights: Array[MeshInstance3D] = []
+var _taillight_mat: StandardMaterial3D = null
 var trunk: VehicleTrunk = null
 var trunk_id: String = ""
 
@@ -184,6 +190,30 @@ func _ready() -> void:
 	max_contacts_reported = 6
 	if not body_entered.is_connected(_on_body_entered):
 		body_entered.connect(_on_body_entered)
+	_build_taillights()
+
+
+func _build_taillights() -> void:
+	if skin == &"motorcycle":
+		return
+	_taillight_mat = StandardMaterial3D.new()
+	_taillight_mat.albedo_color = Color(0.55, 0.06, 0.06)
+	_taillight_mat.emission_enabled = true
+	_taillight_mat.emission = Color(0.95, 0.12, 0.10)
+	_taillight_mat.emission_energy_multiplier = 0.4
+	_taillight_mat.roughness = 0.2
+	var z_back: float = chassis_size.z * 0.48
+	for sx: float in [-0.62, 0.62]:
+		var tl := MeshInstance3D.new()
+		tl.name = "Taillight_%s" % ("L" if sx < 0.0 else "R")
+		var bx := BoxMesh.new()
+		bx.size = Vector3(0.26, 0.11, 0.05)
+		tl.mesh = bx
+		tl.position = Vector3(sx, 0.24, z_back)
+		tl.material_override = _taillight_mat
+		tl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(tl)
+		_taillights.append(tl)
 
 
 func _exit_tree() -> void:
@@ -555,6 +585,14 @@ func _physics_process(delta: float) -> void:
 		_siren_light.light_energy = 4.2
 		if fmod(_siren_timer, 1.1) < delta:
 			AudioDirector.play_at(&"siren", global_position, 0.45, 1.0 if blue_phase else 0.94)
+	if _alarm_timer > 0.0:
+		_alarm_timer = maxf(_alarm_timer - delta, 0.0)
+		if fmod(_alarm_timer, 0.75) < delta:
+			AudioDirector.play_at(&"car_horn", global_position, 0.36, 1.12)
+	if _taillight_mat != null:
+		var braking: bool = _brake > 0.1 or _handbrake or _throttle < -0.05
+		var alarm_flash: bool = _alarm_timer > 0.0 and fmod(_alarm_timer, 0.4) < 0.2
+		_taillight_mat.emission_energy_multiplier = 3.2 if (braking or alarm_flash) else (0.9 if headlights_on else 0.25)
 
 
 ## Raeder mitdrehen und vorn einlenken.
@@ -679,6 +717,8 @@ func _on_body_entered(other: Node) -> void:
 			interior.call_deferred(&"shatter_windshield", speed)
 		if damage_system != null:
 			damage_system.call_deferred(&"check_crash_tire_damage", speed)
+	if other is VehicleController and (other as VehicleController).kinematic_mode:
+		(other as VehicleController).call_deferred(&"wake_from_impact", linear_velocity * 0.65)
 	# Schneller Aufprall zerlegt Fussgaenger (Postal-Regel).
 	if other != null and other.has_method("apply_hit"):
 		var dir: Vector3 = linear_velocity.normalized()
@@ -743,11 +783,22 @@ func enter_driver(player: Node3D) -> bool:
 	if driver != null:
 		return false
 	driver = player
-	# Bei Diebstahl: KI-Verkehr -> volle Physik.
+	# Bei Diebstahl: KI-Verkehr -> volle Physik + Fahrer rauswerfen.
+	var was_traffic: bool = kinematic_mode or has_npc_driver
 	if kinematic_mode:
 		set_kinematic_traffic(false)
-	if skin == &"civilian" or skin == &"taxi":
-		GameState.escalate_wanted(2)
+	_crash_lock = maxf(_crash_lock, 0.55)
+	if has_npc_driver:
+		has_npc_driver = false
+		_alarm_timer = 4.2 if skin in [&"civilian", &"van", &"suv", &"sports"] else 0.0
+		if damage_system != null:
+			damage_system.call_deferred(&"spawn_carjacked_driver", skin, player)
+	if was_traffic and is_inside_tree():
+		var tm: Node = get_tree().get_first_node_in_group(&"traffic_manager")
+		if tm != null and tm.has_method("on_vehicle_stolen"):
+			tm.call_deferred(&"on_vehicle_stolen", self)
+	if skin == &"civilian" or skin == &"taxi" or skin == &"police":
+		GameState.escalate_wanted(2 if skin != &"police" else 3)
 	if not _stolen_counted and player != null and player.is_in_group(&"player"):
 		_stolen_counted = true
 		GameState.record_stat("vehicles_stolen", 1)
@@ -757,6 +808,25 @@ func enter_driver(player: Node3D) -> bool:
 	AudioDirector.play_at(&"car_engine_start", global_position, 0.55, randf_range(0.95, 1.05))
 	driver_entered.emit(player)
 	return true
+
+
+func wake_from_impact(impulse_vel: Vector3 = Vector3.ZERO) -> void:
+	if kinematic_mode:
+		set_kinematic_traffic(false)
+	if impulse_vel.length_squared() > 0.05:
+		apply_central_impulse(impulse_vel * mass * 0.55)
+		apply_torque_impulse(Vector3(0.0, randf_range(-1.8, 1.8), 0.0) * mass)
+	if has_npc_driver:
+		_alarm_timer = 3.6
+		_swear_panic_timer = 2.8
+
+
+func apply_hit(info: Dictionary) -> void:
+	var dmg: float = float(info.get("damage", 10.0))
+	var hit_dir: Vector3 = info.get("direction", Vector3.ZERO) as Vector3
+	if kinematic_mode:
+		call_deferred(&"wake_from_impact", hit_dir * 4.5)
+	take_vehicle_damage(dmg * 0.45)
 
 
 func exit_driver() -> Vector3:
@@ -866,11 +936,6 @@ func radio_name() -> String:
 
 func radio_station_title() -> String:
 	return RADIO_STATIONS[clampi(radio_station, 0, RADIO_STATIONS.size() - 1)]
-
-
-func apply_hit(info: Dictionary) -> void:
-	var dmg: float = float(info.get("damage", 10.0))
-	take_vehicle_damage(dmg * 0.45)
 
 
 func take_vehicle_damage(amount: float) -> void:
@@ -995,10 +1060,15 @@ func set_kinematic_traffic(enabled: bool) -> void:
 	if enabled:
 		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		freeze = true
-		collision_layer = 0
+		# Layer 5 behalten, damit Diebstahl ([F]), Schuesse & Spieler-Crash
+		# kinematische Verkehrsautos treffen und aufwecken; Mask 0 gegen Reibung.
+		collision_layer = 1 << 4
 		collision_mask = 0
 	else:
 		freeze = false
+		linear_velocity = Vector3.ZERO
+		angular_velocity = Vector3.ZERO
+		_crash_lock = maxf(_crash_lock, 0.55)
 		collision_layer = 1 << 4
 		collision_mask = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 5)
 	mode_changed.emit(enabled)
@@ -1013,6 +1083,16 @@ func set_route(points: PackedVector3Array, speed: float = 9.0) -> void:
 func _tick_kinematic(delta: float) -> void:
 	if _swear_panic_timer > 0.0:
 		_swear_panic_timer = maxf(_swear_panic_timer - delta, 0.0)
+	if _siren_yield_timer > 0.0:
+		_siren_yield_timer = maxf(_siren_yield_timer - delta, 0.0)
+	_siren_check_accum += delta
+	if _siren_check_accum >= 0.25 and is_inside_tree():
+		_siren_check_accum = 0.0
+		var p: Node = get_tree().get_first_node_in_group(&"player")
+		var cv: Variant = p.get("current_vehicle") if p != null else null
+		if cv is VehicleController and (cv as VehicleController).siren_on:
+			if (cv as VehicleController).global_position.distance_squared_to(global_position) < 676.0:
+				_siren_yield_timer = 0.85
 	if _route.is_empty():
 		return
 	var target: Vector3 = _route[_route_index]
@@ -1022,8 +1102,9 @@ func _tick_kinematic(delta: float) -> void:
 		_route_index = (_route_index + 1) % _route.size()
 		return
 	var dir: Vector3 = to_target.normalized()
-	var spd: float = _route_speed * (1.75 if _swear_panic_timer > 0.0 else 1.0)
-	var next_pos: Vector3 = global_position + dir * spd * delta
+	var spd: float = _route_speed * (1.75 if _swear_panic_timer > 0.0 else (0.32 if _siren_yield_timer > 0.0 else 1.0))
+	var pull: Vector3 = global_transform.basis.x * (1.25 * delta) if _siren_yield_timer > 0.0 else Vector3.ZERO
+	var next_pos: Vector3 = global_position + dir * spd * delta + pull
 	next_pos.y = WorldBuilder.ground_height(next_pos.x, next_pos.z) + chassis_size.y * 0.5 + rest_length
 	global_position = next_pos
 	var target_basis: Basis = Basis.looking_at(dir, Vector3.UP)

@@ -82,6 +82,8 @@ func _build_pane() -> void:
 	_mat_cracked = StandardMaterial3D.new()
 	_mat_cracked.albedo_color = Color(0.88, 0.94, 0.98, maxf(tint_color.a + 0.34, 0.56))
 	_mat_cracked.albedo_texture = ProceduralTextures.glass_crack_tex(128)
+	_mat_cracked.normal_enabled = true
+	_mat_cracked.normal_texture = ProceduralTextures.radial_ridge_normal(128, "crack_norm")
 	_mat_cracked.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_mat_cracked.roughness = 0.18
 	_mat_cracked.metallic = 0.25

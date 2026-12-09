@@ -520,6 +520,26 @@ func get_state_name() -> String:
 func reset() -> void:
 	if state != State.OFF:
 		dismount()
+
+
+func stow_for_vehicle(in_vehicle: bool) -> void:
+	if board == null or not is_instance_valid(board):
+		return
+	if in_vehicle:
+		if state != State.OFF:
+			dismount()
+		board.visible = false
+		board.freeze = true
+		board.collision_layer = 0
+		board.collision_mask = 0
+	else:
+		board.visible = true
+		board.freeze = true
+		board.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+		board.collision_layer = 1 << 1
+		board.collision_mask = (1 << 0) | (1 << 1) | (1 << 4)
+		if player != null and is_instance_valid(player):
+			board.global_position = player.global_position + Vector3(0.8, 0.05, 0.0)
 	towed_vehicle = null
 	state = State.OFF
 	_ride_speed = 0.0

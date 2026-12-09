@@ -18,6 +18,8 @@ const RANGER_PER_STAR: Array[int] = [0, 1, 1, 2, 3, 4]
 const OFFICERS_PER_STAR: Array[int] = [0, 2, 3, 4, 6, 8]
 const K9_PER_STAR: Array[int] = [0, 0, 0, 1, 1, 2]
 const ROADBLOCKS_PER_STAR: Array[int] = [0, 0, 0, 0, 1, 2]
+const SPIKES_PER_STAR: Array[int] = [0, 0, 0, 1, 2, 3]
+const HELIS_PER_STAR: Array[int] = [0, 0, 0, 0, 1, 1]
 const SPAWN_DISTANCE: float = 95.0
 const CONTACT_COOLDOWN: float = 18.0
 const DISMEMBER_CHANCE_PISTOL: float = 0.12
@@ -30,6 +32,8 @@ var officers: Array[HumanoidActor] = []
 var police_cars: Array[VehicleController] = []
 var k9_units: Array[PoliceK9Unit] = []
 var roadblocks: Array[Node3D] = []
+var spike_strips: Array[PoliceSpikeStrip] = []
+var helicopters: Array[PoliceHelicopter] = []
 var contact_timer: float = 0.0
 var _spawn_cooldown: float = 0.0
 var _rng := RandomNumberGenerator.new()
@@ -60,6 +64,7 @@ func _process(delta: float) -> void:
 	_tick_officers(delta)
 	_tick_k9(delta)
 	_tick_cars(delta)
+	_tick_helicopters(delta)
 
 
 func _prune() -> void:
@@ -83,6 +88,16 @@ func _prune() -> void:
 		if rb != null and is_instance_valid(rb):
 			kept_rb.append(rb)
 	roadblocks = kept_rb
+	var kept_sp: Array[PoliceSpikeStrip] = []
+	for sp: PoliceSpikeStrip in spike_strips:
+		if sp != null and is_instance_valid(sp):
+			kept_sp.append(sp)
+	spike_strips = kept_sp
+	var kept_hl: Array[PoliceHelicopter] = []
+	for hl: PoliceHelicopter in helicopters:
+		if hl != null and is_instance_valid(hl) and not hl.destroyed:
+			kept_hl.append(hl)
+	helicopters = kept_hl
 
 
 func _update_contact(delta: float) -> void:
@@ -121,6 +136,11 @@ func _has_sight_on_player() -> bool:
 		if o.global_position.distance_to(player.global_position) < sight_limit \
 				and _clear_line_to_player(o.global_position):
 			return true
+	for hl: PoliceHelicopter in helicopters:
+		if hl != null and is_instance_valid(hl) and not hl.crashing and not hl.destroyed:
+			if hl.global_position.distance_to(player.global_position) < 90.0 * weather_sight \
+					and _clear_line_to_player(hl.global_position):
+				return true
 	return false
 
 
@@ -130,6 +150,8 @@ func _ensure_strength() -> void:
 	var target_cars: int = RANGER_PER_STAR[level]
 	var target_k9: int = K9_PER_STAR[level]
 	var target_rb: int = ROADBLOCKS_PER_STAR[level]
+	var target_sp: int = SPIKES_PER_STAR[level]
+	var target_hl: int = HELIS_PER_STAR[level]
 	while officers.size() < target_officers:
 		_spawn_officer(level)
 	while police_cars.size() < target_cars:
@@ -138,6 +160,10 @@ func _ensure_strength() -> void:
 		_spawn_k9()
 	while roadblocks.size() < target_rb:
 		_spawn_roadblock()
+	while spike_strips.size() < target_sp:
+		_spawn_spike_strip()
+	while helicopters.size() < target_hl:
+		_spawn_helicopter()
 
 
 func _spawn_point() -> Vector3:
@@ -214,58 +240,7 @@ func _spawn_k9() -> void:
 
 
 func _spawn_roadblock() -> void:
-	var angle: float = _rng.randf_range(-0.65, 0.65)
-	var fwd: Vector3 = -player.global_transform.basis.z
-	fwd.y = 0.0
-	if fwd.length_squared() < 0.01:
-		fwd = Vector3.FORWARD
-	fwd = fwd.normalized().rotated(Vector3.UP, angle)
-	var spot: Vector3 = WorldBuilder.nearest_street_point(player.global_position + fwd * 62.0)
-	spot.y = WorldBuilder.ground_height(spot.x, spot.z)
-	var rb := StaticBody3D.new()
-	rb.name = "PoliceRoadblock_%d" % (_rng.randi() % 9999)
-	rb.collision_layer = 1
-	rb.collision_mask = 0
-	var col := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = Vector3(7.2, 1.15, 0.9)
-	col.shape = box
-	col.position = Vector3(0.0, 0.58, 0.0)
-	rb.add_child(col)
-	var bar := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(7.0, 0.95, 0.45)
-	bar.mesh = bm
-	bar.position = Vector3(0.0, 0.52, 0.0)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.14, 0.28, 0.76)
-	mat.roughness = 0.45
-	bar.material_override = mat
-	rb.add_child(bar)
-	var stripe := MeshInstance3D.new()
-	var sm := BoxMesh.new()
-	sm.size = Vector3(7.04, 0.22, 0.48)
-	stripe.mesh = sm
-	stripe.position = Vector3(0.0, 0.66, 0.0)
-	var smat := StandardMaterial3D.new()
-	smat.albedo_color = Color(0.95, 0.96, 0.98)
-	smat.emission_enabled = true
-	smat.emission = Color(0.18, 0.48, 1.0)
-	smat.emission_energy_multiplier = 1.4
-	stripe.material_override = smat
-	rb.add_child(stripe)
-	if ResourceLoader.exists(BARRIER_GLB_PATH):
-		var fps: PackedScene = load(BARRIER_GLB_PATH) as PackedScene
-		if fps != null:
-			for sx: float in [-2.2, 2.2]:
-				var fi: Node3D = fps.instantiate() as Node3D
-				if fi != null:
-					fi.position = Vector3(sx, 0.0, 0.55)
-					rb.add_child(fi)
-	add_child(rb)
-	rb.global_position = spot
-	rb.look_at(spot + fwd, Vector3.UP)
-	roadblocks.append(rb)
+	roadblocks.append(PoliceSpikeStrip.spawn_roadblock(self, player, _rng, BARRIER_GLB_PATH))
 
 
 func _spawn_car() -> void:
@@ -275,7 +250,16 @@ func _spawn_car() -> void:
 	car.add_to_group(&"police_cars")
 	add_child(car)
 	car.global_position = _spawn_point()
+	car.honk()
 	police_cars.append(car)
+
+
+func _spawn_spike_strip() -> void:
+	spike_strips.append(PoliceSpikeStrip.spawn_ahead_of(self, player, _rng))
+
+
+func _spawn_helicopter() -> void:
+	helicopters.append(PoliceHelicopter.spawn_above(self, player, _rng))
 
 
 ## Sichtlinie vom Beamten zum Spieler (Wand dazwischen?).
@@ -398,6 +382,17 @@ func _tick_cars(_delta: float) -> void:
 			c.look_at(c.global_position + dir.normalized(), Vector3.UP)
 
 
+func _tick_helicopters(delta: float) -> void:
+	var hs: Variant = player.get("hostage_system") if player != null else null
+	var in_standoff: bool = hs != null and hs.has_method("is_holding_hostage") \
+		and bool(hs.call("is_holding_hostage")) and not bool(hs.get("standoff_aggravated"))
+	for hl: PoliceHelicopter in helicopters:
+		if hl == null or not is_instance_valid(hl) or hl.destroyed:
+			continue
+		var clear: bool = _clear_line_to_player(hl.global_position)
+		hl.tick(delta, player, clear, not in_standoff)
+
+
 func _on_officer_damaged(_amount: float, _source: StringName) -> void:
 	GameState.escalate_wanted(1)
 
@@ -439,6 +434,14 @@ func _cleanup_units() -> void:
 		if rb != null and is_instance_valid(rb):
 			rb.queue_free()
 	roadblocks.clear()
+	for sp: PoliceSpikeStrip in spike_strips:
+		if sp != null and is_instance_valid(sp):
+			sp.queue_free()
+	spike_strips.clear()
+	for hl: PoliceHelicopter in helicopters:
+		if hl != null and is_instance_valid(hl):
+			hl.queue_free()
+	helicopters.clear()
 
 
 func officer_count() -> int:
@@ -451,6 +454,14 @@ func k9_count() -> int:
 
 func roadblock_count() -> int:
 	return roadblocks.size()
+
+
+func spike_strip_count() -> int:
+	return spike_strips.size()
+
+
+func helicopter_count() -> int:
+	return helicopters.size()
 
 
 func reset() -> void:

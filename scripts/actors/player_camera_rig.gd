@@ -126,6 +126,10 @@ func apply_mode(mode: CameraMode, immediate: bool = false) -> void:
 		else:
 			camera.position.x = 0.0
 			camera.position.y = 0.0
+			if is_fp:
+				vehicle_orbit_pitch = 0.0
+			elif absf(vehicle_orbit_pitch) < 0.01:
+				vehicle_orbit_pitch = -0.10
 		if is_fp:
 			camera.position.z = 0.0
 		camera.fov = VEH_FOVS[idx] if in_veh else FOOT_FOVS[idx]

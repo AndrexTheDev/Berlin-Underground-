@@ -448,6 +448,8 @@ func _build_gauge_pod(parent: Node3D, pos: Vector3, single_pod: bool) -> void:
 		dial.position = Vector3(ox, 0.0, 0.008)
 		var dm := StandardMaterial3D.new()
 		dm.albedo_texture = red_tex if idx == 1 else dial_tex
+		dm.normal_enabled = true
+		dm.normal_texture = ProceduralTextures.radial_ridge_normal(128, "dial_norm")
 		dm.emission_enabled = true
 		dm.emission_texture = dm.albedo_texture
 		dm.emission_energy_multiplier = 0.75

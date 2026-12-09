@@ -424,6 +424,26 @@ static func speedo_dial_tex(size: int = 128, redline: bool = false) -> Texture2D
 	return _store(key, _to_texture(img))
 
 
+static func radial_ridge_normal(size: int = 128, cache_tag: String = "crack_norm") -> Texture2D:
+	var key: String = "%s_%d" % [cache_tag, size]
+	var vorhanden: Texture2D = _cached(key)
+	if vorhanden != null:
+		return vorhanden
+	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+	var cx: float = float(size) * 0.5
+	var cy: float = float(size) * 0.5
+	for y: int in range(size):
+		for x: int in range(size):
+			var dx: float = float(x) - cx
+			var dy: float = float(y) - cy
+			var d: float = maxf(sqrt(dx * dx + dy * dy), 1.0)
+			var ridge: float = sin(d * 0.35 + atan2(dy, dx) * 9.0) * 0.28
+			var nx: float = clampf(0.5 + (dx / d) * ridge, 0.0, 1.0)
+			var ny: float = clampf(0.5 + (dy / d) * ridge, 0.0, 1.0)
+			img.set_pixel(x, y, Color(nx, ny, 0.94))
+	return _store(key, _to_texture(img))
+
+
 # ------------------------------------------------------------------- Nachweis
 ## Fuer Tests und Budget-Doku: wie viele Texturen und wie viel Videospeicher
 ## hat der Cache belegt? Rohdaten = Breite*Hoehe*4 Byte.

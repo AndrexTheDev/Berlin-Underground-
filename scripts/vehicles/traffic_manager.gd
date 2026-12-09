@@ -183,8 +183,9 @@ func _spawn_one() -> void:
 		return
 	var vehicle: VehicleController = _take_parked()
 	if vehicle == null:
-		vehicle = _create_vehicle(_pick_skin())
+		vehicle = _create_vehicle(_pick_skin(), spawn)
 	else:
+		vehicle.global_position = spawn
 		vehicle.set_kinematic_traffic(false)
 		vehicle.visible = true
 		vehicle.set_physics_process(true)
@@ -193,7 +194,9 @@ func _spawn_one() -> void:
 	vehicle.global_position = spawn
 	vehicle.set_route(_rotate_route(route, start_idx), _rng.randf_range(7.0, 12.0))
 	vehicle.global_position = spawn
+	vehicle.has_npc_driver = true
 	vehicle.set_kinematic_traffic(true)
+	vehicle.collision_layer = 1 << 4
 	active_vehicles.append(vehicle)
 	vehicle_activated.emit(vehicle)
 
@@ -227,10 +230,11 @@ func _pick_skin() -> StringName:
 	return SKINS[_rng.randi() % SKINS.size()]
 
 
-func _create_vehicle(skin_id: StringName) -> VehicleController:
+func _create_vehicle(skin_id: StringName, initial_pos: Vector3 = Vector3.ZERO) -> VehicleController:
 	var v := VehicleController.new()
 	v.skin = skin_id
 	v.name = "Vehicle_%s_%d" % [String(skin_id), _rng.randi() % 9999]
+	v.position = initial_pos
 	add_child(v)
 	# Kollisionen mit Props/Charakteren im Physikmodus anschliessen.
 	v.crashed.connect(_on_vehicle_crashed)
@@ -248,6 +252,8 @@ func _take_parked() -> VehicleController:
 func _park_vehicle(v: VehicleController) -> void:
 	active_vehicles.erase(v)
 	v.set_kinematic_traffic(true)
+	v.has_npc_driver = false
+	v.collision_layer = 0
 	v.visible = false
 	v.set_physics_process(false)
 	_parked.append(v)

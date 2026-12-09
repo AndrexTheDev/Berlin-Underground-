@@ -287,6 +287,7 @@ static func execute_melee_hit(player: CharacterBody3D, camera: Camera3D,
 	if special_ability != null and special_ability.has_method("damage_multiplier"):
 		melee_mult *= float(special_ability.call("damage_multiplier", true))
 	var aim_fwd: Vector3 = -camera.global_transform.basis.z
+	var seen_actors: Dictionary = {}
 	for hit: Dictionary in hits:
 		var node: Object = hit.get("collider")
 		if node == player or node == null:
@@ -304,17 +305,32 @@ static func execute_melee_hit(player: CharacterBody3D, camera: Camera3D,
 				hit_any = true
 				vds.damage_tire(widx, float(weapon["damage"]) * melee_mult, (node as Node3D).global_position, aim_fwd)
 				continue
-		if node.has_method("apply_hit"):
+		var target_obj: Object = node
+		var hit_bone: Variant = &""
+		if not target_obj.has_method("apply_hit") and target_obj.has_meta(&"owner_actor"):
+			var own: Variant = target_obj.get_meta(&"owner_actor")
+			hit_bone = target_obj.get_meta(&"bone", &"")
+			if own is Object and is_instance_valid(own) and (own as Object).has_method("apply_hit"):
+				target_obj = own as Object
+		if target_obj == player:
+			continue
+		if target_obj.has_method("apply_hit"):
+			var tid: int = target_obj.get_instance_id()
+			if seen_actors.has(tid):
+				continue
+			seen_actors[tid] = true
 			hit_any = true
-			if node is HumanoidActor:
+			if target_obj is HumanoidActor:
 				hit_actor = true
-			node.call("apply_hit", {
+			var hit_pos: Vector3 = (node as Node3D).global_position if node is Node3D else (target_obj as Node3D).global_position
+			target_obj.call("apply_hit", {
 				"damage": float(weapon["damage"]) * melee_mult,
-				"position": (node as Node3D).global_position,
+				"position": hit_pos,
 				"direction": aim_fwd,
 				"source": StringName(weapon["id"]),
 				"dismember": randf() < float(weapon["dismember_chance"]),
 				"attacker": player,
+				"bone": hit_bone,
 			})
 		elif node is RigidBody3D:
 			hit_any = true
@@ -376,4 +392,84 @@ static func spawn_impact_mark(point: Vector3, normal: Vector3, collider: Object,
 		spark_particles.direction = normal.normalized()
 		spark_particles.emitting = true
 		spark_particles.restart()
+
+
+static func execute_drive_by_fire(player: Node, vehicle: Node3D, shoot_ray: RayCast3D,
+		camera: Camera3D, hud: Node) -> Dictionary:
+	var weapon: Dictionary = GameState.current_weapon()
+	var wid: String = String(weapon.get("id", "fists"))
+	if wid == "sandbox_tool":
+		var sb: Variant = player.get("sandbox_tool")
+		if sb != null and sb.has_method("primary_fire"):
+			player.call("play_action", "shoot_recoil", 0.22)
+			sb.call("primary_fire")
+			return {"fired": true, "cooldown": 0.16, "kind": wid}
+		return {"fired": false}
+	if bool(weapon.get("melee", false)) or wid == "lasso":
+		if hud != null and hud.has_method("show_toast"):
+			hud.call("show_toast", "Drive-By: Schusswaffe / Granate mit [Mausrad] waehlen", 1.5)
+		return {"fired": false, "cooldown": 0.35}
+	if not GameState.consume_ammo(wid, 1):
+		AudioDirector.play_at(&"dry_fire", player.global_position, 0.48, randf_range(0.96, 1.04))
+		return {"fired": false, "cooldown": 0.25}
+	# Zuerst eigene Seitenscheibe/Windschutzscheibe durchbrechen, wenn intakt
+	var cam_fwd: Vector3 = -camera.global_transform.basis.z if camera != null else -vehicle.global_transform.basis.z
+	var vb: Basis = vehicle.global_transform.basis
+	var side_dot: float = cam_fwd.dot(vb.x)
+	var fwd_dot: float = cam_fwd.dot(-vb.z)
+	var added_exceptions: Array[CollisionObject3D] = []
+	if vehicle is VehicleController:
+		var vc := vehicle as VehicleController
+		if shoot_ray != null:
+			shoot_ray.add_exception(vc)
+			added_exceptions.append(vc)
+		if shoot_ray != null and vc.damage_system != null:
+			for hb: Area3D in vc.damage_system.get_tire_hitboxes():
+				if hb != null and is_instance_valid(hb):
+					shoot_ray.add_exception(hb)
+					added_exceptions.append(hb)
+		if vc.interior != null:
+			var broke_exit: bool = false
+			for gp: DestructibleGlassPane in vc.interior.get_glass_panes():
+				if gp == null or not is_instance_valid(gp):
+					continue
+				if not broke_exit and not gp.is_broken():
+					var nm: String = gp.name
+					var match_pane: bool = (fwd_dot > 0.65 and nm == "Windshield") \
+						or (fwd_dot < -0.65 and nm == "RearWindow") \
+						or (side_dot <= 0.0 and nm == "LeftWindow") \
+						or (side_dot > 0.0 and nm == "RightWindow")
+					if match_pane:
+						gp.shatter(gp.global_position, cam_fwd)
+						broke_exit = true
+				if shoot_ray != null and gp._hit_area != null and is_instance_valid(gp._hit_area):
+					shoot_ray.add_exception(gp._hit_area)
+					added_exceptions.append(gp._hit_area)
+	if wid == "grenade" or wid == "launcher":
+		player.call("_throw_or_launch_weapon", weapon)
+	else:
+		player.call("play_action", "shoot_recoil", 0.24)
+		player.call("_trigger_muzzle_flash")
+		player.call("_execute_firearm_shot", weapon)
+	if shoot_ray != null:
+		for exc: CollisionObject3D in added_exceptions:
+			if is_instance_valid(exc):
+				shoot_ray.remove_exception(exc)
+	return {"fired": true, "cooldown": float(weapon.get("cooldown", 0.28)), "kind": wid}
+
+
+static func apply_player_hit_zone(info: Dictionary, armor: float, player_y: float) -> void:
+	if GameState.body_status == null:
+		return
+	var raw_dmg: float = float(info.get("damage", 10.0))
+	var hit_pos: Vector3 = info.get("position", Vector3(0.0, player_y + 1.0, 0.0))
+	var rel_y: float = hit_pos.y - player_y
+	var zone: String = "torso"
+	if rel_y > 1.45:
+		zone = "head"
+	elif rel_y < 0.78:
+		zone = "leg"
+	elif rel_y > 1.05:
+		zone = "arm"
+	GameState.body_status.apply_hit_zone(zone, raw_dmg, armor)
 

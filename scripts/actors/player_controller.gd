@@ -227,62 +227,11 @@ func _build_camera() -> void:
 	fp_body.name = "FirstPersonBodyView"
 	add_child(fp_body)
 	fp_body.setup(self, camera)
-	_build_muzzle_flash()
+	var mz: Dictionary = FirstPersonBodyView.build_muzzle_and_sparks(self, camera, VIEW_MODEL_OFFSET)
+	_muzzle_light = mz.get("light") as OmniLight3D
+	_muzzle_mesh = mz.get("mesh") as MeshInstance3D
+	_spark_particles = mz.get("sparks") as CPUParticles3D
 	AudioDirector.set_listener(camera)
-
-
-func _build_muzzle_flash() -> void:
-	_muzzle_light = OmniLight3D.new()
-	_muzzle_light.name = "MuzzleLight"
-	_muzzle_light.light_color = Color(1.0, 0.78, 0.36)
-	_muzzle_light.light_energy = 0.0
-	_muzzle_light.omni_range = 9.0
-	_muzzle_light.shadow_enabled = false
-	_muzzle_light.position = VIEW_MODEL_OFFSET + Vector3(0.0, 0.06, -0.35)
-	camera.add_child(_muzzle_light)
-
-	_muzzle_mesh = MeshInstance3D.new()
-	_muzzle_mesh.name = "MuzzleStar"
-	var quad := QuadMesh.new()
-	quad.size = Vector2(0.18, 0.18)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(1.0, 0.86, 0.42, 0.92)
-	mat.emission_enabled = true
-	mat.emission = Color(1.0, 0.74, 0.28)
-	mat.emission_energy_multiplier = 3.2
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	quad.material = mat
-	_muzzle_mesh.mesh = quad
-	_muzzle_mesh.position = VIEW_MODEL_OFFSET + Vector3(0.0, 0.06, -0.35)
-	_muzzle_mesh.visible = false
-	camera.add_child(_muzzle_mesh)
-
-	_spark_particles = CPUParticles3D.new()
-	_spark_particles.name = "ImpactSparks"
-	_spark_particles.amount = 14
-	_spark_particles.lifetime = 0.28
-	_spark_particles.one_shot = true
-	_spark_particles.explosiveness = 0.95
-	_spark_particles.spread = 48.0
-	_spark_particles.gravity = Vector3(0.0, -14.0, 0.0)
-	_spark_particles.initial_velocity_min = 3.5
-	_spark_particles.initial_velocity_max = 8.5
-	_spark_particles.particle_flag_align_y = true
-	_spark_particles.scale_amount_min = 0.02
-	_spark_particles.scale_amount_max = 0.055
-	_spark_particles.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var smesh := QuadMesh.new()
-	smesh.size = Vector2(0.025, 0.16)
-	var smat := StandardMaterial3D.new()
-	smat.albedo_color = Color(1.0, 0.85, 0.40)
-	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	smat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	smesh.material = smat
-	_spark_particles.mesh = smesh
-	_spark_particles.emitting = false
-	add_child(_spark_particles)
 
 
 ## Baut das Sichtmodell der aktuellen Waffe in die Hand. Prozedural (siehe
@@ -631,7 +580,7 @@ func _process(delta: float) -> void:
 			if _hud != null and _hud.has_method("show_toast"):
 				_hud.call("show_toast", "Toolgun: %s" % String(mi["label"]), 1.8)
 		else:
-			GameState.select_weapon_index(GameState.weapon_index_of("sandbox_tool"))
+			GameState.select_weapon(GameState.weapon_index_of("sandbox_tool"))
 	if current_vehicle != null:
 		if current_vehicle is TransitVehicle:
 			(current_vehicle as TransitVehicle).handle_passenger_input(self, delta)
@@ -831,12 +780,22 @@ func _try_enter_vehicle() -> void:
 	params.transform = global_transform
 	params.collision_mask = 1 << 4  # Layer 5 Fahrzeuge
 	params.collide_with_bodies = true
-	var hits: Array[Dictionary] = space.intersect_shape(params, 4)
+	var hits: Array[Dictionary] = space.intersect_shape(params, 6)
+	var best_veh: Node3D = null
+	var best_d2: float = INF
 	for hit: Dictionary in hits:
 		var node: Object = hit.get("collider")
-		if node != null and node.has_method("enter_driver"):
-			enter_vehicle(node as Node3D)
-			return
+		if node is Node3D and node.has_method("enter_driver"):
+			var cand := node as Node3D
+			if not cand.visible:
+				continue
+			var d2: float = cand.global_position.distance_squared_to(global_position)
+			if d2 < best_d2:
+				best_d2 = d2
+				best_veh = cand
+	if best_veh != null:
+		enter_vehicle(best_veh)
+		return
 	if public_transit != null and public_transit.try_board_nearest(self):
 		return
 	if transit_ride != null and transit_ride.has_method("board"):
@@ -850,6 +809,8 @@ func enter_vehicle(vehicle: Node3D) -> void:
 	current_vehicle = vehicle
 	if urination != null:
 		urination.cancel()
+	if skateboard != null:
+		skateboard.stow_for_vehicle(true)
 	visible = false
 	collision_layer = 0
 	collision_mask = 0
@@ -873,6 +834,8 @@ func exit_vehicle() -> void:
 		global_position = exit_pos + Vector3(1.4, 0.6, 0.0)
 	else:
 		global_position = vehicle.global_position + Vector3(2.2, 1.0, 0.0)
+	if skateboard != null:
+		skateboard.stow_for_vehicle(false)
 	if camera_rig != null:
 		camera_rig.on_exited_vehicle(vehicle)
 	elif camera_pivot != null:
@@ -925,6 +888,12 @@ func _drive_vehicle() -> void:
 	if vehicle.get("driver") != self:
 		return
 	_apply_vehicle_physics_inputs()
+	if Input.is_action_just_pressed("weapon_next"):
+		GameState.cycle_weapon(1)
+	if Input.is_action_just_pressed("weapon_prev"):
+		GameState.cycle_weapon(-1)
+	if Input.is_action_pressed("fire") and _weapon_cooldown <= 0.0:
+		trigger_drive_by_shot()
 	if Input.is_action_just_pressed("vehicle_lights") and vehicle.has_method("toggle_headlights"):
 		vehicle.call("toggle_headlights")
 	if (Input.is_action_just_pressed("urinate") or Input.is_action_just_pressed("ignite_fuel")) \
@@ -939,10 +908,21 @@ func _drive_vehicle() -> void:
 		if _hud != null and _hud.has_method("show_toast"):
 			_hud.call("show_toast", "Track: %s" % tr_name, 1.8)
 	if Input.is_action_just_pressed("reload"):
-		repair_current_vehicle()
+		if not GameState.reload():
+			repair_current_vehicle()
+		else:
+			AudioDirector.play_at(&"reload", global_position, 0.55, randf_range(0.96, 1.04))
 	if lasso != null and lasso.has_tethers() and Input.is_action_just_pressed("ignite_fuel"):
 		lasso.release_lasso()
 	_handle_swear_and_wheels(get_physics_process_delta_time())
+
+
+func trigger_drive_by_shot() -> bool:
+	if current_vehicle == null or current_vehicle is TransitVehicle:
+		return false
+	var res: Dictionary = PlayerCombatHelper.execute_drive_by_fire(self, current_vehicle, _shoot_ray, camera, _hud)
+	_weapon_cooldown = float(res.get("cooldown", 0.25))
+	return bool(res.get("fired", false))
 
 
 func repair_current_vehicle() -> bool:
@@ -969,6 +949,8 @@ func set_camera_mode(mode_idx: int) -> void:
 		camera_rig.set_mode(mode)
 	first_person = (mode == PlayerCameraRig.CameraMode.FIRST_PERSON)
 	_apply_first_person_visibility(first_person)
+	if camera_rig != null and current_vehicle != null:
+		camera_rig.tick(0.0, current_vehicle, "", 0.0, 0.0, 0.0)
 	if _hud != null and _hud.has_method("show_toast") and camera_rig != null:
 		_hud.call("show_toast", "Kamera: %s" % camera_rig.get_mode_label(), 1.4)
 
@@ -984,6 +966,8 @@ func set_first_person(enabled: bool) -> void:
 		if camera != null:
 			camera.near = FIRST_PERSON_NEAR if enabled else THIRD_PERSON_NEAR
 	_apply_first_person_visibility(enabled)
+	if camera_rig != null and current_vehicle != null:
+		camera_rig.tick(0.0, current_vehicle, "", 0.0, 0.0, 0.0)
 
 
 func _apply_first_person_visibility(enabled: bool) -> void:
@@ -1181,7 +1165,14 @@ func _execute_firearm_shot(weapon: Dictionary) -> void:
 			return
 	if not (collider is Area3D):
 		_spawn_impact_mark(point, _shoot_ray.get_collision_normal(), collider)
-	if collider != null and collider.has_method("apply_hit"):
+	var hit_target: Object = collider
+	var hit_bone: Variant = &""
+	if hit_target != null and not hit_target.has_method("apply_hit") and hit_target.has_meta(&"owner_actor"):
+		var own: Variant = hit_target.get_meta(&"owner_actor")
+		hit_bone = hit_target.get_meta(&"bone", &"")
+		if own is Object and is_instance_valid(own) and (own as Object).has_method("apply_hit"):
+			hit_target = own as Object
+	if hit_target != null and hit_target.has_method("apply_hit"):
 		var shots: int = 6 if weapon_id == "shotgun" else 1
 		if special_ability != null:
 			special_ability.add_energy(10.0)
@@ -1189,13 +1180,14 @@ func _execute_firearm_shot(weapon: Dictionary) -> void:
 			var spread_dir: Vector3 = dir
 			if shots > 1:
 				spread_dir = (dir + Vector3(randf_range(-0.06, 0.06), randf_range(-0.06, 0.06), randf_range(-0.06, 0.06))).normalized()
-			collider.call("apply_hit", {
+			hit_target.call("apply_hit", {
 				"damage": damage / float(shots),
 				"position": point,
 				"direction": spread_dir,
 				"source": StringName(weapon_id),
 				"dismember": randf() < float(weapon["dismember_chance"]),
 				"attacker": self,
+				"bone": hit_bone,
 			})
 	elif collider != null and collider.has_meta(&"apply_hit_proxy"):
 		(collider.get_meta(&"apply_hit_proxy") as Callable).call()
@@ -1249,6 +1241,8 @@ func pickup_alcohol() -> bool:
 
 func apply_hit(info: Dictionary) -> void:
 	if current_vehicle != null:
+		if current_vehicle.has_method("apply_hit"):
+			current_vehicle.call("apply_hit", info)
 		return
 	if urination != null:
 		urination.cancel()
@@ -1259,24 +1253,11 @@ func apply_hit(info: Dictionary) -> void:
 	if raw_dmg <= 0.001:
 		return
 	var src: String = String(info.get("source", ""))
-	var is_melee_src: bool = src in ["fists", "machete", "shovel", "bottle", "pipe", "melee", "faction"]
-	var armor: float = 0.0
-	if is_melee_src and GameState.wardrobe != null:
-		armor = GameState.wardrobe.melee_armor()
+	var armor: float = GameState.wardrobe.melee_armor() if (src in ["fists", "machete", "shovel", "bottle", "pipe", "melee", "faction"] and GameState.wardrobe != null) else 0.0
 	var pain_mult: float = GameState.body_status.damage_taken_multiplier() if GameState.body_status != null else 1.0
 	var sa_mult: float = special_ability.incoming_damage_multiplier() if special_ability != null else 1.0
 	var damage: float = raw_dmg * (1.0 - armor) * pain_mult * sa_mult
-	if GameState.body_status != null:
-		var hit_pos: Vector3 = info.get("position", global_position + Vector3.UP)
-		var rel_y: float = hit_pos.y - global_position.y
-		var zone: String = "torso"
-		if rel_y > 1.45:
-			zone = "head"
-		elif rel_y < 0.78:
-			zone = "leg"
-		elif rel_y > 1.05:
-			zone = "arm"
-		GameState.body_status.apply_hit_zone(zone, raw_dmg, armor)
+	PlayerCombatHelper.apply_player_hit_zone(info, armor, global_position.y)
 	health -= damage
 	if _spieler_modell != null and _spieler_modell.face != null:
 		_spieler_modell.face.trigger_pain(0.65, info.get("direction", Vector3.BACK))

@@ -241,10 +241,15 @@ func tick(delta: float, ego_enabled: bool, cur_vehicle: Node3D,
 			_reset_arm(_arm_l, -1.0, delta, Vector3(-0.22, -0.28, -0.18), Vector3(-0.35, 0.0, 0.0))
 		return
 
-	# 3. Im Fahrzeug: Beide Haende auf Lenkrad / Lenker drehen mit `_steer`
+	# 3. Im Fahrzeug: Linke Hand am Lenkrad, rechte Hand schiesst bei Drive-By oder greift Lenkrad
 	if in_veh:
 		_animate_driving_hand(_arm_l, -1.0, cur_vehicle, delta)
-		_animate_driving_hand(_arm_r, 1.0, cur_vehicle, delta)
+		if action_id == "shoot_recoil":
+			var rec: float = sin(k * PI) * 0.08
+			_pose_arm(_arm_r, delta, Vector3(0.08, -0.14 + rec * 0.4, -0.34 + rec),
+				Vector3(0.06 + rec, 0.04, 0.0), Vector3(0.18, 0.0, 0.0), Vector3.ZERO)
+		else:
+			_animate_driving_hand(_arm_r, 1.0, cur_vehicle, delta)
 		return
 
 	# 4. Spezifische Parkour-/Kampf-/Alltagsaktionen sichtbar in Ego
@@ -399,3 +404,58 @@ func _set_finger_curls(fingers: Dictionary, curls: Dictionary) -> void:
 		var fn: Node3D = fingers.get(String(k)) as Node3D
 		if fn != null:
 			fn.rotation.x = float(curls[k])
+
+
+static func build_muzzle_and_sparks(owner: Node3D, camera: Camera3D, vm_offset: Vector3) -> Dictionary:
+	var light := OmniLight3D.new()
+	light.name = "MuzzleLight"
+	light.light_color = Color(1.0, 0.78, 0.36)
+	light.light_energy = 0.0
+	light.omni_range = 9.0
+	light.shadow_enabled = false
+	light.position = vm_offset + Vector3(0.0, 0.06, -0.35)
+	camera.add_child(light)
+
+	var mesh := MeshInstance3D.new()
+	mesh.name = "MuzzleStar"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.18, 0.18)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(1.0, 0.86, 0.42, 0.92)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.74, 0.28)
+	mat.emission_energy_multiplier = 3.2
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	quad.material = mat
+	mesh.mesh = quad
+	mesh.position = vm_offset + Vector3(0.0, 0.06, -0.35)
+	mesh.visible = false
+	camera.add_child(mesh)
+
+	var sparks := CPUParticles3D.new()
+	sparks.name = "ImpactSparks"
+	sparks.amount = 14
+	sparks.lifetime = 0.28
+	sparks.one_shot = true
+	sparks.explosiveness = 0.95
+	sparks.spread = 48.0
+	sparks.gravity = Vector3(0.0, -14.0, 0.0)
+	sparks.initial_velocity_min = 3.5
+	sparks.initial_velocity_max = 8.5
+	sparks.particle_flag_align_y = true
+	sparks.scale_amount_min = 0.02
+	sparks.scale_amount_max = 0.055
+	sparks.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var smesh := QuadMesh.new()
+	smesh.size = Vector2(0.025, 0.16)
+	var smat := StandardMaterial3D.new()
+	smat.albedo_color = Color(1.0, 0.85, 0.40)
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	smesh.material = smat
+	sparks.mesh = smesh
+	sparks.emitting = false
+	owner.add_child(sparks)
+	return {"light": light, "mesh": mesh, "sparks": sparks}
