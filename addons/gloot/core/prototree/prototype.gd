@@ -10,14 +10,22 @@ const _KEY_PROTOTYPES = "prototypes"
 
 var _id: String
 var _properties: Dictionary
-var _parent: Prototype
+var _parent_ref: WeakRef = null
 var _prototypes: Dictionary
 var _all_prototypes: Dictionary
-var _root: Prototype
+var _root_ref: WeakRef = null
 
 
 func _init(id: String) -> void:
     _id = id
+
+
+func _get_parent() -> Prototype:
+    return (_parent_ref.get_ref() as Prototype) if _parent_ref != null else null
+
+
+func _get_root() -> Prototype:
+    return (_root_ref.get_ref() as Prototype) if _root_ref != null else null
 
 
 ## Returns the prototype ID string.
@@ -33,7 +41,7 @@ func inherits(prototype_id: String) -> bool:
     while x:
         if x._id == prototype_id:
             return true
-        x = x._parent
+        x = x._get_parent()
     return false
 
 
@@ -43,8 +51,9 @@ func _defines_or_overrides_property(property: String) -> bool:
 
 ## Checks if the prototype inherits the given property.
 func inherits_property(property: String) -> bool:
-    if is_instance_valid(_parent):
-        return _parent.has_property(property)
+    var p := _get_parent()
+    if is_instance_valid(p):
+        return p.has_property(property)
     return false
 
 
@@ -62,8 +71,9 @@ func overrides_property(property: String) -> bool:
 func has_property(property: String) -> bool:
     if _defines_or_overrides_property(property):
         return true
-    if is_instance_valid(_parent):
-        return _parent.has_property(property)
+    var p := _get_parent()
+    if is_instance_valid(p):
+        return p.has_property(property)
     return false
 
 
@@ -71,18 +81,20 @@ func has_property(property: String) -> bool:
 func get_property(property: String, default_value: Variant = null) -> Variant:
     if _properties.has(property):
         return _properties[property]
-    if is_instance_valid(_parent):
-        return _parent.get_property(property, default_value)
+    var p := _get_parent()
+    if is_instance_valid(p):
+        return p.get_property(property, default_value)
     return default_value
 
 
 ## Returns a `Dictionary` of all prototype properties (defined, inherited or overridden).
 func get_properties() -> Dictionary:
     var result := _properties.duplicate()
-    if !is_instance_valid(_parent):
+    var p := _get_parent()
+    if !is_instance_valid(p):
         return result
 
-    result.merge(_parent.get_properties())
+    result.merge(p.get_properties())
     return result
 
 
@@ -103,14 +115,17 @@ func inherit(prototype_id: String) -> Prototype:
     # TODO: Consider using a prototype as input
     assert(!_prototype_id_taken(prototype_id), "Prototype '%s' already defined!" % prototype_id)
     var new_prototype := Prototype.new(prototype_id)
-    new_prototype._parent = self
-    if _root:
-        new_prototype._root = _root
+    new_prototype._parent_ref = weakref(self)
+    var r := _get_root()
+    if r != null:
+        new_prototype._root_ref = weakref(r)
     else:
-        new_prototype._root = self
+        new_prototype._root_ref = weakref(self)
 
     _prototypes[prototype_id] = new_prototype
-    new_prototype._root._all_prototypes[prototype_id] = new_prototype
+    var child_root := new_prototype._get_root()
+    if child_root != null:
+        child_root._all_prototypes[prototype_id] = new_prototype
 
     return new_prototype
 
@@ -141,7 +156,7 @@ func get_prototype_id() -> String:
 
 
 func _is_root() -> bool:
-    return !is_instance_valid(_parent)
+    return !is_instance_valid(_get_parent())
 
 
 ## Returns an array of all derived prototypes.
@@ -150,10 +165,11 @@ func get_derived_prototypes() -> Array:
 
 
 func _prototype_id_taken(prototype_id: String) -> bool:
-    if _root:
-        if prototype_id == _root._id:
+    var r := _get_root()
+    if r != null:
+        if prototype_id == r._id:
             return true
-        return _root._all_prototypes.has(prototype_id)
+        return r._all_prototypes.has(prototype_id)
     else:
         return _all_prototypes.has(prototype_id)
 

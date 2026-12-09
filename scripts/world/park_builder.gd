@@ -144,46 +144,10 @@ func _build_terrain(root: Node3D, park: Dictionary, outline: Array,
 		center: Vector3) -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = "Ground"
-	mi.mesh = _ground_mesh(outline, center)
-	mi.material_override = _park_ground_material(String(park.get("kind", "")))
+	mi.mesh = ParkMaterials.ground_mesh(outline, center)
+	mi.material_override = ParkMaterials.park_ground_material(_shared, String(park.get("kind", "")))
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
-
-
-func _ground_mesh(outline: Array, center: Vector3) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var poly := PackedVector2Array()
-	for pt: Variant in outline:
-		poly.append(Vector2(float(pt[0]), float(pt[1])))
-	var mid := Vector2.ZERO
-	for p: Vector2 in poly:
-		mid += p
-	mid /= float(poly.size())
-	# Fächer mit 24 Segmenten; jeder Punkt bekommt die Hoehe aus
-	# `BerlinGeo.elevation()` — so liegt der Berg im Park, nicht nur daneben.
-	var seg: int = 24
-	var n: int = poly.size()
-	for i in seg:
-		var a: Vector2 = poly[i * n / seg]
-		var b: Vector2 = poly[(i + 1) * n / seg % n]
-		var m: Vector2 = (a + b) * 0.5
-		var ya: float = BerlinGeo.elevation(a.x, a.y)
-		var yb: float = BerlinGeo.elevation(b.x, b.y)
-		var ym: float = BerlinGeo.elevation(m.x, m.y)
-		var yc: float = BerlinGeo.elevation(mid.x, mid.y)
-		_add_tri(st, mid, yc, a, ya, m, ym, center)
-		_add_tri(st, mid, yc, m, ym, b, yb, center)
-	return st.commit()
-
-
-func _add_tri(st: SurfaceTool, a: Vector2, ya: float, b: Vector2, yb: float,
-		c: Vector2, yc: float, center: Vector3) -> void:
-	for p: Array in [[a, ya], [b, yb], [c, yc]]:
-		st.set_normal(Vector3.UP)
-		st.add_vertex(Vector3(
-			(p[0] as Vector2).x - center.x, float(p[1]),
-			(p[0] as Vector2).y - center.z))
 
 
 ## Wegenetz je Parktyp — der Unterschied, den man von oben sieht:
@@ -243,7 +207,8 @@ func _build_paths(root: Node3D, park: Dictionary, kind: String) -> void:
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = "Paths"
 	mmi.multimesh = mm
-	mmi.material_override = _path_material()
+	mmi.material_override = ParkMaterials.path_material(_shared)
+	mmi.visibility_range_end = 260.0
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mmi)
 
@@ -276,7 +241,7 @@ func _build_vegetation(root: Node3D, park: Dictionary, outline: Array,
 		versuche += 1
 		var px: float = _rng.randf_range(minp.x, maxp.x)
 		var pz: float = _rng.randf_range(minp.y, maxp.y)
-		if not _point_in_poly(Vector2(px, pz), poly):
+		if not ParkMaterials.point_in_poly(Vector2(px, pz), poly):
 			continue
 		if BerlinGeo.is_water(px, pz):
 			continue
@@ -304,9 +269,9 @@ func _build_vegetation(root: Node3D, park: Dictionary, outline: Array,
 	var mesh_c: Mesh = BrandenburgBuilder.veg_mesh(
 		"park_willow" if kind == "uferpark" else "park_pine",
 		"Willow_1.glb" if kind == "uferpark" else "PineTree_1.glb", 12.6)
-	BrandenburgBuilder.add_multimesh(root, "Trees", mesh_a, tree_a_xfs)
-	BrandenburgBuilder.add_multimesh(root, "TreesBirch", mesh_b, tree_b_xfs)
-	BrandenburgBuilder.add_multimesh(root, "TreesSpecial", mesh_c, tree_c_xfs)
+	BrandenburgBuilder.add_multimesh(root, "Trees", mesh_a, tree_a_xfs, 240.0)
+	BrandenburgBuilder.add_multimesh(root, "TreesBirch", mesh_b, tree_b_xfs, 240.0)
+	BrandenburgBuilder.add_multimesh(root, "TreesSpecial", mesh_c, tree_c_xfs, 240.0)
 	if not shrub_xforms.is_empty():
 		var shrub_mesh: Mesh = BrandenburgBuilder.veg_mesh("park_bush1", "Bush_1.glb", 1.75)
 		if shrub_mesh == null:
@@ -371,7 +336,9 @@ func _build_lighting(root: Node3D, park: Dictionary) -> void:
 	var mi := MultiMeshInstance3D.new()
 	mi.name = "LampPoles"
 	mi.multimesh = mm
-	mi.material_override = _vertex_metal_material() if hat_modell else _metal_material()
+	mi.material_override = ParkMaterials.vertex_metal_material(_shared) if hat_modell else ParkMaterials.metal_material(_shared)
+	mi.visibility_range_end = 175.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(mi)
 	var bank_mesh: Mesh = StreetFurniture.bake_glb(
 		"res://assets/props/city/banco_praca.glb", 0.85, "park_bench_glb")
@@ -389,7 +356,9 @@ func _build_lighting(root: Node3D, park: Dictionary) -> void:
 		var bmi := MultiMeshInstance3D.new()
 		bmi.name = "ParkBenches"
 		bmi.multimesh = b_mm
-		bmi.material_override = _vertex_wood_material()
+		bmi.material_override = ParkMaterials.vertex_wood_material(_shared)
+		bmi.visibility_range_end = 135.0
+		bmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(bmi)
 	var kind_str: String = String(park.get("kind", ""))
 	var water_raw: Variant = park.get("water", {})
@@ -406,7 +375,7 @@ func _build_lighting(root: Node3D, park: Dictionary) -> void:
 			fbody.position = Vector3(0.0, cy, 0.0)
 			var fmi := MeshInstance3D.new()
 			fmi.mesh = fmesh
-			fmi.material_override = _vertex_metal_material()
+			fmi.material_override = ParkMaterials.vertex_metal_material(_shared)
 			fmi.visibility_range_end = 160.0
 			fbody.add_child(fmi)
 			var fcs := CollisionShape3D.new()
@@ -514,88 +483,5 @@ func _plane_xform(pos: Vector3, size: Vector3) -> Transform3D:
 	return t.scaled(size)
 
 
-func _point_in_poly(p: Vector2, poly: PackedVector2Array) -> bool:
-	var inside: bool = false
-	var n: int = poly.size()
-	var j: int = n - 1
-	for i in n:
-		var a: Vector2 = poly[i]
-		var b: Vector2 = poly[j]
-		if ((a.y > p.y) != (b.y > p.y)) \
-				and (p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x):
-			inside = not inside
-		j = i
-	return inside
-
-
-func _bark_color() -> Color:
-	return Color(0.30, 0.24, 0.19).lerp(Color(0.42, 0.34, 0.26), _rng.randf())
-
-
-func _leaf_color() -> Color:
-	# Linden hell, Eichen dunkel, im Herbst gelb.
-	return Color(0.16, 0.30, 0.12).lerp(Color(0.34, 0.46, 0.18), _rng.randf())
-
-
-func _mat(key: String, color: Color, rough: float) -> StandardMaterial3D:
-	if _shared.has(key):
-		return _shared[key]
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = rough
-	_shared[key] = m
-	return m
-
-
-func _park_ground_material(kind: String) -> StandardMaterial3D:
-	if kind == "freiflaeche":
-		return _mat("ground_asphalt", Color(0.28, 0.28, 0.27), 0.95)
-	return _mat("ground_grass", Color(0.24, 0.34, 0.16), 0.98)
-
-
-func _path_material() -> StandardMaterial3D:
-	return _mat("path", Color(0.52, 0.49, 0.42), 0.9)
-
-
-func _bark_material() -> StandardMaterial3D:
-	var m := _mat("bark", Color.WHITE, 0.95)
-	m.vertex_color_use_as_albedo = true
-	return m
-
-
-func _leaf_material() -> StandardMaterial3D:
-	var m := _mat("leaf", Color.WHITE, 0.9)
-	m.vertex_color_use_as_albedo = true
-	return m
-
-
-func _metal_material() -> StandardMaterial3D:
-	return _mat("metal", Color(0.22, 0.23, 0.24), 0.5)
-
-
-func _vertex_metal_material() -> StandardMaterial3D:
-	var m := _mat("vertex_metal", Color.WHITE, 0.55)
-	m.vertex_color_use_as_albedo = true
-	m.metallic = 0.35
-	return m
-
-
-func _vertex_wood_material() -> StandardMaterial3D:
-	var m := _mat("vertex_wood", Color.WHITE, 0.78)
-	m.vertex_color_use_as_albedo = true
-	return m
-
-
 func _water_material() -> Material:
-	if _shared.has("park_water"):
-		return _shared["park_water"]
-	var sh: Shader = load("res://shaders/hl2_water.gdshader") as Shader
-	if sh != null:
-		var sm := ShaderMaterial.new()
-		sm.shader = sh
-		sm.set_shader_parameter(&"night_amount", 0.0)
-		_shared["park_water"] = sm
-		return sm
-	var m := _mat("park_water", Color(0.10, 0.17, 0.20), 0.15)
-	m.metallic = 0.4
-	return m
+	return ParkMaterials.water_material(_shared)

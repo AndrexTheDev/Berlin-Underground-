@@ -522,6 +522,25 @@ func test_batch12_urban_bar_loot_batching() -> void:
 	assert_gt((blc_mis[0] as MeshInstance3D).visibility_range_end, 20.0, "BreakableLootCrate nutzt Distanz-Culling")
 
 
+func test_batch13_park_culling_and_prototree_weakref() -> void:
+	var pb := ParkBuilder.new()
+	add_child_autofree(pb)
+	var mmis := pb.find_children("*", "MultiMeshInstance3D", true, false)
+	assert_gt(mmis.size(), 0, "ParkBuilder erzeugt Park-MultiMeshes")
+	for node in mmis:
+		var mmi := node as MultiMeshInstance3D
+		assert_gt(mmi.visibility_range_end, 100.0,
+			"Park-MultiMesh '%s' nutzt Distanz-Culling" % mmi.name)
+
+	var tree := ProtoTree.new()
+	var child := tree.create_prototype("base_item")
+	var sub := child.inherit("sub_item")
+	sub.set_property("weight", 2.5)
+	assert_true(sub.inherits("base_item"), "ProtoTree WeakRef bewahrt Vererbung")
+	assert_eq(sub.get_property("weight"), 2.5, "ProtoTree WeakRef bewahrt Properties")
+
+
+
 
 
 

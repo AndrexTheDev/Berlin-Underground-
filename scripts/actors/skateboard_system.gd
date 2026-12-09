@@ -66,6 +66,7 @@ var _was_riding: bool = false
 var _crash_cooldown: float = 0.0
 var _roll_sound_t: float = 0.0
 var _board_visual: Node3D = null
+var _tow_tracker := SkateboardTowTracker.new()
 ## Sekunden seit dem Anhaengen. Die Reissleine greift erst danach: beim
 ## Anfahren holt die Feder den Spieler erst ein und das Auto zieht weg
 ## (gemessen: Seil riss nach 0,4 s, das Anhaengen hielt nie).
@@ -361,127 +362,25 @@ func _hit_a_wall(body: CharacterBody3D) -> bool:
 
 ## Naechstes fahrendes Fahrzeug in Reichweite (Layer 5, echte Physik).
 func _nearest_moving_vehicle() -> Node3D:
-	var best: Node3D = null
-	var best_dist: float = HOOK_MAX_DISTANCE
-	for node in get_tree().get_nodes_in_group(&"vehicles"):
-		if not is_instance_valid(node):
-			continue
-		var v := node as Node3D
-		if v == null or v == towed_vehicle:
-			continue
-		# "Faehrt" wird an der TATSAECHLICHEN Bewegung gemessen, nicht an
-		# `get_speed_mps()`: ein kinematisch verschobenes oder im Test per
-		# `global_position` bewegtes Fahrzeug hat keine RigidBody-Geschwindigkeit.
-		# Gemessen war genau das der Grund, warum das Anhaengen nie klappte.
-		if not _is_really_moving(v):
-			continue
-		# Gemessen wird die NAECHSTE Stelle des Fahrzeugs (Heck ODER Ursprung):
-		# ein 4,35 m langes Auto hat sein Heck 2,78 m hinter dem Ursprung, ein
-		# zu strenger Heck-Abstand verhinderte das Anhaengen (gemessen 6,45 m
-		# Heckabstand bei 3,7 m Fahrzeugabstand).
-		# Reichweite gemessen am naechsten Punkt des Fahrzeugs (Heck ODER
-		# Ursprung). Der SOLLPUNKT waere zu streng: er liegt weitere 2,2 m hinter
-		# dem Heck (gemessen 10,2 m statt 3,2 m Reichweite — Anhaengen klappte
-		# damit nie).
-		var anchor: Vector3 = v.global_position
-		if v.has_method("get_tow_hook"):
-			var hook: Vector3 = v.call("get_tow_hook") as Vector3
-			if hook.distance_to(player.global_position) < anchor.distance_to(player.global_position):
-				anchor = hook
-		var d: float = anchor.distance_to(player.global_position)
-		if d < best_dist:
-			best_dist = d
-			best = v
-	return best
+	return _tow_tracker.nearest_moving_vehicle(
+		get_tree(), player, towed_vehicle, HOOK_MAX_DISTANCE, MIN_TOW_SPEED)
 
 
 ## Probt die Positionen aller Fahrzeuge fuer die Bewegungsmessung.
 func _sample_vehicles() -> void:
-	for node in get_tree().get_nodes_in_group(&"vehicles"):
-		if is_instance_valid(node):
-			_is_really_moving(node as Node3D)
+	_tow_tracker.sample_vehicles(get_tree(), MIN_TOW_SPEED)
 
 
 ## Geschwindigkeit des ziehenden Fahrzeugs in m/s (gemessen, nicht aus dem
 ## RigidBody gelesen — kinematischer Verkehr hat keine lineare Geschwindigkeit).
 func _vehicle_speed(v: Node3D) -> float:
-	if v == null or not is_instance_valid(v):
-		return 0.0
-	# Fahrzeuggeschwindigkeit = Bewegung des Fahrzeugs. Gemessen ueber die
-	# Positionshistorie UND die RigidBody-Geschwindigkeit; die Historie der
-	# letzten Frames ist der zuverlaessigere Wert bei kinematischem Verkehr.
-	var measured: float = 0.0
-	var h: Variant = _vehicle_hist.get(v.get_instance_id())
-	if h != null:
-		measured = float((h as Dictionary).get("speed", 0.0))
-	return maxf(measured, _phys_speed(v))
+	return _tow_tracker.vehicle_speed(v)
 
 
 ## Punkt, an dem das Board beim Ziehen haengen soll: TOW_DISTANCE hinter dem
 ## Heck, auf Bodenhoehe des Heckpunkts.
 func _tow_target_point(v: Node3D) -> Vector3:
-	if v == null or not is_instance_valid(v):
-		return Vector3.ZERO
-	var hook: Vector3 = v.global_position
-	if v.has_method("get_tow_hook"):
-		hook = v.call("get_tow_hook") as Vector3
-	# Ruhelage: hinter dem Heck, entgegen der Fahrtrichtung des Fahrzeugs.
-	var back: Vector3 = (hook - v.global_position)
-	back.y = 0.0
-	if back.length() < 0.05:
-		back = v.global_transform.basis.z * -1.0
-	back = back.normalized()
-	return hook + back * TOW_DISTANCE
-
-
-func _phys_speed(v: Node3D) -> float:
-	if v.has_method("get_speed_mps"):
-		return float(v.call("get_speed_mps"))
-	return 0.0
-
-
-## Positionshistorie je Fahrzeug. `get_speed_mps()` ist bei kinematischem
-## Verkehr und bei im Test geschobenen Koerpern 0 — gemessen war genau das der
-## Grund, warum das Anhaengen nie klappte. Deshalb wird die TATSAECHLICHE
-## Bewegung ueber die letzten Frames gemessen.
-var _vehicle_hist: Dictionary = {}
-
-
-func _is_really_moving(v: Node3D) -> bool:
-	if v == null or not is_instance_valid(v):
-		return false
-	var key: int = v.get_instance_id()
-	# Zeitbasis ist die PHYSIK-Zeit, nicht die Wanduhr: in Tests laufen die
-	# Frames ohne Echtzeit (gemessen meldete die Wanduhr bei synchron gefahrenem
-	# Auto Werte wie 0,03 oder 12000 m/s, je nach Rechenlast).
-	var now: float = float(Engine.get_physics_frames()) / maxf(
-		float(Engine.physics_ticks_per_second), 1.0)
-	var hist: Variant = _vehicle_hist.get(key)
-	if hist == null:
-		_vehicle_hist[key] = {"samples": [{"t": now, "pos": v.global_position}], "speed": 0.0}
-		return false
-	var h: Dictionary = hist
-	var samples: Array = h["samples"]
-	# Geschwindigkeit ueber ein FENSTER von ~2 Frames messen, nicht ueber den
-	# letzten einzelnen Schritt: ein Fahrzeug, das nur jeden zweiten Frame
-	# bewegt wird (kinematischer Verkehr/Test), liefert im Einzelschritt sonst
-	# abwechselnd 9 m/s und 0 m/s — gemessen scheiterte das Anhaengen an genau
-	# diesen Null-Frames.
-	var measured: float = float(h.get("speed", 0.0))
-	var newest: Dictionary = {"t": now, "pos": v.global_position}
-	for i in range(samples.size() - 1, -1, -1):
-		var older: Dictionary = samples[i]
-		var span: float = now - float(older["t"])
-		if span >= 0.02:
-			measured = (newest["pos"] as Vector3).distance_to(older["pos"] as Vector3) / span
-			break
-	samples.append(newest)
-	while samples.size() > 8:
-		samples.pop_front()
-	h["speed"] = measured
-	if v.has_method("get_speed_mps"):
-		measured = maxf(measured, float(v.call("get_speed_mps")))
-	return measured >= MIN_TOW_SPEED
+	return _tow_tracker.tow_target_point(v, TOW_DISTANCE)
 
 
 func _is_police_vehicle(vehicle: Node3D) -> bool:

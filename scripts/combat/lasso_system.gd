@@ -65,58 +65,13 @@ func setup(p: Node3D) -> void:
 
 
 func _build_visuals() -> void:
-	_imm = ImmediateMesh.new()
-	_rope_mesh_inst = MeshInstance3D.new()
-	_rope_mesh_inst.name = "LassoRopeMesh"
-	_rope_mesh_inst.mesh = _imm
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.74, 0.58, 0.34)
-	mat.roughness = 0.88
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_rope_mesh_inst.material_override = mat
-	_rope_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_rope_mesh_inst.visible = false
-	add_child(_rope_mesh_inst)
-
-	_loop_mesh = MeshInstance3D.new()
-	_loop_mesh.name = "LassoLoop"
-	var tor := TorusMesh.new()
-	tor.inner_radius = 0.24
-	tor.outer_radius = 0.28
-	_loop_mesh.mesh = tor
-	_loop_mesh.material_override = mat
-	_loop_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_loop_mesh.visible = false
-	add_child(_loop_mesh)
-
-	_tether_imm = ImmediateMesh.new()
-	_tether_mesh_inst = MeshInstance3D.new()
-	_tether_mesh_inst.name = "TwoPointTethersMesh"
-	_tether_mesh_inst.mesh = _tether_imm
-	var tmat := StandardMaterial3D.new()
-	tmat.albedo_color = Color(0.86, 0.66, 0.28)
-	tmat.roughness = 0.72
-	tmat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_tether_mesh_inst.material_override = tmat
-	_tether_mesh_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_tether_mesh_inst.visible = false
-	add_child(_tether_mesh_inst)
-
-	_pin_a_marker = MeshInstance3D.new()
-	_pin_a_marker.name = "TetherAnchorAMarker"
-	var sph := SphereMesh.new()
-	sph.radius = 0.11
-	sph.height = 0.22
-	_pin_a_marker.mesh = sph
-	var pmat := StandardMaterial3D.new()
-	pmat.albedo_color = Color(0.98, 0.52, 0.18)
-	pmat.emission_enabled = true
-	pmat.emission = Color(0.98, 0.45, 0.12)
-	pmat.emission_energy_multiplier = 2.4
-	_pin_a_marker.material_override = pmat
-	_pin_a_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_pin_a_marker.visible = false
-	add_child(_pin_a_marker)
+	var vis: Dictionary = LassoPhysicsHelper.build_visuals(self)
+	_imm = vis["imm"] as ImmediateMesh
+	_rope_mesh_inst = vis["rope"] as MeshInstance3D
+	_loop_mesh = vis["loop"] as MeshInstance3D
+	_tether_imm = vis["tether_imm"] as ImmediateMesh
+	_tether_mesh_inst = vis["tether"] as MeshInstance3D
+	_pin_a_marker = vis["pin_a"] as MeshInstance3D
 
 
 func is_active() -> bool:
@@ -431,9 +386,10 @@ func _physics_process(delta: float) -> void:
 		if target == null or not is_instance_valid(target):
 			release()
 			return
-		_step_drag(anchor, delta)
-	_solve_verlet(anchor, _tip_pos, delta)
-	_redraw_rope()
+		_tip_pos = LassoPhysicsHelper.step_drag(target, anchor, rope_length, delta)
+	LassoPhysicsHelper.solve_verlet(_pts, _prev, anchor, _tip_pos, rope_length,
+		state == State.ATTACHED, NODE_COUNT, SOLVER_ITERATIONS, delta)
+	LassoPhysicsHelper.redraw_rope(_imm, _loop_mesh, _pts, NODE_COUNT, state == State.ATTACHED)
 
 
 func _step_tethers(delta: float) -> void:
@@ -465,12 +421,12 @@ func _redraw_tethers() -> void:
 	_tether_imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for t: RopeTether in active_tethers:
 		for i: int in t.pts.size() - 1:
-			_emit_rope_quad(_tether_imm, t.pts[i], t.pts[i + 1], 0.022)
+			LassoPhysicsHelper.emit_rope_quad(_tether_imm, t.pts[i], t.pts[i + 1], 0.022)
 	if show_pending:
 		var pa: Vector3 = _pin_a_marker.global_position
 		var aim: Array[Vector3] = _aim_ray_origin_dir()
 		var pb: Vector3 = aim[0] + aim[1] * 8.0
-		_emit_rope_quad(_tether_imm, pa, pb, 0.014)
+		LassoPhysicsHelper.emit_rope_quad(_tether_imm, pa, pb, 0.014)
 	_tether_imm.surface_end()
 
 
@@ -506,91 +462,3 @@ func _step_flight(anchor: Vector3, delta: float) -> void:
 		if obj != player and (obj is HumanoidActor or obj is RigidBody3D):
 			attach_to(obj as Node3D)
 			return
-
-
-func _step_drag(anchor: Vector3, delta: float) -> void:
-	var target_pt: Vector3 = target.global_position + Vector3(0.0, 0.8, 0.0)
-	_tip_pos = target_pt
-	var to_target: Vector3 = target.global_position - anchor
-	var dist: float = to_target.length()
-	if dist <= rope_length:
-		return
-	var pull_dir: Vector3 = -to_target / maxf(dist, 0.001)
-	var stretch: float = dist - rope_length
-	if target is HumanoidActor:
-		var actor := target as HumanoidActor
-		var pull_step: Vector3 = pull_dir * minf(stretch * 9.0 * delta, stretch)
-		actor.global_position += Vector3(pull_step.x, 0.0, pull_step.z)
-		var gy: float = WorldBuilder.ground_height(actor.global_position.x, actor.global_position.z)
-		if actor.global_position.y < gy:
-			actor.global_position.y = gy
-		if not actor.dead:
-			actor.knocked_down = true
-			actor.set("_stun_t", maxf(float(actor.get("_stun_t")), 0.6))
-	elif target is RigidBody3D:
-		(target as RigidBody3D).apply_central_force(pull_dir * stretch * 48.0)
-
-
-func _solve_verlet(start_pt: Vector3, end_pt: Vector3, delta: float) -> void:
-	var dt2: float = delta * delta
-	var span: float = start_pt.distance_to(end_pt)
-	var seg_len: float = maxf(span, rope_length if state == State.ATTACHED else span) / float(NODE_COUNT - 1)
-	for i in range(1, NODE_COUNT - 1):
-		var cur: Vector3 = _pts[i]
-		var vel: Vector3 = (cur - _prev[i]) * 0.96
-		_prev[i] = cur
-		cur += vel + Vector3(0.0, -9.81, 0.0) * dt2
-		var gy: float = WorldBuilder.ground_height(cur.x, cur.z) + 0.04
-		if cur.y < gy:
-			cur.y = gy
-		_pts[i] = cur
-	_pts[0] = start_pt
-	_pts[NODE_COUNT - 1] = end_pt
-	for _it in SOLVER_ITERATIONS:
-		_pts[0] = start_pt
-		_pts[NODE_COUNT - 1] = end_pt
-		for i in NODE_COUNT - 1:
-			var a: Vector3 = _pts[i]
-			var b: Vector3 = _pts[i + 1]
-			var diff: Vector3 = b - a
-			var d: float = diff.length()
-			if d < 0.0001:
-				continue
-			var err: float = (d - seg_len) / d
-			if i == 0:
-				_pts[i + 1] = b - diff * err
-			elif i + 1 == NODE_COUNT - 1:
-				_pts[i] = a + diff * err
-			else:
-				_pts[i] = a + diff * (err * 0.5)
-				_pts[i + 1] = b - diff * (err * 0.5)
-
-
-func _emit_rope_quad(imm: ImmediateMesh, a: Vector3, b: Vector3, half_w: float) -> void:
-	var diff: Vector3 = b - a
-	if diff.length_squared() < 0.00001:
-		return
-	var tangent: Vector3 = diff.normalized()
-	var side: Vector3 = tangent.cross(Vector3.UP)
-	if side.length_squared() < 0.001:
-		side = tangent.cross(Vector3.RIGHT)
-	side = side.normalized() * half_w
-	imm.surface_add_vertex(a - side)
-	imm.surface_add_vertex(a + side)
-	imm.surface_add_vertex(b + side)
-	imm.surface_add_vertex(a - side)
-	imm.surface_add_vertex(b + side)
-	imm.surface_add_vertex(b - side)
-
-
-func _redraw_rope() -> void:
-	if _imm == null:
-		return
-	_imm.clear_surfaces()
-	_imm.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in NODE_COUNT - 1:
-		_emit_rope_quad(_imm, _pts[i], _pts[i + 1], 0.018)
-	_imm.surface_end()
-	if _loop_mesh != null:
-		_loop_mesh.global_position = _pts[NODE_COUNT - 1]
-		_loop_mesh.scale = Vector3.ONE * (0.65 if state == State.ATTACHED else 1.0)

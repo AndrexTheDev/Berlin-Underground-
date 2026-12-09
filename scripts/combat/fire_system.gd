@@ -82,44 +82,12 @@ func fuel_type_name() -> String:
 
 
 func _build_meshes() -> void:
-	var liquid_mm := MultiMesh.new()
-	liquid_mm.transform_format = MultiMesh.TRANSFORM_3D
-	liquid_mm.use_colors = true
-	liquid_mm.instance_count = MAX_SEGMENTS
-	liquid_mm.visible_instance_count = 0
-	var quad := QuadMesh.new()
-	quad.orientation = PlaneMesh.FACE_Y
-	quad.size = Vector2(0.55, SEGMENT_SPACING + 0.08)
-	liquid_mm.mesh = quad
-	_liquid_meshes = MultiMeshInstance3D.new()
-	_liquid_meshes.name = "FuelTrail"
-	_liquid_meshes.multimesh = liquid_mm
-	_liquid_material = StandardMaterial3D.new()
-	_liquid_material.albedo_color = Color.WHITE
-	_liquid_material.vertex_color_use_as_albedo = true
-	_liquid_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_liquid_material.roughness = 0.15
-	_liquid_material.metallic = 0.35
-	_liquid_meshes.material_override = _liquid_material
-	_liquid_meshes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_liquid_meshes)
-
-	var flame_mm := MultiMesh.new()
-	flame_mm.transform_format = MultiMesh.TRANSFORM_3D
-	flame_mm.use_custom_data = true
-	flame_mm.instance_count = MAX_SEGMENTS
-	flame_mm.visible_instance_count = 0
-	var fquad := QuadMesh.new()
-	fquad.size = Vector2(0.7, 1.1)
-	flame_mm.mesh = fquad
-	_flame_meshes = MultiMeshInstance3D.new()
-	_flame_meshes.name = "Flames"
-	_flame_meshes.multimesh = flame_mm
-	_flame_material = ShaderMaterial.new()
-	_flame_material.shader = load("res://shaders/flame.gdshader")
-	_flame_meshes.material_override = _flame_material
-	_flame_meshes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_flame_meshes)
+	var built: Dictionary = FireVisualsHelper.build_liquid_and_flame_meshes(
+		self, MAX_SEGMENTS, SEGMENT_SPACING)
+	_liquid_meshes = built["liquid"] as MultiMeshInstance3D
+	_liquid_material = built["liquid_mat"] as StandardMaterial3D
+	_flame_meshes = built["flames"] as MultiMeshInstance3D
+	_flame_material = built["flame_mat"] as ShaderMaterial
 
 
 func _process(delta: float) -> void:
@@ -423,17 +391,7 @@ func _is_flammable(prop: PhysicsProp3D) -> bool:
 
 
 func _police_is_near(pos: Vector3) -> bool:
-	for officer in get_tree().get_nodes_in_group(&"police_officers"):
-		if is_instance_valid(officer) and (officer as Node3D).global_position.distance_to(pos) < POLICE_WITNESS_RADIUS:
-			return true
-	for car in get_tree().get_nodes_in_group(&"police_cars"):
-		if is_instance_valid(car) and (car as Node3D).global_position.distance_to(pos) < POLICE_WITNESS_RADIUS:
-			return true
-	for human: Node in get_tree().get_nodes_in_group(&"humanoids"):
-		var wache: HumanoidActor = human as HumanoidActor
-		if wache != null and wache.can_witness(pos):
-			return true
-	return false
+	return FireVisualsHelper.police_is_near(get_tree(), pos, POLICE_WITNESS_RADIUS)
 
 
 func _extinguish() -> void:
@@ -492,32 +450,5 @@ func reset() -> void:
 
 
 func handle_player_input(p: Node, delta: float) -> void:
-	if p == null:
-		return
-	if Input.is_action_just_pressed("cycle_fuel"):
-		var next_kind: int = 1 - int(p.get("active_fuel_kind"))
-		p.set("active_fuel_kind", next_kind)
-		var hud_node: Variant = p.get("_hud")
-		if hud_node != null and (hud_node as Node).has_method("show_toast"):
-			var msg: String = "Brennstoff: Alkohol (blaue Flamme, %d)" % int(p.get("alcohol_bottles")) \
-				if next_kind == int(FuelType.ALCOHOL) else "Brennstoff: Benzin (%d)" % int(p.get("fuel_canisters"))
-			(hud_node as Node).call("show_toast", msg, 1.8)
-	var kind: int = int(p.get("active_fuel_kind"))
-	var stock: int = int(p.get("alcohol_bottles")) if kind == int(FuelType.ALCOHOL) else int(p.get("fuel_canisters"))
-	var was_laying: bool = bool(p.get("_fuel_was_laying"))
-	if Input.is_action_pressed("lay_fuel") and stock > 0:
-		if not is_laying():
-			if not start_trail(kind):
-				return
-		tick(delta)
-		p.set("_fuel_was_laying", true)
-	elif was_laying:
-		stop_trail()
-		if kind == int(FuelType.ALCOHOL):
-			p.set("alcohol_bottles", maxi(int(p.get("alcohol_bottles")) - 1, 0))
-		else:
-			p.set("fuel_canisters", maxi(int(p.get("fuel_canisters")) - 1, 0))
-		p.set("_fuel_was_laying", false)
-	if Input.is_action_just_pressed("ignite_fuel"):
-		ignite_nearest()
+	FireVisualsHelper.handle_player_input(self, p, delta, int(FuelType.ALCOHOL))
 

@@ -199,9 +199,10 @@ func _bench_world() -> void:
 	# Benchmark darf sie nicht mitmessen, sonst haengt die Draw-Call-Zahl davon
 	# ab, ob ein Test vorher einen Stern vergeben hat (gemessen: 4 Polizisten
 	# aus einem vorherigen Testlauf standen noch in der Szene).
-	if GameState.wanted_level != 0:
-		_results["wanted_geleakt"] = GameState.wanted_level
-		GameState.set_wanted(0)
+	var gs: Node = get_node_or_null("/root/GameState")
+	if gs != null and int(gs.get("wanted_level")) != 0:
+		_results["wanted_geleakt"] = int(gs.get("wanted_level"))
+		gs.call("set_wanted", 0)
 	if main_node.has_method("_clear_police"):
 		main_node.call("_clear_police")
 	# Render-Kosten-Treiber: jeder MultiMeshInstance3D ist EIN Draw Call pro
@@ -295,21 +296,26 @@ func _bench_ragdoll() -> void:
 func _bench_gore() -> void:
 	var world := Node3D.new()
 	add_child(world)
-	GorePool.bind_world(world)
-	GorePool.clear_all()
+	var gp: Node = get_node_or_null("/root/GorePool")
+	if gp != null:
+		gp.call("bind_world", world)
+		gp.call("clear_all")
 	var t0: int = Time.get_ticks_usec()
 	for i in 100:
-		GorePool.spawn_decal(Vector3(float(i), 0, 0), Vector3.UP, 1.0)
+		if gp != null:
+			gp.call("spawn_decal", Vector3(float(i), 0, 0), Vector3.UP, 1.0)
 	var decal_ms: float = float(Time.get_ticks_usec() - t0) / 1000.0
 	_results["gore_100_decals"] = "%.2f ms" % decal_ms
-	_results["gore_active_decals"] = GorePool.active_decals
+	_results["gore_active_decals"] = int(gp.get("active_decals")) if gp != null else 0
 	var gib_ms: float = _time_call("gore_gib_25", func() -> void:
 		for i in 25:
 			var gib := RigidBody3D.new()
-			GorePool.register_gib(gib)
+			if gp != null:
+				gp.call("register_gib", gib)
 	)
-	_results["gore_active_gibs"] = GorePool.active_gibs
-	GorePool.clear_all()
+	_results["gore_active_gibs"] = int(gp.get("active_gibs")) if gp != null else 0
+	if gp != null:
+		gp.call("clear_all")
 	world.queue_free()
 	await get_tree().process_frame
 

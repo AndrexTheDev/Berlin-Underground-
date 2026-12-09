@@ -152,8 +152,9 @@ func _sync_batches() -> void:
 				_waking.append(prop)
 				continue
 			var xf: Transform3D = prop.global_transform
-			_write(multimesh, slot,
-				prop, Transform3D(xf.basis.orthonormalized() * Basis.from_scale(_size_of(prop, batch)), xf.origin))
+			_write(multimesh, slot, prop,
+				Transform3D(xf.basis.orthonormalized() * Basis.from_scale(
+					PropBatchBuffer.size_of(prop, batch)), xf.origin))
 			if _is_awake(prop):
 				_waking.append(prop)
 	for prop in _waking:
@@ -260,7 +261,7 @@ func batch(prop: PhysicsProp3D) -> bool:
 		return false
 	if _owner_of.has(prop.get_instance_id()):
 		return false
-	var meshes: Array[Node] = _prop_meshes(prop)
+	var meshes: Array[Node] = PropBatchBuffer.prop_meshes(prop)
 	if meshes.is_empty():
 		return false
 	var source := meshes[0] as MeshInstance3D
@@ -269,27 +270,26 @@ func batch(prop: PhysicsProp3D) -> bool:
 	var key: StringName = _key_of(prop)
 	var batch: Dictionary = _batches.get(key, {})
 	if batch.is_empty():
-		batch = _create_batch(key, source)
+		batch = PropBatchBuffer.create_batch(self, key, source, CAPACITY_STEP, _name_counter)
+		_name_counter += 1
 		_batches[key] = batch
 		if batch.is_empty():
 			return false
 	var props: Array = batch["props"]
 	var ids: Array = batch["ids"]
 	var multimesh: MultiMesh = batch["multimesh"]
-	# Erster freier Slot (Leerstellen werden wiederverwendet).
 	var slot: int = props.find(null)
 	if slot < 0:
 		slot = props.size()
 		props.append(null)
 		ids.append(0)
 	if slot >= multimesh.instance_count:
-		_grow(multimesh, slot + 1)
+		PropBatchBuffer.grow(multimesh, slot + 1, CAPACITY_STEP)
 	props[slot] = prop
 	ids[slot] = prop.get_instance_id()
 	batch["live"] = int(batch["live"]) + 1
-	# Wiederbelebter Batch: Knoten wieder einblenden (siehe Kommentar in `unbatch`).
 	(batch["node"] as Node).visible = true
-	batch["sizes"][prop.get_instance_id()] = _mesh_size(source, prop)
+	batch["sizes"][prop.get_instance_id()] = PropBatchBuffer.mesh_size(source)
 	var xf: Transform3D = prop.global_transform
 	_write(multimesh, slot, prop,
 		Transform3D(xf.basis.orthonormalized() * Basis.from_scale(batch["sizes"][prop.get_instance_id()]), xf.origin))
@@ -320,121 +320,21 @@ func unbatch(prop: Node3D) -> bool:
 	if slot >= 0:
 		props[slot] = null
 		ids[slot] = 0
-		# Leerstelle: Skalierung 0 statt Index-Verschiebung (sonst muessten alle
-		# Slots dahinter neu geschrieben werden).
 		(batch["multimesh"] as MultiMesh).set_instance_transform(slot,
 			Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO))
 		batch["live"] = maxi(int(batch["live"]) - 1, 0)
 	(batch["sizes"] as Dictionary).erase(prop.get_instance_id())
-	for mi: Node in _prop_meshes(prop):
+	for mi: Node in PropBatchBuffer.prop_meshes(prop):
 		(mi as GeometryInstance3D).visible = true
 	_owner_of.erase(prop.get_instance_id())
 	unbatched_count += 1
 	prop_unbatched.emit(prop)
-	# Leere Batches NICHT zerstoeren: der Culler blendet Props im Sekundentakt
-	# ein und aus, jeder Zyklus wuerde einen neuen Knoten erzeugen (gemessen:
-	# 24 statt 6 Batches, 16 davon leere Leichen in der Deferred-Queue). Ein
-	# MultiMesh mit `visible_instance_count = 0` erzeugt KEINEN Draw Call — er
-	# darf also ruhig stehen bleiben. Maximal ein Knoten pro Prop-Art.
 	if int(batch["live"]) <= 0:
 		(batch["multimesh"] as MultiMesh).visible_instance_count = 0
 		(batch["node"] as Node).visible = false
-	elif props.size() >= COMPACT_MIN_SLOTS and _dead_ratio(batch) >= COMPACT_THRESHOLD:
+	elif props.size() >= COMPACT_MIN_SLOTS and PropBatchBuffer.dead_ratio(batch) >= COMPACT_THRESHOLD:
 		_compact(StringName(key))
 	return true
-
-
-static var _unit_box_mesh: BoxMesh = null
-
-
-static func _unit_box() -> BoxMesh:
-	# Alle Batches teilen sich EIN Mesh (1-m-Wuerfel). Vorher hatte jeder Prop
-	# sein eigenes BoxMesh; fuer MultiMesh muss die Geometrie identisch sein,
-	# die Groesse kommt aus dem Instanz-Transform.
-	if _unit_box_mesh == null:
-		_unit_box_mesh = BoxMesh.new()
-		_unit_box_mesh.size = Vector3.ONE
-	return _unit_box_mesh
-
-
-func _create_batch(key: StringName, source: MeshInstance3D) -> Dictionary:
-	if not is_inside_tree():
-		return {}
-	var multimesh := MultiMesh.new()
-	multimesh.mesh = _unit_box() if source.mesh is BoxMesh else source.mesh
-	multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	multimesh.instance_count = CAPACITY_STEP
-	multimesh.visible_instance_count = 0
-	var node := MultiMeshInstance3D.new()
-	# Name immer explizit: ein leerer StringName fuehrt zu einem automatischen
-	# Namen "@MultiMeshInstance3D@28314" — nicht lesbar und im Benchmark nicht
-	# zuzuordnen (gemessen: zwei solcher Knoten im PropBatcher).
-	# Eindeutig: Godot vergibt bei doppelten Namen "@MultiMeshInstance3D@N" und
-	# im Benchmark sind diese Knoten dann nicht zuzuordnen (gemessen: 16 Stueck).
-	node.name = "Batch_%s_%d" % [String(key), _name_counter]
-	_name_counter += 1
-	node.multimesh = multimesh
-	# Material der Art: die MultiMesh zeichnet alle Instanzen mit einem
-	# Material, genau wie vorher alle Props einer Art dasselbe Material teilten.
-	node.material_override = source.material_override
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	node.visibility_range_end = 120.0
-	node.visibility_range_end_margin = 10.0
-	node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-	add_child(node)
-	return {
-		"node": node,
-		"multimesh": multimesh,
-		"props": [] as Array,
-		"ids": [] as Array,
-		"live": 0,
-		"sizes": {},
-	}
-
-
-## MultiMesh.instance_count vergroessern. Godot kopiert den alten Puffer beim
-## Vergroessern nicht zuverlaessig, deshalb die belegten Transforms selbst
-## mitnehmen.
-func _grow(multimesh: MultiMesh, needed: int) -> void:
-	var old: int = multimesh.instance_count
-	if needed <= old:
-		return
-	var saved: Array[Transform3D] = []
-	for i in old:
-		saved.append(multimesh.get_instance_transform(i))
-	var target: int = old
-	while target < needed:
-		target += CAPACITY_STEP
-	multimesh.instance_count = target
-	for i in saved.size():
-		multimesh.set_instance_transform(i, saved[i])
-
-
-func _size_of(prop: Node3D, batch: Dictionary) -> Vector3:
-	var sizes: Dictionary = batch["sizes"]
-	var cached: Variant = sizes.get(prop.get_instance_id())
-	if cached != null:
-		return cached as Vector3
-	var out := Vector3.ONE
-	for mi: Node in _prop_meshes(prop):
-		if (mi as MeshInstance3D).mesh is BoxMesh:
-			out = ((mi as MeshInstance3D).mesh as BoxMesh).size
-			break
-	sizes[prop.get_instance_id()] = out
-	return out
-
-
-func _mesh_size(source: MeshInstance3D, _prop: Node3D) -> Vector3:
-	if source.mesh is BoxMesh:
-		return (source.mesh as BoxMesh).size
-	return Vector3.ONE
-
-
-func _dead_ratio(batch: Dictionary) -> float:
-	var props: Array = batch["props"]
-	if props.is_empty():
-		return 1.0
-	return 1.0 - float(batch["live"]) / float(props.size())
 
 
 ## Schiebt alle belegten Slots nach vorn und kuerzt `visible_instance_count`.
@@ -450,14 +350,12 @@ func _compact(key: StringName) -> void:
 			survivors.append(prop)
 	for i in survivors.size():
 		var prop := survivors[i] as Node3D
-		# Wie in `_sync_batches`: ein Prop kann gueltig, aber gerade nicht im
-		# Baum sein (Chunk im Nachladen). `global_transform` warnt dann und
-		# liefert `Transform3D()`; der Prop bekommt eine Null-Matrix.
 		if not prop.is_inside_tree():
 			continue
 		var xf: Transform3D = prop.global_transform
 		_write(multimesh, i, prop,
-			Transform3D(xf.basis.orthonormalized() * Basis.from_scale(_size_of(prop, batch)), xf.origin))
+			Transform3D(xf.basis.orthonormalized() * Basis.from_scale(
+				PropBatchBuffer.size_of(prop, batch)), xf.origin))
 	var survivor_ids: Array = []
 	for prop: Variant in survivors:
 		survivor_ids.append((prop as Node).get_instance_id())
@@ -475,13 +373,6 @@ func _destroy_batch(key: StringName) -> void:
 	if node != null and is_instance_valid(node):
 		(node as Node).queue_free()
 	_batches.erase(key)
-
-
-func _prop_meshes(prop: Node3D) -> Array[Node]:
-	var out: Array[Node] = []
-	for child: Node in prop.find_children("*", "MeshInstance3D", true, false):
-		out.append(child)
-	return out
 
 
 func _key_of(prop: PhysicsProp3D) -> StringName:
@@ -532,7 +423,7 @@ func reset() -> void:
 		var batch: Dictionary = _batches[key] as Dictionary
 		for prop: Variant in batch["props"]:
 			if prop != null and is_instance_valid(prop):
-				for mi: Node in _prop_meshes(prop as Node3D):
+				for mi: Node in PropBatchBuffer.prop_meshes(prop as Node3D):
 					(mi as GeometryInstance3D).visible = true
 		var node: Variant = batch.get("node")
 		if node != null and is_instance_valid(node):
