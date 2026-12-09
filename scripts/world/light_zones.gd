@@ -73,6 +73,9 @@ func _build_pool() -> void:
 		light.omni_range = 16.0
 		light.omni_attenuation = 1.6
 		light.light_energy = 0.0
+		light.distance_fade_enabled = true
+		light.distance_fade_begin = 42.0
+		light.distance_fade_length = 16.0
 		# Keine Schatten: eine Schattenmap je Laterne wäre auf einer iGPU
 		# unbezahlbar. Das Licht soll die Wand wärmen, nicht Schatten werfen.
 		light.shadow_enabled = false

@@ -143,6 +143,8 @@ func _make_kiosk_spot(spot_name: String, pos: Vector3, accent: Color,
 	mat.albedo_color = accent.darkened(0.45)
 	mat.roughness = 0.72
 	mi.material_override = mat
+	mi.visibility_range_end = 95.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(mi)
 
 	var beacon := MeshInstance3D.new()
@@ -157,6 +159,8 @@ func _make_kiosk_spot(spot_name: String, pos: Vector3, accent: Color,
 	bmat.emission_energy_multiplier = 1.6
 	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	beacon.material_override = bmat
+	beacon.visibility_range_end = 130.0
+	beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(beacon)
 
 	body.set_meta(&"interactive", true)

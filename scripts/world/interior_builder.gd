@@ -73,6 +73,7 @@ func _init_sign_pool() -> void:
 		lbl.outline_modulate = Color(0.05, 0.06, 0.08)
 		lbl.outline_size = 6
 		lbl.font_size = 26
+		lbl.visibility_range_end = 28.0
 		add_child(lbl)
 		_sign_pool.append(lbl)
 

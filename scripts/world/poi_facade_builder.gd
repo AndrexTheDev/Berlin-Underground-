@@ -39,11 +39,13 @@ static func decorate_facade(body: Node3D, entry: Dictionary, height: float, sx: 
 	amat.emission_energy_multiplier = 0.65
 	awning.material_override = amat
 	awning.position = Vector3(0.0, minf(height - 0.55, 2.48), 0.55)
+	awning.visibility_range_end = 115.0
+	awning.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	body.add_child(awning)
 
 	# CC0-Ladenschild neben/ueber der Tuer.
 	var sign_path: String = String(SIGN_MODELS.get(kind, "res://assets/props/poi/Sign_Small_2.glb"))
-	var sign_vis: Node3D = _load_mesh(sign_path, Vector3.ONE * 0.48)
+	var sign_vis: Node3D = _load_mesh(sign_path, Vector3.ONE * 0.48, 115.0)
 	if sign_vis != null:
 		sign_vis.position = Vector3(1.55, minf(height - 0.7, 2.15), 0.25)
 		sign_vis.rotation.y = 0.2
@@ -51,38 +53,38 @@ static func decorate_facade(body: Node3D, entry: Dictionary, height: float, sx: 
 
 	# Aussen-Deko (Kisten / Dosen / Wasserflaschen neben dem Eingang).
 	if kind == "spaeti" or kind == "market":
-		var b1: Node3D = _load_mesh("res://assets/props/survival/WaterBottle_1.glb", Vector3.ONE * 0.20)
+		var b1: Node3D = _load_mesh("res://assets/props/survival/WaterBottle_1.glb", Vector3.ONE * 0.20, 80.0)
 		if b1 != null:
 			b1.position = Vector3(-1.35, 0.58, 0.42)
 			body.add_child(b1)
-		var c1: Node3D = _load_mesh("res://assets/props/survival/Can_Red.glb", Vector3.ONE * 0.40)
+		var c1: Node3D = _load_mesh("res://assets/props/survival/Can_Red.glb", Vector3.ONE * 0.40, 80.0)
 		if c1 != null:
 			c1.position = Vector3(-1.15, 0.55, 0.45)
 			body.add_child(c1)
-		var bsk: Node3D = _load_mesh("res://assets/props/berlin_city/mini_market/shopping-basket.glb", Vector3.ONE * 0.85)
+		var bsk: Node3D = _load_mesh("res://assets/props/berlin_city/mini_market/shopping-basket.glb", Vector3.ONE * 0.85, 80.0)
 		if bsk != null:
 			bsk.position = Vector3(-1.65, 0.02, 0.48)
 			body.add_child(bsk)
-		var bnc: Node3D = _load_mesh("res://assets/props/berlin_city/retro_urban/detail-bench.glb", Vector3.ONE * 1.9)
+		var bnc: Node3D = _load_mesh("res://assets/props/berlin_city/retro_urban/detail-bench.glb", Vector3.ONE * 1.9, 80.0)
 		if bnc != null:
 			bnc.position = Vector3(1.85, 0.02, 0.62)
 			body.add_child(bnc)
 	elif kind == "armory" or kind == "workshop":
-		var crate: Node3D = _load_mesh("res://assets/props/poi/Lootbox.glb", Vector3.ONE * 0.46)
+		var crate: Node3D = _load_mesh("res://assets/props/poi/Lootbox.glb", Vector3.ONE * 0.46, 80.0)
 		if crate != null:
 			crate.position = Vector3(-1.6, 0.02, 0.42)
 			body.add_child(crate)
-		var pal: Node3D = _load_mesh("res://assets/props/berlin_city/retro_urban/pallet.glb", Vector3.ONE * 0.85)
+		var pal: Node3D = _load_mesh("res://assets/props/berlin_city/retro_urban/pallet.glb", Vector3.ONE * 0.85, 80.0)
 		if pal != null:
 			pal.position = Vector3(1.7, 0.02, 0.52)
 			body.add_child(pal)
-		var cone: Node3D = _load_mesh("res://assets/props/berlin_city/city_roads/construction-cone.glb", Vector3.ONE * 7.0)
+		var cone: Node3D = _load_mesh("res://assets/props/berlin_city/city_roads/construction-cone.glb", Vector3.ONE * 7.0, 80.0)
 		if cone != null:
 			cone.position = Vector3(2.25, 0.02, 0.62)
 			body.add_child(cone)
 
 
-static func _load_mesh(path: String, scl: Vector3) -> Node3D:
+static func _load_mesh(path: String, scl: Vector3, vis_end: float = 95.0) -> Node3D:
 	if not ResourceLoader.exists(path):
 		return null
 	var ps: PackedScene = _cache.get(path) as PackedScene
@@ -96,4 +98,7 @@ static func _load_mesh(path: String, scl: Vector3) -> Node3D:
 	if inst != null:
 		inst.scale = scl
 		AssetStyleHarmonizer.harmonize_tree(inst, 0.65)
+		for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
+			mi.visibility_range_end = vis_end
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return inst

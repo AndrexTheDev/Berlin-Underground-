@@ -68,6 +68,9 @@ static func build_playground_into(parent: Node3D, world_center: Vector3,
 	_build_carousel(root, Vector3(3.6, 0.08, 2.8))
 	build_bouncer_pad(root, Vector3(-3.8, 0.08, 3.0))
 	_build_slide_tower(root, Vector3(0.0, 0.08, 3.8))
+	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		mi.visibility_range_end = 135.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return root
 
 

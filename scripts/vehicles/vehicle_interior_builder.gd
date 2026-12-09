@@ -64,6 +64,10 @@ func build_for(owner_vehicle: RigidBody3D, body_visual: Node3D,
 	else:
 		_build_cabin_interior(spec)
 		_build_destructible_windows(spec)
+	for mi: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+		if mi.visibility_range_end <= 0.0:
+			mi.visibility_range_end = 55.0
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _cache_body_materials(body_visual: Node3D) -> void:
@@ -593,6 +597,7 @@ func _build_destructible_windows(spec: Dictionary) -> void:
 	front.name = "FrontWindshield"
 	front.position = Vector3(0.0, dash_y + 0.12 + wind_h * 0.5, wind_mid_z)
 	front.rotation = Vector3(-tilt, 0.0, 0.0)
+	front.pane_visibility_range_end = 95.0
 	front.setup_pane(Vector2(w * 0.86, wind_h * 1.04), true, CAR_WINDOW_TINT, 34.0, vehicle)
 	add_child(front)
 	_glass_panes.append(front)
@@ -605,6 +610,7 @@ func _build_destructible_windows(spec: Dictionary) -> void:
 	rear.name = "RearWindow"
 	rear.position = Vector3(0.0, dash_y + 0.14 + wind_h * 0.46, rear_z)
 	rear.rotation = Vector3(0.28, PI, 0.0)
+	rear.pane_visibility_range_end = 95.0
 	rear.setup_pane(Vector2(w * 0.82, wind_h * 0.90), true, CAR_WINDOW_TINT, 34.0, vehicle)
 	add_child(rear)
 	_glass_panes.append(rear)
@@ -618,6 +624,7 @@ func _build_destructible_windows(spec: Dictionary) -> void:
 		pane.name = "LeftWindow" if side_idx == 0 else "RightWindow"
 		pane.position = Vector3(sx * (w * 0.46), dash_y + 0.12 + wind_h * 0.46, side_center_z)
 		pane.rotation = Vector3(0.0, -sx * PI * 0.5, 0.0)
+		pane.pane_visibility_range_end = 95.0
 		pane.setup_pane(Vector2(side_len, wind_h * 0.88), true, CAR_WINDOW_TINT, 30.0, vehicle)
 		add_child(pane)
 		_glass_panes.append(pane)

@@ -1040,6 +1040,7 @@ func _build_signs() -> void:
 		label.modulate = Color(0.98, 0.86, 0.20)
 		label.outline_modulate = Color(0.05, 0.05, 0.06)
 		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.visibility_range_end = 28.0
 		label.visible = false
 		_signs_root.add_child(label)
 		_sign_labels.append(label)

@@ -412,6 +412,37 @@ func test_batch9_glass_and_transit_vehicle_culling() -> void:
 	assert_gt(night_hl, day_hl, "TransitVehicle-Scheinwerfer leuchten nachts staerker als tagsueber")
 
 
+func test_batch10_full_world_culling_audit() -> void:
+	var lz := LightZones.new()
+	add_child_autofree(lz)
+	var lz_lights := lz.find_children("*", "OmniLight3D", true, false)
+	assert_eq(lz_lights.size(), LightZones.POOL_SIZE, "LightZones baut 24 Pool-Lichter")
+	assert_true((lz_lights[0] as OmniLight3D).distance_fade_enabled,
+		"LightZones-Poollichter nutzen distance_fade fuer iGPU")
+
+	var ws := WorldSpots.new()
+	add_child_autofree(ws)
+	var k := ws._make_kiosk_spot("TestSpot", Vector3.ZERO, Color.GOLD, Vector3.ONE)
+	ws.add_child(k)
+	for mi: MeshInstance3D in k.find_children("*", "MeshInstance3D", true, false):
+		assert_gt(mi.visibility_range_end, 10.0, "WorldSpots-Kiosk nutzt Distanz-Culling")
+
+	var pg_host := Node3D.new()
+	add_child_autofree(pg_host)
+	var pg := PlaygroundBuilder.build_playground_into(pg_host, Vector3.ZERO, 0.0, "Test")
+	assert_not_null(pg, "PlaygroundBuilder baut Spielplatz")
+	for mi: MeshInstance3D in pg.find_children("*", "MeshInstance3D", true, false):
+		assert_gt(mi.visibility_range_end, 10.0, "Spielplatz-Meshes nutzen Distanz-Culling")
+
+	var ib := InteriorBuilder.new()
+	add_child_autofree(ib)
+	ib._init_sign_pool()
+	assert_gt(ib._sign_pool.size(), 0, "InteriorBuilder hat Label3D-Pool")
+	assert_gt(ib._sign_pool[0].visibility_range_end, 5.0,
+		"InteriorBuilder-Label3D-Pool nutzt Distanz-Culling")
+
+
+
 
 
 
