@@ -28,6 +28,7 @@ static var _active_shards: Array[RigidBody3D] = []
 @export var tint_color: Color = Color(0.58, 0.78, 0.88, 0.24)
 @export var shard_despawn_sec: float = 5.5
 @export var ring_count: int = 3
+@export var pane_visibility_range_end: float = 0.0
 
 var state: State = State.INTACT
 var current_hp: float = 36.0
@@ -96,6 +97,8 @@ func _build_pane() -> void:
 	_pane_mesh.mesh = quad
 	_pane_mesh.material_override = _mat_intact
 	_pane_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if pane_visibility_range_end > 0.0:
+		_pane_mesh.visibility_range_end = pane_visibility_range_end
 	add_child(_pane_mesh)
 
 	var box := BoxShape3D.new()

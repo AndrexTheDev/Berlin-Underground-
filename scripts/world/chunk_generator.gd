@@ -148,6 +148,7 @@ func _build_bridges(origin: Vector2, size: float) -> void:
 			mi.mesh = deck_mesh
 			mi.position = Vector3(lx, cy, lz)
 			mi.scale = Vector3(w, h, d)
+			mi.visibility_range_end = LOD_FAR
 			bridges_root.add_child(mi)
 		if rail_mesh != null:
 			for side_idx: int in 2:
@@ -157,6 +158,7 @@ func _build_bridges(origin: Vector2, size: float) -> void:
 				rmi.mesh = rail_mesh
 				rmi.position = Vector3(lx + sx * (w * 0.5 - 0.18), WorldBuilder.BRIDGE_Y, lz)
 				rmi.scale = Vector3(1.0, 1.0, d)
+				rmi.visibility_range_end = LOD_FAR
 				bridges_root.add_child(rmi)
 		var py: float = WorldBuilder.BRIDGE_Y - h - 3.6
 		for px_off: float in [-w * 0.34, w * 0.34]:

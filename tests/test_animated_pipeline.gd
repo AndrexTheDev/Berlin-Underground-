@@ -376,6 +376,43 @@ func test_batch8_world_culling_and_track_batching() -> void:
 		"Haltestellenschilder nutzen Distanz-Culling")
 
 
+func test_batch9_glass_and_transit_vehicle_culling() -> void:
+	var gp := DestructibleGlassPane.new()
+	gp.pane_visibility_range_end = 115.0
+	gp.setup_pane(Vector2(1.8, 1.4), false)
+	add_child_autofree(gp)
+	var pm := gp.get_node_or_null("PaneMesh") as MeshInstance3D
+	assert_not_null(pm, "DestructibleGlassPane baut PaneMesh")
+	assert_almost_eq(pm.visibility_range_end, 115.0, 0.1,
+		"DestructibleGlassPane uebernimmt pane_visibility_range_end nach _ready()")
+
+	var tv := TransitVehicle.new()
+	add_child_autofree(tv)
+	tv.setup({
+		"kind": TransitVehicle.Kind.BUS,
+		"line_id": "100",
+		"line_name": "BVG Bus 100",
+		"stops": [
+			{"name": "Alex", "pos": Vector3(0, 0, 0)},
+			{"name": "Zoo", "pos": Vector3(0, 0, 120)},
+		],
+	})
+	var desk := tv.find_child("CabDesk", true, false) as MeshInstance3D
+	assert_not_null(desk, "TransitVehicle besitzt CabDesk")
+	assert_gt(desk.visibility_range_end, 10.0, "Transit-Innenraum nutzt Distanz-Culling")
+	assert_not_null(tv._headlight_mat, "TransitVehicle haelt dynamisches Scheinwerfer-Material")
+	var saved_t: float = GameState.game_time
+	GameState.game_time = GameState.DAY_LENGTH * 0.5
+	tv._step_transit_motion(0.016)
+	var day_hl: float = tv._headlight_mat.emission_energy_multiplier
+	GameState.game_time = 0.0
+	tv._step_transit_motion(0.016)
+	var night_hl: float = tv._headlight_mat.emission_energy_multiplier
+	GameState.game_time = saved_t
+	assert_gt(night_hl, day_hl, "TransitVehicle-Scheinwerfer leuchten nachts staerker als tagsueber")
+
+
+
 
 
 

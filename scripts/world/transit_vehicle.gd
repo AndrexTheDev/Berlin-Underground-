@@ -60,6 +60,7 @@ var _exterior_model: Node3D = null
 var _rng := RandomNumberGenerator.new()
 var _announce_cooldown: float = 0.0
 var _taillight_mat: StandardMaterial3D = null
+var _headlight_mat: StandardMaterial3D = null
 
 static var _shared_mats: Dictionary = {}
 static var _glb_cache: Dictionary = {}
@@ -201,12 +202,14 @@ func _build_vehicle_mesh() -> void:
 	var num_rows: int = clampi(int(l / 2.6), 3, 8)
 	for ri: int in num_rows:
 		var sz: float = -l * 0.36 + float(ri) * (l * 0.68 / float(num_rows))
-		_add_box("SeatL_%d" % ri, Vector3(0.75, 0.56, 0.55), Vector3(-w * 0.27, 0.82, sz), seat_mat)
-		_add_box("SeatR_%d" % ri, Vector3(0.75, 0.56, 0.55), Vector3(w * 0.25, 0.82, sz), seat_mat)
+		var sl := _add_box("SeatL_%d" % ri, Vector3(0.75, 0.56, 0.55), Vector3(-w * 0.27, 0.82, sz), seat_mat)
+		var sr := _add_box("SeatR_%d" % ri, Vector3(0.75, 0.56, 0.55), Vector3(w * 0.25, 0.82, sz), seat_mat)
+		sl.visibility_range_end = 75.0
+		sr.visibility_range_end = 75.0
 	_build_transit_interior(w, h, l, seat_mat, stripe_mat, glass_mat)
 
 	# Scheinwerfer, Ruecklichter + LED-Linienanzeige
-	var head_m: StandardMaterial3D = _mat("tv_headlight", Color(1.0, 0.94, 0.78), 0.2, 0.1, 1.0, true)
+	_headlight_mat = _mat("tv_headlight", Color(1.0, 0.94, 0.78), 0.2, 0.1, 1.0, true).duplicate() as StandardMaterial3D
 	_taillight_mat = StandardMaterial3D.new()
 	_taillight_mat.albedo_color = Color(0.72, 0.06, 0.06)
 	_taillight_mat.roughness = 0.25
@@ -215,7 +218,7 @@ func _build_vehicle_mesh() -> void:
 	_taillight_mat.emission_energy_multiplier = 2.6
 	for sx: float in [-w * 0.34, w * 0.34]:
 		_add_box("HeadL_%d" % int(signf(sx)), Vector3(0.32, 0.18, 0.08),
-			Vector3(sx, 0.82, -l * 0.5 - 0.01), head_m)
+			Vector3(sx, 0.82, -l * 0.5 - 0.01), _headlight_mat)
 		_add_box("TailL_%d" % int(signf(sx)), Vector3(0.32, 0.18, 0.08),
 			Vector3(sx, 0.82, l * 0.5 + 0.01), _taillight_mat)
 	var dest := Label3D.new()
@@ -224,6 +227,7 @@ func _build_vehicle_mesh() -> void:
 	dest.position = Vector3(0.0, h - 0.42, -l * 0.5 - 0.04)
 	dest.font_size = 38
 	dest.pixel_size = 0.008
+	dest.visibility_range_end = 36.0
 	dest.modulate = Color(1.0, 0.84, 0.24)
 	dest.no_depth_test = false
 	add_child(dest)
@@ -236,6 +240,7 @@ func _build_vehicle_mesh() -> void:
 	dest_side.rotation.y = PI * 0.5
 	dest_side.font_size = 30
 	dest_side.pixel_size = 0.007
+	dest_side.visibility_range_end = 36.0
 	dest_side.modulate = Color(1.0, 0.84, 0.24)
 	add_child(dest_side)
 	_dest_labels.append(dest_side)
@@ -287,6 +292,7 @@ func _add_transit_glass(gname: String, size_xy: Vector2, pos: Vector3, rot: Vect
 	gp.name = gname
 	gp.position = pos
 	gp.rotation = rot
+	gp.pane_visibility_range_end = 110.0
 	gp.setup_pane(size_xy, true, Color(0.42, 0.62, 0.72, 0.32), 45.0, self)
 	add_child(gp)
 	_glass_panes.append(gp)
@@ -380,6 +386,9 @@ func _build_transit_interior(w: float, h: float, l: float,
 				Vector3(0.04, h - 0.72, 0.04), Vector3(sx, h * 0.50, pz), pole_mat)
 	_add_box_to(_interior_root, "CeilingLightStrip", Vector3(0.18, 0.04, l * 0.82),
 		Vector3(0.0, h - 0.26, 0.0), lamp_mat)
+	for mi: MeshInstance3D in _interior_root.find_children("*", "MeshInstance3D", true, false):
+		mi.visibility_range_end = 70.0
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func get_driver_head_local_pos() -> Vector3:
@@ -413,6 +422,7 @@ func _build_exterior_glb(w: float, h: float, l: float, main_col: Color, _stripe_
 		inst.name = "ExteriorGLB"
 		for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_end = 280.0
 		add_child(inst)
 		_exterior_model = inst
 		return true
@@ -484,6 +494,7 @@ func _build_exterior_glb(w: float, h: float, l: float, main_col: Color, _stripe_
 			cinst.rotation.y = PI
 		for mi: MeshInstance3D in cinst.find_children("*", "MeshInstance3D", true, false):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_end = 280.0
 			if mi.mesh != null:
 				for s: int in mi.mesh.get_surface_count():
 					var mat: Material = mi.get_active_material(s)
@@ -518,6 +529,8 @@ func _build_passengers() -> void:
 			guest.scale = Vector3(0.85, 0.65, 0.85)
 			for mi: MeshInstance3D in guest.find_children("*", "MeshInstance3D", true, false):
 				mi.material_override = pass_mat
+				mi.visibility_range_end = 75.0
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			root.add_child(guest)
 		var sx: float = -body_size.x * 0.27 if i % 2 == 0 else body_size.x * 0.25
 		var sz: float = -body_size.z * 0.28 + float(i) * 1.9
@@ -534,11 +547,16 @@ func _snap_to_initial_pose() -> void:
 	var pa: Vector3 = a.get("pos", Vector3.ZERO) as Vector3
 	var pb: Vector3 = b.get("pos", Vector3.ZERO) as Vector3
 	var pos: Vector3 = pa.lerp(pb, clampf(segment_t, 0.0, 1.0))
-	global_position = pos
 	var d: Vector3 = pb - pa
 	d.y = 0.0
-	if d.length_squared() > 0.05:
-		look_at(pos + d.normalized(), Vector3.UP)
+	if is_inside_tree():
+		global_position = pos
+		if d.length_squared() > 0.05:
+			look_at(pos + d.normalized(), Vector3.UP)
+	else:
+		position = pos
+		if d.length_squared() > 0.05:
+			transform = Transform3D(Basis.looking_at(d.normalized(), Vector3.UP), pos)
 	_update_dest_signs()
 
 
@@ -565,6 +583,8 @@ func _physics_process(delta: float) -> void:
 
 
 func _step_transit_motion(delta: float) -> void:
+	if _headlight_mat != null:
+		_headlight_mat.emission_energy_multiplier = lerpf(0.65, 2.8, GameState.night_factor())
 	if doors_open:
 		current_speed = move_toward(current_speed, 0.0, decel_rate * 2.0 * delta)
 		dwell_timer -= delta

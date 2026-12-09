@@ -276,18 +276,16 @@ func _build_glass_shelter(post_pos: Vector3, line_tag: String, stop_idx: int) ->
 	var gp_back := DestructibleGlassPane.new()
 	gp_back.name = "ShelterGlassBack"
 	gp_back.position = Vector3(0.0, 1.22, -0.65)
+	gp_back.pane_visibility_range_end = 115.0
 	gp_back.setup_pane(Vector2(2.82, 2.18), false, Color(0.56, 0.78, 0.88, 0.26), 34.0)
-	for mi: MeshInstance3D in gp_back.find_children("*", "MeshInstance3D", true, false):
-		mi.visibility_range_end = 115.0
 	shelter.add_child(gp_back)
 
 	var gp_side := DestructibleGlassPane.new()
 	gp_side.name = "ShelterGlassSide"
 	gp_side.position = Vector3(1.45, 1.22, -0.05)
 	gp_side.rotation.y = PI * 0.5
+	gp_side.pane_visibility_range_end = 115.0
 	gp_side.setup_pane(Vector2(1.12, 2.18), false, Color(0.56, 0.78, 0.88, 0.26), 34.0)
-	for mi: MeshInstance3D in gp_side.find_children("*", "MeshInstance3D", true, false):
-		mi.visibility_range_end = 115.0
 	shelter.add_child(gp_side)
 
 	const DAISY_PATH: String = "res://assets/textures/shared/signs/bvg_daisy_display.png"

@@ -378,9 +378,8 @@ func _add_facade_sign(body: Node3D, entry: Dictionary, height: float) -> void:
 			var win := DestructibleGlassPane.new()
 			win.name = "ShopWindow_%s" % ("L" if side < 0.0 else "R")
 			win.position = Vector3(side * maxf(front_w * 0.29, 2.0), 1.48, 0.14)
+			win.pane_visibility_range_end = 115.0
 			win.setup_pane(Vector2(1.55, 1.45), false, Color(0.52, 0.76, 0.88, 0.28), 38.0)
-			for mi: MeshInstance3D in win.find_children("*", "MeshInstance3D", true, false):
-				mi.visibility_range_end = 115.0
 			body.add_child(win)
 
 
