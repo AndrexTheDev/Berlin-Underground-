@@ -197,10 +197,50 @@ func test_interior_builder_ohne_reserve_konflikte_und_alle_glbs_vorhanden() -> v
 	var containers: Array = ib.find_children("*", "LootContainer", true, false)
 	assert_eq(containers.size(), ib.entries.size(), "Jeder Innenraum hat einen LootContainer")
 
+	var safehouse_entry: Dictionary = {}
+	for entry: Dictionary in ib.entries:
+		if String(entry.get("kind", "")) == "safehouse":
+			safehouse_entry = entry
+			break
+	assert_false(safehouse_entry.is_empty(), "Safehouse-Katalogeintrag vorhanden")
+	var safehouse_node: Node3D = ib.active_nodes[String(safehouse_entry["id"])] as Node3D
+	var stash: LootContainer = null
+	for candidate: Node in safehouse_node.find_children("*", "LootContainer", true, false):
+		var candidate_container: LootContainer = candidate as LootContainer
+		if candidate_container.container_id == "%s_stash" % String(safehouse_entry["id"]):
+			stash = candidate_container
+			break
+	assert_not_null(stash, "Safehouse platziert persistenten Stash-Container")
+	assert_true(stash.loot_inventory == GameState.stash_inventory,
+		"Safehouse-Stash bleibt an das persistierte GameState-Inventar gebunden")
+
 	var first_body: StaticBody3D = ib.active_nodes[String(ib.entries[0]["id"])].get_node_or_null(NodePath("Shell")) as StaticBody3D
 	assert_not_null(first_body, "Innenraum hat Shell-StaticBody")
 	var shape_cnt: int = first_body.find_children("*", "CollisionShape3D", false, false).size()
 	assert_gt(shape_cnt, 6, "Innenraum-Moebel erzeugen eigene CollisionShapes (%d Shapes)" % shape_cnt)
+
+
+func test_interior_workbench_callback_reaches_the_station() -> void:
+	var activated: Array[String] = []
+	var ib := InteriorBuilder.new()
+	ib.workbench_interact_cb = func(_who: Node) -> void:
+		activated.append("workbench")
+	add_child_autofree(ib)
+
+	var workshop_entry: Dictionary = {}
+	for entry: Dictionary in ib.entries:
+		if String(entry.get("id", "")) == "int_alex_werkstatt":
+			workshop_entry = entry
+			break
+	assert_false(workshop_entry.is_empty(), "Werkstatt-Katalogeintrag vorhanden")
+	ib.update_streaming(ib.resolved_positions["int_alex_werkstatt"] as Vector3)
+	var workshop: Node3D = ib.active_nodes["int_alex_werkstatt"] as Node3D
+	var station: Node = workshop.find_child("InteriorWorkbench", true, false)
+	assert_not_null(station, "Werkbankstation im Werkstatt-Innenraum gebaut")
+	var callback: Callable = station.get_meta(&"on_interact") as Callable
+	assert_true(callback.is_valid(), "Werkbankstation traegt den Interaction-Callback")
+	callback.call(null)
+	assert_eq(activated, ["workbench"], "Werkbank-Callback erreicht den Aufrufer")
 
 
 func test_behaelter_zustand_ueberlebt_streaming_und_save_roundtrip() -> void:
