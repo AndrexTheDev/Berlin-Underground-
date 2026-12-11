@@ -100,6 +100,19 @@ func test_npc_behavior_and_prop_helper_transitions() -> void:
 	assert_eq(npc.active_action, "run_panic", "Panik schaltet auf Panik-Laufanimation")
 
 
+func test_cutscene_catalog_presets_are_complete() -> void:
+	var anchor_pos := Vector3(17.0, 0.0, -42.0)
+	var ids: Array[String] = CutsceneDirector.list_cutscenes()
+	assert_gte(ids.size(), 5, "Der Katalog enthält fünf bekannte Presets")
+	for cutscene_id: String in ids:
+		var preset: Dictionary = CutsceneCatalog.build_preset(cutscene_id, anchor_pos)
+		assert_eq(String(preset.get("id", "")), cutscene_id)
+		assert_eq(preset.get("anchor", Vector3.INF), anchor_pos)
+		assert_gt((preset.get("camera_shots", []) as Array).size(), 0)
+		assert_gt((preset.get("events", []) as Array).size(), 0)
+	assert_true(CutsceneCatalog.build_preset("missing_preset", anchor_pos).is_empty())
+
+
 func test_cutscene_director_plays_locks_player_and_restores_control() -> void:
 	var world := Node3D.new()
 	add_child_autofree(world)
