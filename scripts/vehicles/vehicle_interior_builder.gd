@@ -9,28 +9,12 @@ extends Node3D
 ## auf `CULL_BACK`, sodass die Motorhaube und Strasse frei sichtbar bleiben,
 ## waehrend dieses Innenraum-Cockpit den kompletten Fahrerraum bildet.
 
-const CAR_WINDOW_TINT := Color(0.56, 0.76, 0.86, 0.22)
-const COCKPIT_DIR := "res://assets/vehicles/cockpit/"
-
-static var _cockpit_cache: Dictionary = {}
+const VehicleInteriorCatalog := preload("res://scripts/vehicles/vehicle_interior_catalog.gd")
+const VehicleInteriorParts := preload("res://scripts/vehicles/vehicle_interior_parts.gd")
 
 
 static func _load_cockpit_glb(fname: String) -> Node3D:
-	var path: String = COCKPIT_DIR + fname
-	if not ResourceLoader.exists(path):
-		return null
-	var ps: PackedScene = _cockpit_cache.get(path) as PackedScene
-	if ps == null:
-		ps = load(path) as PackedScene
-		if ps != null:
-			_cockpit_cache[path] = ps
-	if ps == null:
-		return null
-	var inst: Node3D = ps.instantiate() as Node3D
-	if inst != null:
-		for mi: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return inst
+	return VehicleInteriorCatalog.load_cockpit_glb(fname)
 
 var vehicle: RigidBody3D = null
 var skin: StringName = &"civilian"
@@ -154,159 +138,14 @@ func get_steering_world_center() -> Vector3:
 
 
 func _spec_for_skin(s: StringName) -> Dictionary:
-	match s:
-		&"motorcycle":
-			return {
-				"head": Vector3(0.0, 0.88, 0.14),
-				"wheel": Vector3(0.0, 0.56, -0.34),
-				"dash_z": -0.44,
-				"dash_y": 0.48,
-				"width": 0.72,
-				"trim": Color(0.14, 0.15, 0.17),
-				"accent": Color(0.82, 0.22, 0.18),
-				"has_roof": false,
-			}
-		&"race":
-			return {
-				"head": Vector3(0.0, 0.58, 0.16),
-				"wheel": Vector3(0.0, 0.34, -0.22),
-				"dash_z": -0.34,
-				"dash_y": 0.30,
-				"width": 1.05,
-				"cab_top": 0.74,
-				"wind_z": -0.40,
-				"rear_z": 0.48,
-				"trim": Color(0.10, 0.10, 0.12),
-				"accent": Color(0.95, 0.22, 0.14),
-				"has_roof": false,
-				"center_seat": true,
-			}
-		&"truck", &"delivery", &"delivery_flat", &"garbage", &"firetruck", &"loader", &"truck_green", &"truck_red":
-			var forward_cab: float = -0.36 if s in [&"delivery", &"garbage", &"firetruck"] else -0.18
-			return {
-				"head": Vector3(-0.38, 0.96, forward_cab + 0.14),
-				"wheel": Vector3(-0.38, 0.58, forward_cab - 0.28),
-				"dash_z": forward_cab - 0.42,
-				"dash_y": 0.54,
-				"width": 1.56,
-				"cab_top": 1.24,
-				"wind_z": forward_cab - 0.52,
-				"rear_z": forward_cab + 0.52,
-				"trim": Color(0.14, 0.15, 0.16),
-				"accent": Color(0.92, 0.56, 0.14),
-				"has_roof": true,
-				"heavy": true,
-			}
-		&"bvg", &"van", &"ambulance":
-			return {
-				"head": Vector3(-0.36, 0.88, -0.14),
-				"wheel": Vector3(-0.36, 0.52, -0.52),
-				"dash_z": -0.66,
-				"dash_y": 0.48,
-				"width": 1.54,
-				"cab_top": 1.16,
-				"wind_z": -0.76,
-				"rear_z": 0.78,
-				"trim": Color(0.16, 0.17, 0.19),
-				"accent": Color(0.96, 0.78, 0.12) if s == &"bvg" else Color(0.90, 0.24, 0.20),
-				"has_roof": true,
-			}
-		&"suv", &"luxury_suv":
-			return {
-				"head": Vector3(-0.35, 0.80, 0.06),
-				"wheel": Vector3(-0.35, 0.46, -0.32),
-				"dash_z": -0.48,
-				"dash_y": 0.42,
-				"width": 1.50,
-				"cab_top": 1.06,
-				"wind_z": -0.58,
-				"rear_z": 0.74,
-				"trim": Color(0.16, 0.12, 0.10) if s == &"luxury_suv" else Color(0.14, 0.15, 0.17),
-				"accent": Color(0.76, 0.58, 0.30) if s == &"luxury_suv" else Color(0.28, 0.66, 0.94),
-				"has_roof": true,
-			}
-		_:
-			var ac := Color(0.28, 0.66, 0.94)
-			var tr := Color(0.12, 0.13, 0.15)
-			if s == &"taxi":
-				ac = Color(0.92, 0.80, 0.24)
-				tr = Color(0.20, 0.18, 0.15)
-			elif s == &"police":
-				ac = Color(0.22, 0.54, 1.0)
-			elif s == &"sports" or s == &"hatchback":
-				ac = Color(0.95, 0.24, 0.18)
-			return {
-				"head": Vector3(-0.34, 0.72, 0.08),
-				"wheel": Vector3(-0.34, 0.42, -0.30),
-				"dash_z": -0.44,
-				"dash_y": 0.36,
-				"width": 1.44,
-				"cab_top": 0.96,
-				"wind_z": -0.52,
-				"rear_z": 0.66,
-				"trim": tr,
-				"accent": ac,
-				"has_roof": true,
-			}
-
-
-func _mat(col: Color, rough: float = 0.75, metal: float = 0.08,
-		emit: bool = false, emit_e: float = 1.2) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = col
-	m.roughness = rough
-	m.metallic = metal
-	if emit:
-		m.emission_enabled = true
-		m.emission = col
-		m.emission_energy_multiplier = emit_e
-	return m
-
-
-func _box_part(parent: Node3D, p_name: String, sz: Vector3, pos: Vector3,
-		mat: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.name = p_name
-	var glb_path := "res://assets/models/generated/vehicles/cockpit_pillar_trim.glb"
-	if p_name.begins_with("Dashboard") or p_name == "CenterConsole":
-		glb_path = "res://assets/models/generated/vehicles/cockpit_dashboard_shell.glb"
-	elif p_name.ends_with("PedalPad"):
-		glb_path = "res://assets/models/generated/vehicles/cockpit_pedal_pad.glb"
-	elif p_name.begins_with("PoliceMDT") or p_name.begins_with("Taxameter") \
-			or p_name.begins_with("Emergency") or p_name.begins_with("Radio") \
-			or p_name == "SirenControlBar":
-		glb_path = "res://assets/models/generated/vehicles/cockpit_specialty_console.glb"
-	mi.mesh = SharedMaterials.load_glb_array_mesh(glb_path, "", Vector3.ONE, false, false, true)
-	mi.scale = sz
-	mi.position = pos
-	mi.rotation = rot
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mi)
-	return mi
-
-
-func _cyl_part(parent: Node3D, p_name: String, r: float, h: float, pos: Vector3,
-		mat: Material, rot: Vector3 = Vector3.ZERO) -> MeshInstance3D:
-	var mi := MeshInstance3D.new()
-	mi.name = p_name
-	mi.mesh = SharedMaterials.load_glb_array_mesh(
-		"res://assets/models/generated/roads/ubahn_tunnel_tube.glb",
-		"", Vector3.ONE, false, false, true)
-	mi.scale = Vector3(r, h, r)
-	mi.position = pos
-	mi.rotation = rot
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(mi)
-	return mi
+	return VehicleInteriorCatalog.spec_for_skin(s)
 
 
 func _build_motorcycle_cockpit(spec: Dictionary) -> void:
-	var chrome := _mat(Color(0.76, 0.78, 0.82), 0.25, 0.85)
-	var rubber := _mat(Color(0.08, 0.08, 0.09), 0.88, 0.05)
-	var dash_m := _mat(spec["trim"] as Color, 0.65, 0.2)
-	var accent := _mat(spec["accent"] as Color, 0.35, 0.3, true, 1.3)
+	var chrome := VehicleInteriorParts.create_material(Color(0.76, 0.78, 0.82), 0.25, 0.85)
+	var rubber := VehicleInteriorParts.create_material(Color(0.08, 0.08, 0.09), 0.88, 0.05)
+	var dash_m := VehicleInteriorParts.create_material(spec["trim"] as Color, 0.65, 0.2)
+	var accent := VehicleInteriorParts.create_material(spec["accent"] as Color, 0.35, 0.3, true, 1.3)
 
 	_steering_pivot = Node3D.new()
 	_steering_pivot.name = "HandlebarPivot"
@@ -318,14 +157,14 @@ func _build_motorcycle_cockpit(spec: Dictionary) -> void:
 		_steering_pivot.add_child(hb_glb)
 	else:
 		# Gabelbruecke & Lenkerstange (Fallback)
-		_box_part(_steering_pivot, "TripleClamp", Vector3(0.24, 0.04, 0.08), Vector3(0, 0.0, 0), chrome)
-		_cyl_part(_steering_pivot, "HandlebarBar", 0.018, 0.66, Vector3(0, 0.04, 0.02), chrome, Vector3(0, 0, PI * 0.5))
+		VehicleInteriorParts.add_box_part(_steering_pivot, "TripleClamp", Vector3(0.24, 0.04, 0.08), Vector3(0, 0.0, 0), chrome)
+		VehicleInteriorParts.add_cylinder_part(_steering_pivot, "HandlebarBar", 0.018, 0.66, Vector3(0, 0.04, 0.02), chrome, Vector3(0, 0, PI * 0.5))
 		for sx: float in [-0.28, 0.28]:
-			_cyl_part(_steering_pivot, "Grip_%d" % int(signf(sx)), 0.024, 0.14, Vector3(sx, 0.04, 0.02), rubber, Vector3(0, 0, PI * 0.5))
-			_box_part(_steering_pivot, "BrakeLever_%d" % int(signf(sx)), Vector3(0.11, 0.012, 0.02), Vector3(sx * 0.82, 0.03, -0.03), chrome)
-			_cyl_part(_steering_pivot, "MirrorArm_%d" % int(signf(sx)), 0.008, 0.14, Vector3(sx * 0.76, 0.12, 0.0), chrome)
-			_box_part(_steering_pivot, "MirrorHead_%d" % int(signf(sx)), Vector3(0.11, 0.06, 0.02), Vector3(sx * 0.84, 0.19, 0.0), dash_m)
-			_box_part(_steering_pivot, "MirrorGlass_%d" % int(signf(sx)), Vector3(0.095, 0.045, 0.005), Vector3(sx * 0.84, 0.19, 0.012), chrome)
+			VehicleInteriorParts.add_cylinder_part(_steering_pivot, "Grip_%d" % int(signf(sx)), 0.024, 0.14, Vector3(sx, 0.04, 0.02), rubber, Vector3(0, 0, PI * 0.5))
+			VehicleInteriorParts.add_box_part(_steering_pivot, "BrakeLever_%d" % int(signf(sx)), Vector3(0.11, 0.012, 0.02), Vector3(sx * 0.82, 0.03, -0.03), chrome)
+			VehicleInteriorParts.add_cylinder_part(_steering_pivot, "MirrorArm_%d" % int(signf(sx)), 0.008, 0.14, Vector3(sx * 0.76, 0.12, 0.0), chrome)
+			VehicleInteriorParts.add_box_part(_steering_pivot, "MirrorHead_%d" % int(signf(sx)), Vector3(0.11, 0.06, 0.02), Vector3(sx * 0.84, 0.19, 0.0), dash_m)
+			VehicleInteriorParts.add_box_part(_steering_pivot, "MirrorGlass_%d" % int(signf(sx)), Vector3(0.095, 0.045, 0.005), Vector3(sx * 0.84, 0.19, 0.012), chrome)
 
 	# Runder Tacho direkt ueber der Gabelbruecke
 	_build_gauge_pod(_steering_pivot, Vector3(0, 0.06, -0.07), true)
@@ -339,7 +178,7 @@ func _build_motorcycle_cockpit(spec: Dictionary) -> void:
 	tank_cap.material_override = chrome
 	tank_cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(tank_cap)
-	_box_part(self, "DisplayLED", Vector3(0.04, 0.012, 0.012), Vector3(0, 0.58, -0.40), accent)
+	VehicleInteriorParts.add_box_part(self, "DisplayLED", Vector3(0.04, 0.012, 0.012), Vector3(0, 0.58, -0.40), accent)
 
 
 func _build_cabin_interior(spec: Dictionary) -> void:
@@ -351,29 +190,29 @@ func _build_cabin_interior(spec: Dictionary) -> void:
 	var cab_top: float = float(spec["cab_top"])
 	var center_seat: bool = bool(spec.get("center_seat", false))
 
-	var trim_m := _mat(spec["trim"] as Color, 0.78, 0.08)
-	var dark_m := _mat(Color(0.07, 0.08, 0.09), 0.85, 0.05)
-	var seat_m := _mat((spec["trim"] as Color).lightened(0.08), 0.82, 0.04)
-	var metal_m := _mat(Color(0.62, 0.65, 0.70), 0.30, 0.78)
-	var accent_m := _mat(spec["accent"] as Color, 0.32, 0.25, true, 1.1)
+	var trim_m := VehicleInteriorParts.create_material(spec["trim"] as Color, 0.78, 0.08)
+	var dark_m := VehicleInteriorParts.create_material(Color(0.07, 0.08, 0.09), 0.85, 0.05)
+	var seat_m := VehicleInteriorParts.create_material((spec["trim"] as Color).lightened(0.08), 0.82, 0.04)
+	var metal_m := VehicleInteriorParts.create_material(Color(0.62, 0.65, 0.70), 0.30, 0.78)
+	var accent_m := VehicleInteriorParts.create_material(spec["accent"] as Color, 0.32, 0.25, true, 1.1)
 
 	# Bodenplatte & Armaturenbrett
-	_box_part(self, "CabinFloor", Vector3(w * 0.92, 0.05, rear_z - wind_z + 0.12),
+	VehicleInteriorParts.add_box_part(self, "CabinFloor", Vector3(w * 0.92, 0.05, rear_z - wind_z + 0.12),
 		Vector3(0, 0.05, (wind_z + rear_z) * 0.5), dark_m)
-	_box_part(self, "DashboardMain", Vector3(w * 0.92, 0.24, 0.28),
+	VehicleInteriorParts.add_box_part(self, "DashboardMain", Vector3(w * 0.92, 0.24, 0.28),
 		Vector3(0, dash_y, dash_z), trim_m)
-	_box_part(self, "DashboardUpperHood", Vector3(w * 0.92, 0.05, 0.30),
+	VehicleInteriorParts.add_box_part(self, "DashboardUpperHood", Vector3(w * 0.92, 0.05, 0.30),
 		Vector3(0, dash_y + 0.13, dash_z - 0.02), dark_m)
-	_box_part(self, "CenterConsole", Vector3(0.24, 0.22, 0.62),
+	VehicleInteriorParts.add_box_part(self, "CenterConsole", Vector3(0.24, 0.22, 0.62),
 		Vector3(0, dash_y - 0.16, dash_z + 0.36), trim_m)
 	var shifter_glb: Node3D = _load_cockpit_glb("gear_shifter.glb")
 	if shifter_glb != null:
 		shifter_glb.position = Vector3(0.02, dash_y - 0.06, dash_z + 0.34)
 		add_child(shifter_glb)
 	else:
-		_box_part(self, "GearShifter", Vector3(0.035, 0.16, 0.035),
+		VehicleInteriorParts.add_box_part(self, "GearShifter", Vector3(0.035, 0.16, 0.035),
 			Vector3(0.02, dash_y - 0.02, dash_z + 0.34), metal_m, Vector3(0.15, 0, 0))
-		_box_part(self, "ShifterKnob", Vector3(0.055, 0.055, 0.055),
+		VehicleInteriorParts.add_box_part(self, "ShifterKnob", Vector3(0.055, 0.055, 0.055),
 			Vector3(0.02, dash_y + 0.06, dash_z + 0.32), dark_m)
 
 	# Tacho & Drehzahlmesser hinter dem Lenkrad
@@ -381,7 +220,7 @@ func _build_cabin_interior(spec: Dictionary) -> void:
 	_build_gauge_pod(self, Vector3(driver_x, dash_y + 0.09, dash_z + 0.145), false)
 
 	# Lenksaeule & mitdrehendes Lenkrad
-	_cyl_part(self, "SteeringColumn", 0.032, 0.20,
+	VehicleInteriorParts.add_cylinder_part(self, "SteeringColumn", 0.032, 0.20,
 		wheel_pivot_local + Vector3(0, -0.02, -0.10), dark_m, Vector3(deg_to_rad(68.0), 0, 0))
 	_steering_pivot = Node3D.new()
 	_steering_pivot.name = "SteeringWheelPivot"
@@ -394,11 +233,11 @@ func _build_cabin_interior(spec: Dictionary) -> void:
 	_gas_pedal = Node3D.new()
 	_gas_pedal.position = Vector3(driver_x + 0.08, 0.12, dash_z + 0.08)
 	add_child(_gas_pedal)
-	_box_part(_gas_pedal, "GasPedalPad", Vector3(0.05, 0.11, 0.02), Vector3(0, 0.04, 0), metal_m)
+	VehicleInteriorParts.add_box_part(_gas_pedal, "GasPedalPad", Vector3(0.05, 0.11, 0.02), Vector3(0, 0.04, 0), metal_m)
 	_brake_pedal = Node3D.new()
 	_brake_pedal.position = Vector3(driver_x - 0.05, 0.12, dash_z + 0.08)
 	add_child(_brake_pedal)
-	_box_part(_brake_pedal, "BrakePedalPad", Vector3(0.08, 0.09, 0.02), Vector3(0, 0.04, 0), dark_m)
+	VehicleInteriorParts.add_box_part(_brake_pedal, "BrakePedalPad", Vector3(0.08, 0.09, 0.02), Vector3(0, 0.04, 0), dark_m)
 
 	# Sitze (Fahrer + Beifahrer)
 	var seat_xs: Array[float] = [0.0]
@@ -413,19 +252,19 @@ func _build_cabin_interior(spec: Dictionary) -> void:
 			seat_glb.position = Vector3(sx, 0.18, sz)
 			add_child(seat_glb)
 		else:
-			_box_part(self, "SeatCushion_%d" % s_idx, Vector3(0.46, 0.10, 0.46), Vector3(sx, 0.24, sz - 0.10), seat_m)
-			_box_part(self, "SeatBack_%d" % s_idx, Vector3(0.44, 0.48, 0.10),
+			VehicleInteriorParts.add_box_part(self, "SeatCushion_%d" % s_idx, Vector3(0.46, 0.10, 0.46), Vector3(sx, 0.24, sz - 0.10), seat_m)
+			VehicleInteriorParts.add_box_part(self, "SeatBack_%d" % s_idx, Vector3(0.44, 0.48, 0.10),
 				Vector3(sx, 0.50, sz + 0.14), seat_m, Vector3(deg_to_rad(-10.0), 0, 0))
-		var hr := _box_part(self, "Headrest_%d" % s_idx, Vector3(0.22, 0.16, 0.09),
+		var hr := VehicleInteriorParts.add_box_part(self, "Headrest_%d" % s_idx, Vector3(0.22, 0.16, 0.09),
 			Vector3(sx, 0.82, sz + 0.18), seat_m)
 		if s_idx == 0:
 			_driver_headrest = hr
 
 	# Tueroberkanten / Armlehnen
 	for side: float in [-1.0, 1.0]:
-		_box_part(self, "DoorPanel_%d" % int(side), Vector3(0.07, 0.34, rear_z - wind_z - 0.15),
+		VehicleInteriorParts.add_box_part(self, "DoorPanel_%d" % int(side), Vector3(0.07, 0.34, rear_z - wind_z - 0.15),
 			Vector3(side * (w * 0.46), dash_y - 0.02, (wind_z + rear_z) * 0.5), trim_m)
-		_box_part(self, "DoorArmrest_%d" % int(side), Vector3(0.09, 0.05, 0.48),
+		VehicleInteriorParts.add_box_part(self, "DoorArmrest_%d" % int(side), Vector3(0.09, 0.05, 0.48),
 			Vector3(side * (w * 0.42), dash_y - 0.06, driver_head_local.z - 0.08), dark_m)
 
 	# A-Saeulen, Dachhimmel, Sonnenblenden & Rueckspiegel
@@ -434,35 +273,35 @@ func _build_cabin_interior(spec: Dictionary) -> void:
 		var wind_h: float = cab_top - (dash_y + 0.12)
 		var tilt: float = atan2(wind_mid_z - dash_z, maxf(wind_h, 0.2))
 		for side: float in [-1.0, 1.0]:
-			_box_part(self, "APillar_%d" % int(side), Vector3(0.055, wind_h + 0.06, 0.06),
+			VehicleInteriorParts.add_box_part(self, "APillar_%d" % int(side), Vector3(0.055, wind_h + 0.06, 0.06),
 				Vector3(side * (w * 0.45), dash_y + 0.12 + wind_h * 0.5, wind_mid_z),
 				trim_m, Vector3(-tilt * 0.55, 0, 0))
-			_box_part(self, "BPillar_%d" % int(side), Vector3(0.06, wind_h + 0.22, 0.08),
+			VehicleInteriorParts.add_box_part(self, "BPillar_%d" % int(side), Vector3(0.06, wind_h + 0.22, 0.08),
 				Vector3(side * (w * 0.46), dash_y + wind_h * 0.5, driver_head_local.z + 0.24), trim_m)
-		_box_part(self, "WindshieldHeader", Vector3(w * 0.90, 0.06, 0.10),
+		VehicleInteriorParts.add_box_part(self, "WindshieldHeader", Vector3(w * 0.90, 0.06, 0.10),
 			Vector3(0, cab_top - 0.03, wind_mid_z + 0.12), trim_m)
-		_box_part(self, "RoofLiner", Vector3(w * 0.88, 0.04, rear_z - wind_mid_z),
+		VehicleInteriorParts.add_box_part(self, "RoofLiner", Vector3(w * 0.88, 0.04, rear_z - wind_mid_z),
 			Vector3(0, cab_top - 0.01, (wind_mid_z + rear_z) * 0.5), trim_m)
 		# Sonnenblende & Rueckspiegel
-		_box_part(self, "SunVisorDriver", Vector3(0.36, 0.10, 0.02),
+		VehicleInteriorParts.add_box_part(self, "SunVisorDriver", Vector3(0.36, 0.10, 0.02),
 			Vector3(driver_x, cab_top - 0.08, wind_mid_z + 0.18), dark_m, Vector3(0.28, 0, 0))
 		var mir_glb: Node3D = _load_cockpit_glb("rear_mirror.glb")
 		if mir_glb != null:
 			mir_glb.position = Vector3(0, cab_top - 0.12, wind_mid_z + 0.15)
 			add_child(mir_glb)
 		else:
-			_box_part(self, "RearviewMirrorMount", Vector3(0.03, 0.07, 0.03),
+			VehicleInteriorParts.add_box_part(self, "RearviewMirrorMount", Vector3(0.03, 0.07, 0.03),
 				Vector3(0, cab_top - 0.08, wind_mid_z + 0.14), dark_m)
-			_box_part(self, "RearviewMirrorBody", Vector3(0.22, 0.06, 0.025),
+			VehicleInteriorParts.add_box_part(self, "RearviewMirrorBody", Vector3(0.22, 0.06, 0.025),
 				Vector3(0, cab_top - 0.12, wind_mid_z + 0.15), dark_m)
-			_box_part(self, "RearviewMirrorGlass", Vector3(0.20, 0.048, 0.006),
+			VehicleInteriorParts.add_box_part(self, "RearviewMirrorGlass", Vector3(0.20, 0.048, 0.006),
 				Vector3(0, cab_top - 0.12, wind_mid_z + 0.165), metal_m)
 	elif skin == &"race":
 		# Offenes Cockpit: Ueberrollbuegel & Frontstrebe
 		for side: float in [-0.36, 0.36]:
-			_cyl_part(self, "RollHoop_%d" % int(signf(side)), 0.026, 0.52,
+			VehicleInteriorParts.add_cylinder_part(self, "RollHoop_%d" % int(signf(side)), 0.026, 0.52,
 				Vector3(side, 0.58, 0.36), accent_m)
-		_cyl_part(self, "RollTop", 0.026, 0.72, Vector3(0, 0.82, 0.36), accent_m, Vector3(0, 0, PI * 0.5))
+		VehicleInteriorParts.add_cylinder_part(self, "RollTop", 0.026, 0.72, Vector3(0, 0.82, 0.36), accent_m, Vector3(0, 0, PI * 0.5))
 
 	# Fahrzeug-spezifische Ausstattung (Polizei-MDT, Taxi-Taxameter, Sport-Navi)
 	_build_skin_specialty_equipment(spec, dark_m, metal_m, accent_m)
@@ -480,14 +319,14 @@ func _build_steering_wheel(pivot: Node3D, rim_m: Material, spoke_m: Material, ac
 	for i: int in range(segs):
 		var a: float = TAU * float(i) / float(segs)
 		var seg_len: float = TAU * r / float(segs) + 0.01
-		_box_part(pivot, "Rim_%d" % i, Vector3(seg_len, 0.028, 0.028),
+		VehicleInteriorParts.add_box_part(pivot, "Rim_%d" % i, Vector3(seg_len, 0.028, 0.028),
 			Vector3(cos(a) * r, sin(a) * r, 0.0), rim_m, Vector3(0, 0, a + PI * 0.5))
 	# Speichen & Nabe + Top-Markierung
-	_box_part(pivot, "WheelHub", Vector3(0.11, 0.09, 0.04), Vector3(0, 0, 0), rim_m)
-	_box_part(pivot, "SpokeL", Vector3(r * 0.9, 0.032, 0.02), Vector3(-r * 0.45, -0.01, 0), spoke_m)
-	_box_part(pivot, "SpokeR", Vector3(r * 0.9, 0.032, 0.02), Vector3(r * 0.45, -0.01, 0), spoke_m)
-	_box_part(pivot, "SpokeB", Vector3(0.036, r * 0.9, 0.02), Vector3(0, -r * 0.45, 0), spoke_m)
-	_box_part(pivot, "TopStripe", Vector3(0.032, 0.032, 0.032), Vector3(0, r, 0), accent_m)
+	VehicleInteriorParts.add_box_part(pivot, "WheelHub", Vector3(0.11, 0.09, 0.04), Vector3(0, 0, 0), rim_m)
+	VehicleInteriorParts.add_box_part(pivot, "SpokeL", Vector3(r * 0.9, 0.032, 0.02), Vector3(-r * 0.45, -0.01, 0), spoke_m)
+	VehicleInteriorParts.add_box_part(pivot, "SpokeR", Vector3(r * 0.9, 0.032, 0.02), Vector3(r * 0.45, -0.01, 0), spoke_m)
+	VehicleInteriorParts.add_box_part(pivot, "SpokeB", Vector3(0.036, r * 0.9, 0.02), Vector3(0, -r * 0.45, 0), spoke_m)
+	VehicleInteriorParts.add_box_part(pivot, "TopStripe", Vector3(0.032, 0.032, 0.032), Vector3(0, r, 0), accent_m)
 
 
 func _build_gauge_pod(parent: Node3D, pos: Vector3, single_pod: bool) -> void:
@@ -500,8 +339,8 @@ func _build_gauge_pod(parent: Node3D, pos: Vector3, single_pod: bool) -> void:
 		if dash_glb != null:
 			dash_glb.position = Vector3(0.0, -0.06, -0.068)
 			pod.add_child(dash_glb)
-	var bezel := _mat(Color(0.06, 0.07, 0.08), 0.6, 0.2)
-	var needle_m := _mat(Color(0.98, 0.28, 0.16), 0.3, 0.1, true, 1.8)
+	var bezel := VehicleInteriorParts.create_material(Color(0.06, 0.07, 0.08), 0.6, 0.2)
+	var needle_m := VehicleInteriorParts.create_material(Color(0.98, 0.28, 0.16), 0.3, 0.1, true, 1.8)
 	var dial_tex: Texture2D = ProceduralTextures.speedo_dial_tex(128, false)
 	var red_tex: Texture2D = ProceduralTextures.speedo_dial_tex(128, true)
 
@@ -558,26 +397,26 @@ func _build_skin_specialty_equipment(spec: Dictionary, dark_m: Material,
 	var dy: float = float(spec["dash_y"])
 	if skin == &"police":
 		# Polizei Berlin MDT Bordcomputer & Blaulicht-Konsole
-		_box_part(self, "PoliceMDTArm", Vector3(0.03, 0.18, 0.03), Vector3(0.10, dy + 0.12, dz + 0.14), metal_m)
-		_box_part(self, "PoliceMDTFrame", Vector3(0.24, 0.17, 0.02),
+		VehicleInteriorParts.add_box_part(self, "PoliceMDTArm", Vector3(0.03, 0.18, 0.03), Vector3(0.10, dy + 0.12, dz + 0.14), metal_m)
+		VehicleInteriorParts.add_box_part(self, "PoliceMDTFrame", Vector3(0.24, 0.17, 0.02),
 			Vector3(0.12, dy + 0.24, dz + 0.18), dark_m, Vector3(-0.18, -0.35, 0))
-		var scr_m := _mat(Color(0.14, 0.44, 0.88), 0.2, 0.1, true, 1.4)
-		_box_part(self, "PoliceMDTScreen", Vector3(0.21, 0.14, 0.006),
+		var scr_m := VehicleInteriorParts.create_material(Color(0.14, 0.44, 0.88), 0.2, 0.1, true, 1.4)
+		VehicleInteriorParts.add_box_part(self, "PoliceMDTScreen", Vector3(0.21, 0.14, 0.006),
 			Vector3(0.12, dy + 0.24, dz + 0.192), scr_m, Vector3(-0.18, -0.35, 0))
-		_box_part(self, "SirenControlBar", Vector3(0.18, 0.05, 0.06), Vector3(0.0, dy + 0.06, dz + 0.16), accent_m)
+		VehicleInteriorParts.add_box_part(self, "SirenControlBar", Vector3(0.18, 0.05, 0.06), Vector3(0.0, dy + 0.06, dz + 0.16), accent_m)
 	elif skin == &"taxi":
 		# Berliner Digital-Taxameter am Armaturenbrett
-		_box_part(self, "TaxameterBox", Vector3(0.16, 0.08, 0.05), Vector3(0.02, dy + 0.15, dz + 0.10), dark_m)
-		var tax_m := _mat(Color(0.24, 0.92, 0.36), 0.2, 0.1, true, 1.5)
-		_box_part(self, "TaxameterLED", Vector3(0.12, 0.045, 0.008), Vector3(0.02, dy + 0.15, dz + 0.128), tax_m)
+		VehicleInteriorParts.add_box_part(self, "TaxameterBox", Vector3(0.16, 0.08, 0.05), Vector3(0.02, dy + 0.15, dz + 0.10), dark_m)
+		var tax_m := VehicleInteriorParts.create_material(Color(0.24, 0.92, 0.36), 0.2, 0.1, true, 1.5)
+		VehicleInteriorParts.add_box_part(self, "TaxameterLED", Vector3(0.12, 0.045, 0.008), Vector3(0.02, dy + 0.15, dz + 0.128), tax_m)
 	elif skin in [&"ambulance", &"firetruck"]:
-		var em_m := _mat(Color(0.95, 0.25, 0.18), 0.2, 0.1, true, 1.4)
-		_box_part(self, "EmergencyConsole", Vector3(0.22, 0.12, 0.05), Vector3(0.04, dy + 0.12, dz + 0.15), dark_m)
-		_box_part(self, "EmergencyLED", Vector3(0.18, 0.06, 0.008), Vector3(0.04, dy + 0.12, dz + 0.178), em_m)
+		var em_m := VehicleInteriorParts.create_material(Color(0.95, 0.25, 0.18), 0.2, 0.1, true, 1.4)
+		VehicleInteriorParts.add_box_part(self, "EmergencyConsole", Vector3(0.22, 0.12, 0.05), Vector3(0.04, dy + 0.12, dz + 0.15), dark_m)
+		VehicleInteriorParts.add_box_part(self, "EmergencyLED", Vector3(0.18, 0.06, 0.008), Vector3(0.04, dy + 0.12, dz + 0.178), em_m)
 	else:
 		# Infotainment / Radio-Display in Mittelkonsole
-		_box_part(self, "RadioDisplay", Vector3(0.18, 0.10, 0.02), Vector3(0.0, dy + 0.06, dz + 0.145), dark_m)
-		_box_part(self, "RadioGlow", Vector3(0.15, 0.07, 0.006), Vector3(0.0, dy + 0.06, dz + 0.156), accent_m)
+		VehicleInteriorParts.add_box_part(self, "RadioDisplay", Vector3(0.18, 0.10, 0.02), Vector3(0.0, dy + 0.06, dz + 0.145), dark_m)
+		VehicleInteriorParts.add_box_part(self, "RadioGlow", Vector3(0.15, 0.07, 0.006), Vector3(0.0, dy + 0.06, dz + 0.156), accent_m)
 
 
 func _build_destructible_windows(spec: Dictionary) -> void:
@@ -598,7 +437,7 @@ func _build_destructible_windows(spec: Dictionary) -> void:
 	front.position = Vector3(0.0, dash_y + 0.12 + wind_h * 0.5, wind_mid_z)
 	front.rotation = Vector3(-tilt, 0.0, 0.0)
 	front.pane_visibility_range_end = 95.0
-	front.setup_pane(Vector2(w * 0.86, wind_h * 1.04), true, CAR_WINDOW_TINT, 34.0, vehicle)
+	front.setup_pane(Vector2(w * 0.86, wind_h * 1.04), true, VehicleInteriorCatalog.CAR_WINDOW_TINT, 34.0, vehicle)
 	add_child(front)
 	_glass_panes.append(front)
 
@@ -611,7 +450,7 @@ func _build_destructible_windows(spec: Dictionary) -> void:
 	rear.position = Vector3(0.0, dash_y + 0.14 + wind_h * 0.46, rear_z)
 	rear.rotation = Vector3(0.28, PI, 0.0)
 	rear.pane_visibility_range_end = 95.0
-	rear.setup_pane(Vector2(w * 0.82, wind_h * 0.90), true, CAR_WINDOW_TINT, 34.0, vehicle)
+	rear.setup_pane(Vector2(w * 0.82, wind_h * 0.90), true, VehicleInteriorCatalog.CAR_WINDOW_TINT, 34.0, vehicle)
 	add_child(rear)
 	_glass_panes.append(rear)
 
@@ -625,6 +464,6 @@ func _build_destructible_windows(spec: Dictionary) -> void:
 		pane.position = Vector3(sx * (w * 0.46), dash_y + 0.12 + wind_h * 0.46, side_center_z)
 		pane.rotation = Vector3(0.0, -sx * PI * 0.5, 0.0)
 		pane.pane_visibility_range_end = 95.0
-		pane.setup_pane(Vector2(side_len, wind_h * 0.88), true, CAR_WINDOW_TINT, 30.0, vehicle)
+		pane.setup_pane(Vector2(side_len, wind_h * 0.88), true, VehicleInteriorCatalog.CAR_WINDOW_TINT, 30.0, vehicle)
 		add_child(pane)
 		_glass_panes.append(pane)
