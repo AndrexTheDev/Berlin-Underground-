@@ -1,4 +1,7 @@
 extends GutTest
+
+const HudStatusTextHelperScript := preload("res://scripts/ui/hud_status_text_helper.gd")
+
 ## Abnahme: HUD zeigt stimmige Werte, Audio spielt und positioniert.
 ##
 ## Befund: die FPS-Zeile gab `officer_count()` als "Autos" und
@@ -39,6 +42,43 @@ func test_hud_builds_its_widgets() -> void:
 	assert_not_null(hud.get("_compass_label"), "Kompassanzeige gebaut")
 	var stars: Array = hud.get("_stars")
 	assert_eq(stars.size(), 5, "Fuenf Fahndungssterne gebaut")
+
+
+func test_compass_helper_shows_heading_mission_and_waypoint() -> void:
+	var missions: MissionSystem = _main.get("missions") as MissionSystem
+	assert_true(missions.start_mission("alex_first_look"), "Mission startet")
+	var player := Node3D.new()
+	player.global_position = Vector3(0.0, 1.0, 100.0)
+	add_child_autofree(player)
+	var hud: Node = _main.get("hud")
+	hud.set("player", player)
+	hud.set("custom_waypoint", Vector3(100.0, 1.0, 100.0))
+	hud.call("_update_compass")
+	var compass: Label = hud.get("_compass_label") as Label
+	assert_true(compass.text.contains("[ N 000° ]"), "Kompass zeigt Nordkurs")
+	assert_true(compass.text.contains("Ziel: 100 m (N)"), "Kompass zeigt Missionsziel und Richtung")
+	assert_true(compass.text.contains("GPS: 100 m (O)"), "Kompass zeigt GPS-Wegpunkt und Richtung")
+
+
+func test_active_mission_position_helper_uses_current_stage_target() -> void:
+	var missions: MissionSystem = _main.get("missions") as MissionSystem
+	assert_true(missions.start_mission("alex_first_look"), "Mission startet")
+	assert_eq(HudStatusTextHelperScript.active_mission_pos(missions), Vector3(0.0, 1.0, 0.0),
+		"HUD-Helfer liest das Ziel der aktuellen Etappe")
+
+
+func test_weapon_text_helper_shows_weapon_offhand_and_ammo() -> void:
+	GameState.select_weapon(3)
+	GameState.select_offhand_weapon(4)
+	var weapon_label := Label.new()
+	var ammo_label := Label.new()
+	add_child_autofree(weapon_label)
+	add_child_autofree(ammo_label)
+	HudStatusTextHelperScript.update_weapon_text(
+		weapon_label, ammo_label, _main.get("player") as Node3D)
+	assert_true(weapon_label.text.contains("Pistole"), "HUD zeigt die Hauptwaffe")
+	assert_true(weapon_label.text.contains("Links: Schrotflinte [RMB]"), "HUD zeigt die linke Waffe")
+	assert_eq(ammo_label.text, "96", "HUD zeigt die Munition der Hauptwaffe")
 
 
 func test_hp_bar_follows_player_health_and_turns_red() -> void:
