@@ -122,12 +122,19 @@ func test_status_line_counts_real_vehicles() -> void:
 		await get_tree().process_frame
 		if int(traffic.call("get_active_count")) > 0:
 			break
-	var active: int = int(traffic.call("get_active_count"))
 	await get_tree().process_frame
+	var civilian_cars: int = int(traffic.call("get_active_count"))
+	var police: Node = _main.get("police")
+	var police_cars: Array = police.get("police_cars") as Array
+	var total_cars: int = civilian_cars + police_cars.size()
+	# Das HUD zaehlt beide Fahrzeuggruppen. Aktualisiere es aus demselben
+	# synchronen Snapshot, damit ein Polizeiauto nicht zwischen Erwartungswert
+	# und Label-Update auftaucht.
+	hud.call("_process", 0.0)
 	var line: String = String((hud.get("_fps_label") as Label).text)
-	assert_true(line.contains("%d Autos" % active),
-		"Statuszeile nennt %d Fahrzeuge: '%s'" % [active, line])
-	assert_true(line.contains("%d Beamte" % int(_main.get("police").call("officer_count"))),
+	assert_true(line.contains("%d Autos" % total_cars),
+		"Statuszeile nennt %d zivile und Polizeifahrzeuge: '%s'" % [total_cars, line])
+	assert_true(line.contains("%d Beamte" % int(police.call("officer_count"))),
 		"und die richtige Zahl Beamter: '%s'" % line)
 
 
