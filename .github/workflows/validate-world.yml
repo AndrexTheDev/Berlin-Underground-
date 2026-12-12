@@ -159,3 +159,10 @@ jobs:
               -gconfig= -gtest="res://tests/test_${suite}.gd" -gexit \
               2>&1 | tee "build/test-results/chunk-${suite}.log" | tail -n 40
           done
+
+      - name: Spieler-Feuerwaffen-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_player_firearm.gd -gexit \
+            2>&1 | tee build/test-results/player-firearm.log | tail -n 40
