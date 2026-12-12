@@ -3,6 +3,7 @@ extends CanvasLayer
 
 const HudMinimapHelper := preload("res://scripts/ui/hud_minimap_helper.gd")
 const HudMissionPanelBuilderScript := preload("res://scripts/ui/hud_mission_panel_builder.gd")
+const HudBaseWidgetBuilderScript := preload("res://scripts/ui/hud_base_widget_builder.gd")
 
 ## GTA-HUD: HP-Balken, Munition, Euro, Fahndungssterne, Minimap, Missionszeile.
 ## Bewusst ohne Theme-Ressourcen und ohne Font-Importe (Low-End, 0 Byte Assets).
@@ -129,178 +130,32 @@ func setup(p: Node3D, missions: MissionSystem, police_dir: PoliceDirector) -> vo
 
 
 func _build_ui() -> void:
-	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(root)
-
-	if ResourceLoader.exists(INTOX_SHADER_PATH):
-		var sh: Shader = load(INTOX_SHADER_PATH) as Shader
-		if sh != null:
-			_intox_rect = ColorRect.new()
-			_intox_rect.name = "IntoxOverlay"
-			_intox_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-			_intox_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_intox_mat = ShaderMaterial.new()
-			_intox_mat.shader = sh
-			_intox_rect.material = _intox_mat
-			root.add_child(_intox_rect)
-
-	_special_rect = ColorRect.new()
-	_special_rect.name = "SpecialVignette"
-	_special_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_special_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_special_rect.color = Color(0.18, 0.72, 0.98, 0.0)
-	_special_rect.visible = false
-	root.add_child(_special_rect)
-
-	# --- GTA-5 Rechteckiges Radar (unten links) + 3er Statusleiste darunter
-	var map_y: float = 720.0 - minimap_size.y - 34.0
-	_minimap = Control.new()
-	_minimap.name = "Minimap"
-	_minimap.custom_minimum_size = minimap_size
-	_minimap.position = Vector2(24.0, map_y)
-	_minimap.size = minimap_size
-	_minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_minimap.draw.connect(_draw_minimap)
-	root.add_child(_minimap)
-
-	var bar_y: float = 720.0 - 28.0
-	_hp_bar = ProgressBar.new()
-	_hp_bar.max_value = 100.0
-	_hp_bar.value = 100.0
-	_hp_bar.show_percentage = false
-	_hp_bar.position = Vector2(24.0, bar_y)
-	_hp_bar.size = Vector2(116.0, 12.0)
-	_hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(_hp_bar)
-
-	_stamina_bar = ProgressBar.new()
-	_stamina_bar.max_value = 100.0
-	_stamina_bar.value = 100.0
-	_stamina_bar.show_percentage = false
-	_stamina_bar.position = Vector2(143.0, bar_y)
-	_stamina_bar.size = Vector2(58.0, 12.0)
-	_stamina_bar.modulate = Color(0.28, 0.78, 0.96)
-	_stamina_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(_stamina_bar)
-
-	_special_bar = ProgressBar.new()
-	_special_bar.name = "SpecialBar"
-	_special_bar.max_value = 100.0
-	_special_bar.value = 100.0
-	_special_bar.show_percentage = false
-	_special_bar.position = Vector2(204.0, bar_y)
-	_special_bar.size = Vector2(56.0, 12.0)
-	_special_bar.modulate = Color(0.96, 0.80, 0.24)
-	_special_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(_special_bar)
-
-	_special_label = Label.new()
-	_special_label.name = "SpecialLabel"
-	_special_label.position = Vector2(24.0, map_y - 38.0)
-	_special_label.size = Vector2(360, 18)
-	_special_label.add_theme_font_size_override("font_size", 12)
-	_special_label.modulate = Color(0.98, 0.85, 0.35)
-	root.add_child(_special_label)
-
-	_body_badge = Label.new()
-	_body_badge.position = Vector2(24.0, map_y - 20.0)
-	_body_badge.size = Vector2(360, 18)
-	_body_badge.add_theme_font_size_override("font_size", 12)
-	_body_badge.modulate = Color(0.96, 0.56, 0.34)
-	root.add_child(_body_badge)
-
-	# --- GTA-5 Ecke oben rechts: Sterne -> Geld -> Waffe & Munition -> Fluch
-	for i in 5:
-		var star := Label.new()
-		KenneyIcons.apply_to_label(star, KenneyIcons.STAR, 22, Color(0.28, 0.28, 0.30), "★")
-		star.position = Vector2(1280.0 - 46.0 - float(i) * 28.0, 16.0)
-		root.add_child(star)
+	var ui: Dictionary = HudBaseWidgetBuilderScript.build(
+		self, minimap_size, INTOX_SHADER_PATH, Callable(self, "_draw_minimap"))
+	var root: Control = ui["root"] as Control
+	_intox_rect = ui["intox_rect"] as ColorRect
+	_intox_mat = ui["intox_mat"] as ShaderMaterial
+	_special_rect = ui["special_rect"] as ColorRect
+	_minimap = ui["minimap"] as Control
+	_hp_bar = ui["hp_bar"] as ProgressBar
+	_stamina_bar = ui["stamina_bar"] as ProgressBar
+	_special_bar = ui["special_bar"] as ProgressBar
+	_special_label = ui["special_label"] as Label
+	_body_badge = ui["body_badge"] as Label
+	_stars.clear()
+	for star: Label in ui["stars"]:
 		_stars.append(star)
-
-	_money_label = Label.new()
-	_money_label.position = Vector2(1280.0 - 344.0, 46.0)
-	_money_label.size = Vector2(320.0, 32.0)
-	_money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_money_label.add_theme_font_size_override("font_size", 26)
-	_money_label.modulate = Color(0.42, 0.90, 0.50)
-	_money_label.text = "750 €"
-	root.add_child(_money_label)
-
-	_weapon_label = Label.new()
-	_weapon_label.position = Vector2(1280.0 - 384.0, 80.0)
-	_weapon_label.size = Vector2(360.0, 26.0)
-	_weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_weapon_label.add_theme_font_size_override("font_size", 18)
-	_weapon_label.modulate = Color(0.94, 0.96, 0.98)
-	root.add_child(_weapon_label)
-
-	_ammo_label = Label.new()
-	_ammo_label.position = Vector2(1280.0 - 344.0, 104.0)
-	_ammo_label.size = Vector2(320.0, 34.0)
-	_ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_ammo_label.add_theme_font_size_override("font_size", 26)
-	_ammo_label.modulate = Color(0.84, 0.90, 0.96)
-	root.add_child(_ammo_label)
-
-	_swear_label = Label.new()
-	_swear_label.name = "SwearBadge"
-	_swear_label.position = Vector2(1280.0 - 344.0, 138.0)
-	_swear_label.size = Vector2(320.0, 22.0)
-	_swear_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_swear_label.add_theme_font_size_override("font_size", 12)
-	_swear_label.modulate = Color(0.96, 0.62, 0.42)
-	_swear_label.text = "[P/Z] Mittelfinger · [5/MMB] Waffenrad"
-	root.add_child(_swear_label)
-
-	_vehicle_label = Label.new()
-	_vehicle_label.name = "VehicleGauge"
-	_vehicle_label.position = Vector2(1280.0 - 544.0, 720.0 - 44.0)
-	_vehicle_label.size = Vector2(520.0, 26.0)
-	_vehicle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_vehicle_label.add_theme_font_size_override("font_size", 14)
-	_vehicle_label.modulate = Color(0.75, 0.92, 0.98)
-	root.add_child(_vehicle_label)
-
-	# --- Kompass & Missionszeile (oben Mitte)
-	_compass_label = Label.new()
-	_compass_label.name = "Compass"
-	_compass_label.position = Vector2(360, 18)
-	_compass_label.size = Vector2(560, 26)
-	_compass_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_compass_label.add_theme_font_size_override("font_size", 15)
-	_compass_label.modulate = Color(0.90, 0.88, 0.72)
-	root.add_child(_compass_label)
-
-	_mission_label = Label.new()
-	_mission_label.position = Vector2(320, 62)
-	_mission_label.size = Vector2(640, 32)
-	_mission_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_mission_label.add_theme_font_size_override("font_size", 20)
-	root.add_child(_mission_label)
-
-	_hint_label = Label.new()
-	_hint_label.position = Vector2(320, 94)
-	_hint_label.size = Vector2(640, 28)
-	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_label.add_theme_font_size_override("font_size", 15)
-	_hint_label.modulate = Color(0.85, 0.84, 0.72)
-	root.add_child(_hint_label)
-
-	_clock_label = Label.new()
-	_clock_label.name = "Clock"
-	_clock_label.position = Vector2(24, 38)
-	_clock_label.add_theme_font_size_override("font_size", 16)
-	_clock_label.modulate = Color(0.92, 0.90, 0.78)
-	root.add_child(_clock_label)
-
-	_district_label = Label.new()
-	_district_label.name = "District"
-	_district_label.position = Vector2(24, 58)
-	_district_label.add_theme_font_size_override("font_size", 13)
-	_district_label.modulate = Color(0.76, 0.84, 0.78)
-	root.add_child(_district_label)
+	_money_label = ui["money_label"] as Label
+	_weapon_label = ui["weapon_label"] as Label
+	_ammo_label = ui["ammo_label"] as Label
+	_swear_label = ui["swear_label"] as Label
+	_vehicle_label = ui["vehicle_label"] as Label
+	_compass_label = ui["compass_label"] as Label
+	_mission_label = ui["mission_label"] as Label
+	_hint_label = ui["hint_label"] as Label
+	_clock_label = ui["clock_label"] as Label
+	_district_label = ui["district_label"] as Label
+	var map_y: float = float(ui["map_y"])
 
 	rpg_panels = RpgPanels.new()
 	rpg_panels.name = "RpgPanels"
