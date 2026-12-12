@@ -48,8 +48,8 @@ func test_compass_helper_shows_heading_mission_and_waypoint() -> void:
 	var missions: MissionSystem = _main.get("missions") as MissionSystem
 	assert_true(missions.start_mission("alex_first_look"), "Mission startet")
 	var player := Node3D.new()
-	player.global_position = Vector3(0.0, 1.0, 100.0)
 	add_child_autofree(player)
+	player.global_position = Vector3(0.0, 1.0, 100.0)
 	var hud: Node = _main.get("hud")
 	hud.set("player", player)
 	hud.set("custom_waypoint", Vector3(100.0, 1.0, 100.0))
