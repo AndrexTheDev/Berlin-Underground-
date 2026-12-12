@@ -1007,43 +1007,9 @@ func _build_signs() -> void:
 	_signs_root = Node3D.new()
 	_signs_root.name = "Signs"
 	_root.add_child(_signs_root)
-	for entry: Dictionary in shaft_positions:
-		var pos: Vector2 = entry["position"]
-		var kind: String = String(entry["kind"])
-		var line: String = String(entry["line"])
-		var platform: String = String(entry.get("platform", ""))
-		var text: String = ""
-		if platform != "":
-			text = platform
-		elif line != "":
-			text = line
-		else:
-			# Zugang ohne Linienangabe (111 der 329 Punkte): die naechste Linie
-			# im Umfeld ist die Angabe, die ein echtes Schild auch traegt.
-			var near_line: String = _nearest_line(pos)
-			text = near_line if near_line != "" else "U-Bahn"
-		# Zugangsart in Klammern: ein Aufzug ist fuer manche Spieler die einzige
-		# Moeglichkeit hinunter, das gehoert an das Schild.
-		var kind_label: String = _kind_label(kind)
-		if kind_label != "":
-			text += " [%s]" % kind_label
-		signs.append({"position": pos, "text": text, "kind": kind, "line": line})
-	# Nur ein fester Pool an Label3D-Knoten: sie werden beim Laufen auf die
-	# naechsten Zugaenge verteilt (siehe `_update_signs`). So kostet die
-	# Beschilderung SIGN_POOL Draw Calls statt einen je Zugang.
-	var pool: int = mini(SIGN_POOL, signs.size())
-	for i in pool:
-		var label := Label3D.new()
-		label.pixel_size = 0.004
-		label.font_size = 96
-		label.outline_size = 18
-		label.modulate = Color(0.98, 0.86, 0.20)
-		label.outline_modulate = Color(0.05, 0.05, 0.06)
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.visibility_range_end = 28.0
-		label.visible = false
-		_signs_root.add_child(label)
-		_sign_labels.append(label)
+	_sign_labels = TransitNetworkSignBuilder.build_signs(
+		_signs_root, shaft_positions, platforms, signs, SIGN_POOL,
+		SIGN_RANGE, ACCESS_MAX_DISTANCE)
 
 
 ## Verteilt den Schilder-Pool auf die naechsten Zugaenge.
@@ -1060,28 +1026,8 @@ func _process(_delta: float) -> void:
 
 ## Setzt die sichtbaren Schilder auf den SIGN_POOL naechsten Zugaengen.
 func _update_signs() -> void:
-	var viewer := _viewer_position()
-	if viewer == Vector3.INF:
-		return
-	# Nachbarschaftsgitter waere hier Overkill: 171 Zugaege, einmal pro Frame
-	# eine Distanz — das ist billiger als jede Sortierung ueber Knoten.
-	var near: Array = []
-	for i in signs.size():
-		var pos: Vector2 = signs[i]["position"]
-		var d: float = Vector2(pos.x - viewer.x, pos.y - viewer.z).length()
-		if d < SIGN_RANGE:
-			near.append([d, i])
-	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	for k in _sign_labels.size():
-		var label: Label3D = _sign_labels[k]
-		if k >= near.size():
-			label.visible = false
-			continue
-		var entry: Dictionary = signs[int(near[k][1])]
-		var pos: Vector2 = entry["position"]
-		label.text = String(entry["text"])
-		label.position = Vector3(pos.x + SHAFT_HALF_WIDTH + 0.6, 2.4, pos.y)
-		label.visible = true
+	TransitNetworkSignBuilder.update_signs(_sign_labels, signs,
+		_viewer_position(), SIGN_RANGE, SHAFT_HALF_WIDTH)
 
 
 ## Position des Spielers (oder einer Kamera). `Vector3.INF`, wenn keiner da ist.
@@ -1106,36 +1052,12 @@ func _viewer_position() -> Vector3:
 
 ## Linie des naechsten Bahnsteigs zu einer Position ("" wenn keiner nah ist).
 func _nearest_line(pos: Vector2) -> String:
-	var best: float = ACCESS_MAX_DISTANCE
-	var line: String = ""
-	for record: Dictionary in platforms:
-		if String(record["line"]) == "":
-			continue
-		# Abstand zur ACHSE, nicht zur Mitte: ein Zugang am Ende eines 120 m
-		# langen Bahnsteigs waere zur Mitte 173 m entfernt und faende seine
-		# eigene Linie nicht (gemessen: Schild zeigte "U-Bahn" statt "U8").
-		var a: Vector2 = record["a"]
-		var b: Vector2 = record["b"]
-		var d: float = pos.distance_to(Geometry2D.get_closest_point_to_segment(pos, a, b))
-		if d < best:
-			best = d
-			line = String(record["line"])
-	return line
+	return TransitNetworkSignBuilder.nearest_line(pos, platforms, ACCESS_MAX_DISTANCE)
 
 
 ## Deutsche Bezeichnung der Zugangsart aus dem Datensatz.
 func _kind_label(kind: String) -> String:
-	match kind:
-		"lift":
-			return "Aufzug"
-		"escalator":
-			return "Rolltreppe"
-		"stairs":
-			return "Treppe"
-		"access":
-			return ""
-		_:
-			return ""
+	return TransitNetworkSignBuilder.kind_label(kind)
 
 
 ## Delegiert den gebuendelten Szenenaufbau; Zaehler und Material-Fassaden
