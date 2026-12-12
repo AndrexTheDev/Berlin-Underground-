@@ -121,3 +121,10 @@ jobs:
           godot --headless --path . -s addons/gut/gut_cmdln.gd \
             -gconfig= -gtest=res://tests/test_rpg_systems.gd -gexit \
             2>&1 | tee build/test-results/rpg-systems.log | tail -n 40
+
+      - name: HUD-Missionsmenue
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_hud_and_audio.gd -gexit \
+            2>&1 | tee build/test-results/hud-and-audio.log | tail -n 40
