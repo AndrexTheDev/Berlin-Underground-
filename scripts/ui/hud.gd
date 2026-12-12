@@ -2,6 +2,7 @@ class_name GameHUD
 extends CanvasLayer
 
 const HudMinimapHelper := preload("res://scripts/ui/hud_minimap_helper.gd")
+const HudMissionPanelBuilderScript := preload("res://scripts/ui/hud_mission_panel_builder.gd")
 
 ## GTA-HUD: HP-Balken, Munition, Euro, Fahndungssterne, Minimap, Missionszeile.
 ## Bewusst ohne Theme-Ressourcen und ohne Font-Importe (Low-End, 0 Byte Assets).
@@ -1086,69 +1087,14 @@ func toggle_mission_menu() -> bool:
 
 
 func _build_mission_panel() -> void:
-	var layer := ColorRect.new()
-	layer.name = "MissionPanel"
-	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
-	layer.color = Color(0.02, 0.025, 0.035, 0.80)
-	layer.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(layer)
-
-	var frame := PanelContainer.new()
-	frame.custom_minimum_size = Vector2(500, 0)
-	frame.position = Vector2(640 - 250, 140)
-	var fsb := StyleBoxFlat.new()
-	fsb.bg_color = Color(0.05, 0.065, 0.09, 0.96)
-	fsb.border_color = Color(0.24, 0.62, 0.96, 0.88)
-	fsb.set_border_width_all(2)
-	fsb.set_corner_radius_all(6)
-	fsb.content_margin_left = 20
-	fsb.content_margin_right = 20
-	fsb.content_margin_top = 16
-	fsb.content_margin_bottom = 18
-	frame.add_theme_stylebox_override("panel", fsb)
-	layer.add_child(frame)
-
-	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(460, 0)
-	box.add_theme_constant_override("separation", 10)
-	frame.add_child(box)
-
-	var title := Label.new()
-	title.text = "AUFTRÄGE & KONTAKTE"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 22)
-	title.modulate = Color(0.40, 0.80, 1.0)
-	box.add_child(title)
-
-	_mission_list = VBoxContainer.new()
-	_mission_list.add_theme_constant_override("separation", 6)
-	box.add_child(_mission_list)
-
-	_mission_panel = layer
-	layer.process_mode = Node.PROCESS_MODE_ALWAYS
-	layer.visible = false
+	var mission_ui: Dictionary = HudMissionPanelBuilderScript.build_panel(self)
+	_mission_panel = mission_ui["panel"] as Control
+	_mission_list = mission_ui["mission_list"] as VBoxContainer
 
 
 func _refresh_mission_list() -> void:
-	if _mission_list == null or mission_system == null:
-		return
-	for child: Node in _mission_list.get_children():
-		child.queue_free()
-	var offen: Array[Dictionary] = mission_system.available_missions()
-	if offen.is_empty():
-		var leer := Label.new()
-		leer.text = "Keine offenen Auftraege."
-		leer.add_theme_font_size_override("font_size", 18)
-		_mission_list.add_child(leer)
-		return
-	for m: Dictionary in offen:
-		var id: String = String(m.get("id", ""))
-		var b := Button.new()
-		b.text = "%s  ·  %d EUR" % [String(m.get("title", id)), int(m.get("reward_eur", 0))]
-		b.custom_minimum_size = Vector2(420, 40)
-		b.add_theme_font_size_override("font_size", 18)
-		b.pressed.connect(_on_mission_button_pressed.bind(id))
-		_mission_list.add_child(b)
+	HudMissionPanelBuilderScript.refresh_mission_list(
+		_mission_list, mission_system, Callable(self, "_on_mission_button_pressed"))
 
 
 func _on_mission_button_pressed(mission_id: String) -> void:

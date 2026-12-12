@@ -223,6 +223,12 @@ func test_missionsmenue_listet_und_startet_einen_auftrag() -> void:
 	var offen: bool = hud.call("toggle_mission_menu")
 	assert_true(offen, "Tab oeffnet die Auswahl")
 	assert_true(hud.get("_mission_open"), "Zustand offen")
+	var panel: Control = hud.get("_mission_panel") as Control
+	assert_not_null(panel, "Mission-Panel gebaut")
+	if panel != null:
+		assert_true(panel.visible, "Panel wird sichtbar")
+		assert_eq(panel.process_mode, Node.PROCESS_MODE_ALWAYS,
+			"Mission-Panel reagiert bei pausiertem Baum")
 	var liste: Node = hud.get("_mission_list")
 	assert_not_null(liste, "Liste gebaut")
 	assert_gt(liste.get_child_count(), 0, "Liste hat Eintraege")
@@ -241,7 +247,15 @@ func test_missionsmenue_listet_und_startet_einen_auftrag() -> void:
 	assert_eq(missions.call("available_missions").size(), vorher,
 		"ein laufender Auftrag verschwindet nicht aus der Liste")
 	assert_false(hud.get("_mission_open"), "Auswahl schliesst nach dem Start")
-	hud.call("toggle_mission_menu")
+	assert_true(bool(hud.call("toggle_mission_menu")), "Menue laesst sich erneut oeffnen")
+	assert_true(hud.get("_mission_open"), "Zustand ist erneut offen")
+	if panel != null:
+		assert_true(panel.visible, "Panel wird erneut sichtbar")
+	assert_gt(liste.get_child_count(), 0, "Auftragsliste bleibt nach erneutem Oeffnen gefuellt")
+	assert_false(bool(hud.call("toggle_mission_menu")), "Menue laesst sich wieder schliessen")
+	assert_false(hud.get("_mission_open"), "Zustand bleibt geschlossen")
+	if panel != null:
+		assert_false(panel.visible, "Panel wird wieder ausgeblendet")
 	get_tree().paused = false
 
 
