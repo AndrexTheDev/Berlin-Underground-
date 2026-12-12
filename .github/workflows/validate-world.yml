@@ -150,3 +150,12 @@ jobs:
           godot --headless --path . -s addons/gut/gut_cmdln.gd \
             -gconfig= -gtest=res://tests/test_transit_network.gd -gexit \
             2>&1 | tee build/test-results/transit-network.log | tail -n 40
+
+      - name: Chunk-Fassaden-Regressionen
+        run: |
+          set -euo pipefail
+          for suite in facade_detail facade_texture_scale; do
+            godot --headless --path . -s addons/gut/gut_cmdln.gd \
+              -gconfig= -gtest="res://tests/test_${suite}.gd" -gexit \
+              2>&1 | tee "build/test-results/chunk-${suite}.log" | tail -n 40
+          done
