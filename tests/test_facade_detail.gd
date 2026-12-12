@@ -76,3 +76,29 @@ func test_stile_haben_unterscheidbare_farben() -> void:
 			assert_gt(absf(c.r - g.r) + absf(c.g - g.g) + absf(c.b - g.b), 0.05,
 				"%s ist von den anderen unterscheidbar" % style)
 		gesehen.append(c)
+
+
+func test_chunk_generator_preserves_building_facade_and_collision_nodes() -> void:
+	var chunk := ChunkGenerator.new()
+	add_child_autofree(chunk)
+	chunk.coord = Vector2i(4, 4)
+	chunk.chunk_root = Node3D.new()
+	chunk.add_child(chunk.chunk_root)
+	chunk._build_buildings()
+
+	assert_eq(chunk.building_count, 9, "Parzellenanzahl bleibt unveraendert")
+	var buildings: Array = chunk.chunk_root.find_children(
+		"Buildings_*", "MultiMeshInstance3D", true, false)
+	assert_gt(buildings.size(), 0, "Haus-MultiMeshes werden gebaut")
+	var sockel := chunk.chunk_root.get_node_or_null("Sockel") as MultiMeshInstance3D
+	var attika := chunk.chunk_root.get_node_or_null("Attika") as MultiMeshInstance3D
+	assert_not_null(sockel, "Sockel-Details bleiben Teil der Chunk-Geometrie")
+	assert_not_null(attika, "Attika-Details bleiben Teil der Chunk-Geometrie")
+	if sockel != null and sockel.multimesh != null:
+		assert_eq(sockel.multimesh.instance_count, chunk.building_count)
+	if attika != null and attika.multimesh != null:
+		assert_eq(attika.multimesh.instance_count, chunk.building_count)
+
+	var bodies: Array = chunk.chunk_root.get_node("BuildingCollision").get_children()
+	assert_eq(bodies.size(), chunk.building_count,
+		"jede Parzelle behaelt ihren Kollisionskoerper")
