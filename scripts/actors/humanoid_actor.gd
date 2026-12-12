@@ -4,6 +4,7 @@ extends CharacterBody3D
 
 const CHARACTER_MODEL_SCRIPT := preload("res://scripts/actors/character_model.gd")
 const HumanoidGoreHelper := preload("res://scripts/actors/humanoid_gore_helper.gd")
+const HumanoidDeathHelper := preload("res://scripts/actors/humanoid_death_helper.gd")
 
 signal died(actor: HumanoidActor)
 signal damaged(amount: float, source: StringName)
@@ -1143,112 +1144,23 @@ func get_up(force: bool = false) -> bool:
 
 
 func die(direction: Vector3 = Vector3.UP, info: Dictionary = {}) -> void:
-	if dead:
-		return
-	dead = true
-	health = 0.0
-	_blood_pool_spawned = false
-	if capsule != null:
-		capsule.disabled = true
-	collision_layer = 0
-	collision_mask = 0
-	velocity = Vector3.ZERO
-	_set_collision_disabled_recursive(self)
-
-	var impulse_val: float = float(info.get("impulse", 26.0))
-	var src: StringName = StringName(info.get("source", &"unknown"))
-	var bone: StringName = _nearest_bone_to_position(info.get("position", global_position))
-	var instant_blast: bool = impulse_val >= 95.0 or detached.has(BONE_HEAD) \
-		or src in [&"shotgun", &"grenade", &"explosion"]
-
-	if modell != null:
-		modell.stoppe_clip()
-		if modell.face != null:
-			modell.face.trigger_pain(0.5, direction)
-			modell.face.set_dead(true)
-	if behavior != null:
-		behavior.on_actor_dead()
-
-	# Schwere Brust-/Rueckentreffer bei Explosion/Schrotflinte legen Rippen & Eingeweide frei
-	if src in [&"shotgun", &"grenade", &"explosion"] and not detached.has(BONE_CHEST):
-		_ensure_torso_wound(bone if bone == BONE_SPINE else BONE_CHEST)
-		_spawn_extra_gib(&"organ", global_position + Vector3.UP * 1.1, direction)
-
-	_bleed_timers[bone] = maxf(float(_bleed_timers.get(bone, 0.0)), 14.0)
-
-	if instant_blast:
-		_start_death_ragdoll(direction, info, true)
-	else:
-		_death_anim_active = true
-		_death_anim_t = 0.0
-		_death_anim_duration = 0.34
-		_death_hit_dir = direction.normalized() if direction.length_squared() > 0.001 else Vector3.BACK
-		_death_hit_info = info.duplicate()
-		var fwd: Vector3 = -global_transform.basis.z
-		_death_anim_kind = DeathAnimations.pick_for_hit(bone, _death_hit_dir, fwd)
-		_death_anim_spin = -1.0 if randf() < 0.5 else 1.0
-
-	if not instant_blast:
-		AudioDirector.play_at(&"npc_die", global_position, 0.52, randf_range(0.92, 1.08))
-	if _last_attacker != null and is_instance_valid(_last_attacker) and _last_attacker.is_in_group(&"player"):
-		GameState.record_stat("enemies_defeated", 1)
-	if is_police:
-		GameState.escalate_wanted(2)
-	else:
-		GameState.escalate_wanted(1)
-	died.emit(self)
+	HumanoidDeathHelper.die(self, direction, info)
 
 
 func _tick_death_anim(delta: float) -> void:
-	if not _death_anim_active:
-		return
-	_death_anim_t += delta
-	var t: float = clampf(_death_anim_t / maxf(_death_anim_duration, 0.01), 0.0, 1.0)
-	_apply_pose(DeathAnimations.pose(_death_anim_kind as DeathAnimations.Kind, t, _death_anim_spin))
-	# Taumel-Schritt waehrend der kurzen Sterbe-Choreografie
-	var slide := Vector3(_death_hit_dir.x, 0.0, _death_hit_dir.z)
-	if slide.length_squared() > 0.001:
-		global_position += slide.normalized() * delta * 0.9 * (1.0 - t)
-	if randf() < 0.35:
-		GorePool.spawn_blood_burst(bone_world_position(BONE_CHEST), _death_hit_dir + Vector3.UP * 0.4, 0.9)
-	if t >= 1.0:
-		_death_anim_active = false
-		_start_death_ragdoll(_death_hit_dir, _death_hit_info, false)
+	HumanoidDeathHelper.tick_death_anim(self, delta)
 
 
 func _start_death_ragdoll(direction: Vector3, info: Dictionary, extra_spin: bool) -> void:
-	if ragdoll_active:
-		return
-	if simulator != null:
-		simulator.physical_bones_start_simulation()
-	ragdoll_active = true
-	_apply_post_spawn_impulse(direction, info, extra_spin)
-	if not _blood_pool_spawned:
-		_blood_pool_spawned = true
-		GorePool.spawn_blood_pool(global_position, randf_range(1.4, 2.2))
+	HumanoidDeathHelper.start_ragdoll(self, direction, info, extra_spin)
 
 
 func _apply_post_spawn_impulse(direction: Vector3, info: Dictionary, extra_spin: bool = false) -> void:
-	var tree := get_tree()
-	if tree == null:
-		return
-	await tree.physics_frame
-	if not is_instance_valid(self):
-		return
-	var strength: float = float(info.get("impulse", 26.0))
-	var bone: StringName = _nearest_bone_to_position(info.get("position", global_position))
-	_impulse_bone(bone, direction, strength, extra_spin)
+	await HumanoidDeathHelper.apply_post_spawn_impulse(self, direction, info, extra_spin)
 
 
 func _impulse_bone(bone: StringName, direction: Vector3, strength: float, extra_spin: bool = false) -> void:
-	var pb: PhysicalBone3D = bone_bones.get(bone, null)
-	if pb == null or not is_instance_valid(pb) or not pb.is_inside_tree():
-		return
-	var dir: Vector3 = direction.normalized() if direction.length_squared() > 0.001 else Vector3.UP
-	pb.apply_central_impulse(dir * strength * pb.mass)
-	if extra_spin:
-		var offset := Vector3(randf_range(-0.14, 0.14), 0.22, randf_range(-0.14, 0.14))
-		pb.apply_impulse(dir * strength * 0.45 * pb.mass, offset)
+	HumanoidDeathHelper.impulse_bone(self, bone, direction, strength, extra_spin)
 
 
 func _set_collision_disabled_recursive(node: Node) -> void:

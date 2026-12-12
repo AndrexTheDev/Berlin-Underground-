@@ -143,6 +143,16 @@ func test_aufsteh_pose_geht_von_der_hocke_in_den_stand() -> void:
 	assert_gt(absf(thigh_m.x), absf(thigh_e.x), "aber noch nicht ganz aufrecht")
 
 
+func test_explosiver_tod_startet_ragdoll_sofort() -> void:
+	var world := _world()
+	var a := _actor(world, Vector3(2, 1.2, -6))
+	await get_tree().physics_frame
+	a.die(Vector3.UP, {"impulse": 30.0, "source": &"explosion"})
+	assert_true(a.is_dead(), "Explosion toetet die Figur")
+	assert_true(a.ragdoll_active, "Explosiver Tod startet das Ragdoll sofort")
+	assert_false(a.get("_death_anim_active"), "Keine vorgelagerte Sterbe-Choreografie")
+
+
 func test_wiederbelebung_aus_dem_tod() -> void:
 	var world := _world()
 	var a := _actor(world, Vector3(0, 1.2, -8))
