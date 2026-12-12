@@ -114,3 +114,10 @@ jobs:
           godot --headless --path . -s addons/gut/gut_cmdln.gd \
             -gconfig= -gtest=res://tests/test_validation_suite.gd -gexit \
             2>&1 | tee build/test-results/validation-selftest.log | tail -n 24
+
+      - name: RPG-Systeme (Hehler-Panel)
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_rpg_systems.gd -gexit \
+            2>&1 | tee build/test-results/rpg-systems.log | tail -n 40
