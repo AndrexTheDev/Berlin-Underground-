@@ -31,6 +31,14 @@ func test_hud_builds_its_widgets() -> void:
 	assert_not_null(hud.get("_mission_label"), "Missionszeile gebaut")
 	assert_not_null(hud.get("_fps_label"), "Statuszeile gebaut")
 	assert_not_null(hud.get("_minimap"), "Minimap gebaut")
+	assert_not_null(hud.get("_special_rect"), "Spezialeffekt-Overlay gebaut")
+	assert_not_null(hud.get("_stamina_bar"), "Ausdauerbalken gebaut")
+	assert_not_null(hud.get("_special_bar"), "Spezialbalken gebaut")
+	assert_not_null(hud.get("_money_label"), "Geldanzeige gebaut")
+	assert_not_null(hud.get("_ammo_label"), "Munitionsanzeige gebaut")
+	assert_not_null(hud.get("_compass_label"), "Kompassanzeige gebaut")
+	var stars: Array = hud.get("_stars")
+	assert_eq(stars.size(), 5, "Fuenf Fahndungssterne gebaut")
 
 
 func test_hp_bar_follows_player_health_and_turns_red() -> void:
