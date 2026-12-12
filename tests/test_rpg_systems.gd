@@ -89,6 +89,29 @@ func test_contraband_fencing_and_laundering_loop() -> void:
 	assert_gt(GameState.money, money_before, "Sauberes Geld gestiegen")
 
 
+func test_fence_panel_sale_button_uses_trade_flow() -> void:
+	var inv: ContrabandInventory = GameState.inventory
+	assert_true(inv.add_loot("stolen_phone", 1, 0.0), "Smartphone fuer den Hehler eingepackt")
+	GameState.set_wanted(1)
+	var panels := RpgPanels.new()
+	add_child_autofree(panels)
+	panels.open_fence("fence_alex_alley")
+
+	var sale_button: Button = null
+	for candidate: Node in panels.find_children("*", "Button", true, false):
+		var button: Button = candidate as Button
+		if button.text.begins_with("Schwarz +"):
+			sale_button = button
+			break
+	assert_not_null(sale_button, "Hehler-Panel zeigt den Schwarzverkauf")
+	var dirty_cash_before: int = inv.dirty_cash
+	sale_button.pressed.emit()
+	assert_eq(inv.loot_count("stolen_phone"), 0, "Button verkauft die Beute")
+	assert_gt(inv.dirty_cash, dirty_cash_before, "Verkauf zahlt Schwarzgeld aus")
+	assert_false(panels._status_lbl.text.is_empty(), "Ergebnis erscheint im Panelstatus")
+	panels.close()
+
+
 func test_body_status_injuries_substances_and_hangover() -> void:
 	var bs: BodyStatusSystem = GameState.body_status
 	var base_spd: float = bs.speed_multiplier()
