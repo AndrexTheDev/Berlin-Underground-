@@ -67,6 +67,23 @@ func test_daten_geladen() -> void:
 	assert_gt(_net.tunnels, 0, "Tunnelroehren")
 
 
+func test_visual_builder_keeps_batched_meshes() -> void:
+	var network_root := _net.get_node_or_null("TransitNetwork") as Node3D
+	assert_not_null(network_root, "Visual-Builder verwendet den bestehenden Netz-Root")
+	if network_root == null:
+		return
+	var batches: Array = network_root.find_children("*", "MultiMeshInstance3D", true, false)
+	assert_gt(batches.size(), 0, "Schaechte und Bahnsteige bleiben gebuendelt")
+	var populated_batches: int = 0
+	for batch: MultiMeshInstance3D in batches:
+		if batch.multimesh != null and batch.multimesh.instance_count > 0:
+			populated_batches += 1
+	assert_gt(populated_batches, 0, "mindestens ein MultiMesh enthaelt sichtbare Geometrie")
+	var escalator_mat: Material = TransitNetwork._escalator_mat()
+	assert_true(escalator_mat is ShaderMaterial,
+		"bestehende TransitNetwork-Materialfassade laedt den Rolltreppen-Shader")
+
+
 func test_arten_aus_dem_datensatz() -> void:
 	# Der Datensatz kennt Treppen, Rolltreppen, Aufzuege und reine Zugangs-
 	# punkte. Mindestens drei davon muessen als Schacht auftauchen, sonst

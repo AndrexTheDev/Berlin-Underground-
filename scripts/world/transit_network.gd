@@ -34,10 +34,10 @@ extends Node3D
 ## Bahnsteig-Tiefe (m). Echte Berliner Bahnsteige liegen 4-20 m tief; die
 ## `level`-Werte des Datensatzes (-1 bis -5 Geschosse) werden auf diesen
 ## Bereich abgebildet, damit man mit einem Sprung (0,81 m) nicht rauskommt.
-const TUNNEL_DEPTH: float = 9.0
+const TUNNEL_DEPTH: float = TransitNetworkVisualBuilder.TUNNEL_DEPTH
 const DEPTH_PER_LEVEL: float = 2.0
 ## Tunnelradius (m). Zwei Gleise + Bahnsteigkante passen in 3,6 m.
-const TUNNEL_RADIUS: float = 3.6
+const TUNNEL_RADIUS: float = TransitNetworkVisualBuilder.TUNNEL_RADIUS
 ## Verlaengerung der Bahnsteigachse ueber die Endpunkte hinaus (m).
 const PLATFORM_OVERHANG: float = 18.0
 ## Zugaenge weiter als das von einem Bahnsteig entfernt gelten nicht zu ihm.
@@ -71,18 +71,18 @@ const SHAFT_RADIUS: float = 1.1
 ## Stufenhoehe der Treppe (m) — `move_and_slide()` schafft 0,3 m sicher.
 const STEP_HEIGHT: float = 0.3
 ## Laenge des Treppenlaufs (m) fuer die volle Tiefe.
-const STAIR_RUN: float = 6.0
+const STAIR_RUN: float = TransitNetworkVisualBuilder.STAIR_RUN
 ## Steigung des Zugangsgrabens (Hoehe / Laenge). 0,34 = 18,8 Grad, sicher unter
 ## `floor_max_angle` (45 Grad) — die Treppe ist rauf UND runter begehbar.
 const RAMP_SLOPE: float = 0.34
 ## Halbe Breite des Grabens (m); die volle Breite ist 2 x 1,4 = 2,8 m.
 const SHAFT_HALF_WIDTH: float = 1.4
-const SHAFT_WIDTH: float = 2.8
+const SHAFT_WIDTH: float = TransitNetworkVisualBuilder.SHAFT_WIDTH
 ## Breite und Hoehe der Verbindungsgaenge Schacht -> Bahnsteig (m).
-const GANG_WIDTH: float = 1.8
-const GANG_HEIGHT: float = 2.4
+const GANG_WIDTH: float = TransitNetworkVisualBuilder.GANG_WIDTH
+const GANG_HEIGHT: float = TransitNetworkVisualBuilder.GANG_HEIGHT
 ## Zusaetzliche Breite je Seite am Rampenfuss (Trichter zum Wenden).
-const GANG_FUNNEL: float = 1.0
+const GANG_FUNNEL: float = TransitNetworkVisualBuilder.GANG_FUNNEL
 ## Der Gang liegt um diesen Betrag hoeher als der Boden: sonst bildet seine
 ## Unterkante eine 40-cm-Stufe am Rampenende.
 ## Wie viele Schilder gleichzeitig sichtbar sind. Jedes Label3D ist ein
@@ -111,9 +111,9 @@ const GANG_MOUTH: float = 4.0
 ## Zugaengen haengen damit am Netz.
 const GANG_MAX_LENGTH: float = 120.0
 ## Sichtbare Stufen je Schacht im MultiMesh (30 = tiefster Schacht).
-const SHAFT_STEP_SLOTS: int = 30
+const SHAFT_STEP_SLOTS: int = TransitNetworkVisualBuilder.SHAFT_STEP_SLOTS
 ## Laengste Grabenwand: Podest (2,4 m) + groesster Lauf + 2 m Rand.
-const MAX_SHAFT_RUN: float = 34.0
+const MAX_SHAFT_RUN: float = TransitNetworkVisualBuilder.MAX_SHAFT_RUN
 ## Nur diese Arten bekommen einen sichtbaren Schacht.
 const SHAFT_KINDS: Array[String] = ["access", "stairs", "escalator", "lift"]
 ## Wie weit um den Spieler Schaechte gebaut werden (m).
@@ -1138,155 +1138,42 @@ func _kind_label(kind: String) -> String:
 			return ""
 
 
-## Baut die gesammelten Treppen/Waende/Kappen als je EIN MultiMesh.
-## 3 Draw Calls fuer 171 Zugaege statt 5 813 MeshInstance3D.
+## Delegiert den gebuendelten Szenenaufbau; Zaehler und Material-Fassaden
+## bleiben kompatibel.
 func _build_multimeshes() -> void:
-
-	# Eine gemeinsame Stufenbreite fuer alle Schaechte: die Tiefen sind
-	# 5 bzw. 9 m, die Stufenzahl 17 bzw. 30. Mit fester Breite ueberlappt die
-	# Sicht leicht — das schadet nicht, spart aber eine zweite MultiMesh.
-	var step_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
-		"res://assets/models/generated/roads/ubahn_stair_step.glb",
-		"", Vector3(STAIR_RUN / float(SHAFT_STEP_SLOTS) + 0.03, 0.24, SHAFT_WIDTH),
-		false, false, true)
-	_add_multimesh("StairSteps", _step_xforms, step_mesh,
-		Color(0.34, 0.34, 0.36))
-	if not _escalator_xforms.is_empty():
-		var esc_mat: Material = _escalator_mat()
-		_add_multimesh_mat("EscalatorSteps", _escalator_xforms, step_mesh, esc_mat)
-	if not _lift_xforms.is_empty():
-		_add_multimesh_mat("LiftBeacons", _lift_xforms,
-			SharedMaterials.load_glb_array_mesh(
-				"res://assets/models/generated/roads/ubahn_access_cap.glb",
-				"", Vector3(0.95, 0.85, 0.95), false, false, true),
-			_lift_mat())
-	# Gaenge: EIN MultiMesh. Die Laenge steckt in der Skalierung der Transform.
-	var gang_xforms: Array[Transform3D] = []
-	for i in _gang_xforms.size():
-		var xf: Transform3D = _gang_xforms[i]
-		var gsz: Vector3 = _gang_sizes[i]
-		gang_xforms.append(Transform3D(xf.basis.scaled(Vector3(gsz.x, 1.0, 1.0)),
-			xf.origin))
-	if not gang_xforms.is_empty():
-		_add_multimesh("Gang", gang_xforms,
-			SharedMaterials.load_glb_array_mesh(
-				"res://assets/models/generated/roads/ubahn_corridor_floor.glb",
-				"", Vector3(1.0, _gang_sizes[0].y, _gang_sizes[0].z),
-				false, false, true),
-			Color(0.22, 0.22, 0.24))
-	_add_multimesh("ShaftWalls", _wall_xforms,
-		SharedMaterials.load_glb_array_mesh(
-			"res://assets/models/generated/roads/ubahn_shaft_wall.glb",
-			"", Vector3(MAX_SHAFT_RUN, TUNNEL_DEPTH + 0.6, 0.3),
-			false, false, true),
-		Color(0.26, 0.26, 0.28))
-	_add_multimesh("AccessMarks", _cap_xforms,
-		SharedMaterials.load_glb_array_mesh(
-			"res://assets/models/generated/roads/ubahn_access_cap.glb",
-			"", Vector3(2.0, 0.10, 2.2),
-			false, false, true),
-		Color(0.95, 0.78, 0.10))
-	# Tunnel und Decks: je Linie ein MultiMesh mit der Linienfarbe.
-	var tube_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
-		"res://assets/models/generated/roads/ubahn_tunnel_tube.glb",
-		"", Vector3(TUNNEL_RADIUS, 1.0, TUNNEL_RADIUS),
-		false, false, true)
-	var deck_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
-		"res://assets/models/generated/roads/ubahn_platform_deck.glb",
-		"", Vector3(1.0, 0.35, TUNNEL_RADIUS * 1.4),
-		false, false, true)
-	for line: String in _tube_xforms:
-		_add_multimesh("Tunnel_%s" % line, _tube_xforms[line], tube_mesh,
-			_line_color(line))
-	for line: String in _deck_xforms:
-		_add_multimesh("Platform_%s" % line, _deck_xforms[line], deck_mesh,
-			Color(0.62, 0.62, 0.60))
-	built_nodes += _built_visuals + _tunnels_visual + _platforms_visual
-	_step_xforms.clear()
-	_escalator_xforms.clear()
-	_lift_xforms.clear()
-	_gang_xforms.clear()
-	_gang_sizes.clear()
-	_wall_xforms.clear()
-	_cap_xforms.clear()
-	_deck_xforms.clear()
-	_tube_xforms.clear()
+	built_nodes += TransitNetworkVisualBuilder.build(_root, {
+		"step_xforms": _step_xforms,
+		"escalator_xforms": _escalator_xforms,
+		"lift_xforms": _lift_xforms,
+		"wall_xforms": _wall_xforms,
+		"cap_xforms": _cap_xforms,
+		"gang_xforms": _gang_xforms,
+		"gang_sizes": _gang_sizes,
+		"deck_xforms": _deck_xforms,
+		"tube_xforms": _tube_xforms,
+		"built_visuals": _built_visuals,
+		"tunnels_visual": _tunnels_visual,
+		"platforms_visual": _platforms_visual,
+	})
 	_tunnels_visual = 0
 	_platforms_visual = 0
 
 
-func _add_multimesh(label: String, xforms: Array, mesh: Mesh,
-		color: Color) -> void:
-	_add_multimesh_mat(label, xforms, mesh, _mat(color))
-
-
-func _add_multimesh_mat(label: String, xforms: Array, mesh: Mesh,
-		mat: Material) -> void:
-	if xforms.is_empty():
-		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = xforms.size()
-	for i in xforms.size():
-		mm.set_instance_transform(i, xforms[i] as Transform3D)
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = label
-	mmi.multimesh = mm
-	mmi.material_override = mat
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_root.add_child(mmi)
-
-
+## Kompatible Fassaden fuer bestehende Transit-Visualisierung und Tests.
 static func _escalator_mat() -> Material:
-	if _mats.has("__escalator"):
-		return _mats["__escalator"] as Material
-	var mat: Material = _mat(Color(0.32, 0.34, 0.37))
-	if ResourceLoader.exists("res://shaders/escalator_scroll.gdshader"):
-		var sh: Shader = load("res://shaders/escalator_scroll.gdshader") as Shader
-		if sh != null:
-			var sm := ShaderMaterial.new()
-			sm.shader = sh
-			mat = sm
-	_mats["__escalator"] = mat
-	return mat
+	return TransitNetworkVisualBuilder._escalator_mat()
 
 
 static func _lift_mat() -> Material:
-	if _mats.has("__lift"):
-		return _mats["__lift"] as Material
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.18, 0.72, 0.92, 0.65)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.emission_enabled = true
-	mat.emission = Color(0.24, 0.78, 0.96)
-	mat.emission_energy_multiplier = 1.4
-	_mats["__lift"] = mat
-	return mat
+	return TransitNetworkVisualBuilder._lift_mat()
 
 
 static func _line_color(line: String) -> Color:
-	const LINE_COLORS: Dictionary = {
-		"U1": Color(0.51, 0.72, 0.35),
-		"U2": Color(0.85, 0.20, 0.20),
-		"U5": Color(0.56, 0.36, 0.20),
-		"U8": Color(0.15, 0.40, 0.75),
-		"S5": Color(0.35, 0.45, 0.60),
-	}
-	return LINE_COLORS.get(line, Color(0.45, 0.45, 0.47)) as Color
-
-
-static var _mats: Dictionary = {}
+	return TransitNetworkVisualBuilder._line_color(line)
 
 
 static func _mat(color: Color) -> StandardMaterial3D:
-	if _mats.has(color):
-		return _mats[color] as StandardMaterial3D
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.85
-	_mats[color] = mat
-	return mat
+	return TransitNetworkVisualBuilder._mat(color)
 
 
 # ------------------------------------------------------------------- Abfragen

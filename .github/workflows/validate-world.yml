@@ -143,3 +143,10 @@ jobs:
               escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
               print(f"::error title=HUD and audio GUT diagnostics::{escaped}")
           PY
+
+      - name: Transitnetz-MultiMesh-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_transit_network.gd -gexit \
+            2>&1 | tee build/test-results/transit-network.log | tail -n 40
