@@ -297,6 +297,27 @@ jobs:
               print(f"::error title=WorldBuilder reservation GUT diagnostics::{escaped}")
           PY
 
+      - name: WorldBuilder-Chunk-Grenz-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd -gconfig= -gtest=res://tests/test_world_chunk_eligibility_helper.gd -gexit \
+            2>&1 | tee build/test-results/world-chunk-eligibility.log | tail -n 40
+
+      - name: WorldBuilder-Chunk-Grenz-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/world-chunk-eligibility.log")
+          if not log_path.exists():
+              print("WorldBuilder-Chunk-Grenz-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=WorldBuilder chunk-eligibility GUT diagnostics::{escaped}")
+          PY
+
       - name: WorldBuilder-Nachtleben-Bake-Synchronisierung
         run: |
           set -euo pipefail
