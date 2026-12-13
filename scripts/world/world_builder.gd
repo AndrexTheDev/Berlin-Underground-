@@ -28,6 +28,7 @@ extends Node
 const WorldNavigationHelperScript := preload("res://scripts/world/world_navigation_helper.gd")
 const WorldBuildingQueryHelperScript := preload("res://scripts/world/world_building_query_helper.gd")
 const WorldParcelBuilderScript := preload("res://scripts/world/world_parcel_builder.gd")
+const WorldBuildingPlacementHelperScript := preload("res://scripts/world/world_building_placement_helper.gd")
 const WorldWaterwayHelperScript := preload("res://scripts/world/world_waterway_helper.gd")
 const CHUNK_SIZE: float = 250.0
 ## Kein Raster mehr: die Welt ist so gross wie Berlin. `GRID_DIM` bleibt als
@@ -522,46 +523,7 @@ func inside_building(x: float, z: float) -> bool:
 ## Mittelpunkt im Block kann die Karl-Marx-Allee ueberdecken — gemessen 248
 ## solche Haeuser im Sichtfenster, schlimmster Ueberstand 24,3 m.
 func footprint_is_free(x: float, z: float, width: float, depth: float) -> bool:
-	# Je Achse die EIGENE Kante. Mit `max(width, depth)` fuer beide Achsen
-	# wurde ein 29 x 71 m langes Haus als 71 x 71 geprueft und verworfen —
-	# ganze Blocks blieben leer (gemessen: Chunk (11,10) mit 0 Haeusern,
-	# obwohl 45 von 81 Rasterpunkten bebaubar waren).
-	var hx: float = width * 0.5
-	var hz: float = depth * 0.5
-	# Hauptfahrbahnen werden NICHT abgetastet, sondern exakt geschnitten.
-	#
-	# Fund (2026-12-01): die frueheren acht Randpunkte reichten nicht. Die
-	# Gebaeude sind 41-71 m tief, die Hauptachsen liegen bei krummen
-	# Koordinaten (Mollstr. z = -30, Linienstr. z = -600) und das Lot-Raster
-	# auf Vielfachen von 110. Eine 66 m tiefe Fassade kann eine Fahrbahn
-	# VOLLSTAENDIG ueberspannen, ohne einen Randpunkt zu treffen — gemessen
-	# 11 Gebaeude quer ueber einer Hauptstrasse, eines davon ueber die ganze
-	# Mollstr. hinweg (z = -75.6 bis -9.7).
-	#
-	# Ein feineres 4-m-Raster fand sie, kostete aber 6.3 ms pro Haus und trieb
-	# den Bake-Sync-Test in den Timeout. Strassen sind achsenparallel und die
-	# Grundrisse stehen mit yaw = 0, also ist der Schnitt zweier Rechtecke eine
-	# exakte Rechnung: keine Probe kann eine Fahrbahn mehr verfehlen, und es
-	# kostet einen Vergleich je Strasse.
-	if _crosses_major_street(x, z, hx, hz):
-		return false
-	# Wasser, Wald und Park werden weiter punktuell geprueft: ihre Grenzen
-	# sind unregelmaessig (Spree-Kurve, Waldpolygone) und eine Rechteck-
-	# Naeherung wuerde dort zu viel Bauland verwerfen.
-	var probes: Array[Vector2] = [
-		Vector2(x - hx, z - hz), Vector2(x + hx, z - hz),
-		Vector2(x - hx, z + hz), Vector2(x + hx, z + hz),
-		Vector2(x - hx, z), Vector2(x + hx, z),
-		Vector2(x, z - hz), Vector2(x, z + hz),
-	]
-	for p: Vector2 in probes:
-		if not BerlinGeo.inside_city(p.x, p.y):
-			return false
-		if is_river(p.x, p.y) or BerlinGeo.is_water(p.x, p.y):
-			return false
-		if BerlinGeo.is_forest(p.x, p.y) or is_park_at(p.x, p.y):
-			return false
-	return true
+	return WorldBuildingPlacementHelperScript.footprint_is_free(self, x, z, width, depth)
 
 
 ## Schneidet der Grundriss eine Hauptfahrbahn?
@@ -575,19 +537,11 @@ func footprint_is_free(x: float, z: float, width: float, depth: float) -> bool:
 ## beginnt bei x = 300, ein Haus bei x = -1075 liegt also NICHT auf ihr, auch
 ## wenn `at` (z = -1050) zufaellig in seiner Tiefe liegt.
 func _crosses_major_street(x: float, z: float, hx: float, hz: float) -> bool:
-	return StreetGrid.crosses_rect(x, z, hx, hz, streets())
+	return WorldBuildingPlacementHelperScript._crosses_major_street(self, x, z, hx, hz)
 
 
 func can_build_at(x: float, z: float) -> bool:
-	if not BerlinGeo.inside_city(x, z):
-		return false
-	var blocked: bool = (
-		is_street(x, z) or is_sidewalk(x, z) or is_inner_street(x, z)
-		or is_river_only(x, z) or is_plaza(x, z)
-		or BerlinGeo.is_water(x, z) or BerlinGeo.is_forest(x, z)
-		or is_park_at(x, z) or is_reserved(x, z)
-	)
-	return not blocked
+	return WorldBuildingPlacementHelperScript.can_build_at(self, x, z)
 
 
 ## Liegt eine Position ausserhalb der begehbaren Stadt?
@@ -598,24 +552,14 @@ func can_build_at(x: float, z: float) -> bool:
 ## oeffentlich, und Gehwegpunkte wurden in die Pampa gesetzt). Geprueft wird
 ## jetzt die echte Berliner Grenze.
 func is_outside_city(x: float, z: float) -> bool:
-	return not BerlinGeo.inside_city(x, z)
+	return WorldBuildingPlacementHelperScript.is_outside_city(x, z)
 
 
 ## Liegt der Block (Mittelpunkt + Kantenlaenge) in bebaubarem Gebiet? Prueft
 ## die vier Ecken und die Mitte, aber NICHT auf Strassen — der Block liegt
 ## zwischen ihnen. Wasser, Wald, Park und Stadtgrenze gelten.
 func _block_is_buildable(cx: float, cz: float, size: float) -> bool:
-	var h: float = size * 0.5 - 2.0
-	for p: Vector2 in [Vector2(cx, cz), Vector2(cx - h, cz - h),
-			Vector2(cx + h, cz - h), Vector2(cx - h, cz + h),
-			Vector2(cx + h, cz + h)]:
-		if not BerlinGeo.inside_city(p.x, p.y):
-			return false
-		if is_river(p.x, p.y) or BerlinGeo.is_water(p.x, p.y):
-			return false
-		if BerlinGeo.is_forest(p.x, p.y) or is_park_at(p.x, p.y):
-			return false
-	return true
+	return WorldBuildingPlacementHelperScript._block_is_buildable(self, cx, cz, size)
 
 
 ## Parzellen eines Chunks: 2x2 Blockraster, dezimiert je nach Bebauungsdichte.
