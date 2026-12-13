@@ -28,6 +28,7 @@ extends Node
 const WorldNavigationHelperScript := preload("res://scripts/world/world_navigation_helper.gd")
 const WorldBuildingQueryHelperScript := preload("res://scripts/world/world_building_query_helper.gd")
 const WorldParcelBuilderScript := preload("res://scripts/world/world_parcel_builder.gd")
+const WorldWaterwayHelperScript := preload("res://scripts/world/world_waterway_helper.gd")
 const CHUNK_SIZE: float = 250.0
 ## Kein Raster mehr: die Welt ist so gross wie Berlin. `GRID_DIM` bleibt als
 ## Kompatibilitaetswert fuer Werkzeuge erhalten, die noch in Chunk-Indizes
@@ -170,7 +171,7 @@ const BRIDGE_DECK_EXTRA: float = 1.5
 ## Breite des Flussbettes (m) — kommt aus `BerlinGeo`, damit es nur EINE Zahl
 ## gibt. Vorher stand hier eine eigene 62,0, die zu nichts weiterem gehoerte.
 static func river_width() -> float:
-	return BerlinGeo.SPREE_WIDTH
+	return WorldWaterwayHelperScript.river_width()
 
 
 ## Fluss: die ECHTE Spree aus `BerlinGeo.SPREE`, nicht eine sin-Kurve.
@@ -180,7 +181,7 @@ static func river_width() -> float:
 ## ueber Treptow, Mitte und Moabit nach Spandau; bei 1:1 ist das der Unterschied
 ## zwischen „ein Fluss" und „der Fluss, an dem die Stadt liegt".
 func is_river(x: float, z: float) -> bool:
-	return BerlinGeo.distance_to_spree(x, z) < BerlinGeo.SPREE_WIDTH * 0.5
+	return WorldWaterwayHelperScript.is_river(x, z)
 
 
 ## Fuenf tote Duplikate wurden hier entfernt (chunk_count, street_spawn_points,
@@ -197,11 +198,7 @@ func is_river(x: float, z: float) -> bool:
 ## deshalb die Naeherung: naechster Spree-Punkt zum Punkt (x, bisheriges z).
 ## Wer den echten Verlauf braucht, nimmt `BerlinGeo.distance_to_spree()`.
 func river_center_z(x: float) -> float:
-	# Den Spree-Verlauf bei diesem x suchen: das Segment, das x kreuzt, und
-	# dort interpolieren. Vorher (`nearest_spree_point(x, 0)`) war das falsch:
-	# die Spree liegt bei x = 0 nicht bei z = -230, sondern bei z = -667, und
-	# `Atmosphere` hat die Flusszone deshalb nie getroffen (gemessen: 0 statt 1).
-	return BerlinGeo.spree_z_at_x(x)
+	return WorldWaterwayHelperScript.river_center_z(x)
 
 
 ## Das Strassennetz. Einmal gebaut, danach geteilt — `StreetGrid.majors()`
@@ -243,10 +240,7 @@ func street_distance_z(z: float) -> float:
 ## Das Deck ist ueberall so breit wie die Fahrbahn plus Kappe; die Laenge
 ## entspricht der Flussbreite, es deckt also das ganze Wasser ab.
 func bridge_half_width() -> float:
-	# Deckbreite = halbe Fahrbahn + halber Buergersteig + Kappe. Bewusst EINE
-	# Breite fuer beide Strassenrichtungen: die Kreuzung ist symmetrisch, und
-	# zwei verschiedene Breiten waeren zwei Gelegenheiten fuer eine Luecke.
-	return STREET_WIDTH * 0.5 + SIDEWALK_WIDTH * 0.5 + BRIDGE_DECK_EXTRA
+	return WorldWaterwayHelperScript.bridge_half_width(self)
 
 
 ## Hauptstrassen liegen auf den Chunk-Kanten: x/z = k*CHUNK_SIZE - WORLD_HALF.
@@ -268,18 +262,11 @@ func street_lines(lo: float, hi: float) -> Array[float]:
 ## waren es zwei Faustregeln, die auseinanderliefen (gemessen: Deck 17 m breit
 ## in der falschen Achse, 74 m ueber Land).
 func is_on_bridge(x: float, z: float) -> bool:
-	if not is_river(x, z):
-		return false
-	return _is_on_bridge_river(x, z)
+	return WorldWaterwayHelperScript.is_on_bridge(self, x, z)
 
 
 func _is_on_bridge_river(x: float, z: float) -> bool:
-	var probe := Rect2(x - 0.01, z - 0.01, 0.02, 0.02)
-	var list: Array[Rect2] = bridge_decks(Vector2(x - 1.0, z - 1.0), 2.0)
-	for r: Rect2 in list:
-		if r.intersects(probe):
-			return true
-	return false
+	return WorldWaterwayHelperScript._is_on_bridge_river(self, x, z)
 
 
 ## Brueckendecks als Rechtecke (Weltkoordinaten x/z) fuer den Bereich
@@ -290,54 +277,7 @@ func _is_on_bridge_river(x: float, z: float) -> bool:
 ## die Flussbreite plus Ueberstand auf beide Ufer. Das Deck ist damit breiter
 ## als die Strasse — sonst faellt man an der Fuge zum Buergersteig ins Wasser.
 func bridge_decks(origin: Vector2, size: float) -> Array[Rect2]:
-	# Bruecken entstehen dort, wo eine ECHTE Hauptachse den Fluss quert.
-	# Vorher lagen sie auf dem 250-m-Chunkraster ("jede 250 m eine Bruecke"),
-	# das mit dem Strassennetz nichts zu tun hatte: gemessen lag der Testpunkt
-	# auf keinem Deck, und Fussgaenger fanden 0 von 40 Zielen auf einer Bruecke.
-	var out: Array[Rect2] = []
-	var hw: float = bridge_half_width()
-	var area := Rect2(origin, Vector2(size, size))
-	var span: float = size + 400.0
-	for st: StreetGrid.Street in major_streets():
-		# Der Fluss wird in 2-m-Schritten abgetastet: `is_river()` misst den
-		# echten Abstand zur Spree (sie maandert), nicht mehr `|z - f(x)|`.
-		var run_start: float = NAN
-		if st.axis == "ns":
-			if absf(st.at - (origin.x + size * 0.5)) > size * 0.5 + hw:
-				continue
-			var z: float = maxf(st.from, area.position.y - span)
-			var z_end: float = minf(st.to, area.end.y + span)
-			while z <= z_end:
-				var wet: bool = is_river(st.at, z)
-				if wet and is_nan(run_start):
-					run_start = z
-				elif not wet and not is_nan(run_start):
-					out.append(Rect2(st.at - hw, run_start, hw * 2.0, z - run_start))
-					run_start = NAN
-				z += 2.0
-			if not is_nan(run_start):
-				out.append(Rect2(st.at - hw, run_start, hw * 2.0, z_end - run_start))
-		else:
-			if absf(st.at - (origin.y + size * 0.5)) > size * 0.5 + hw:
-				continue
-			var x: float = maxf(st.from, area.position.x - span)
-			var x_end: float = minf(st.to, area.end.x + span)
-			while x <= x_end:
-				var wet2: bool = is_river(x, st.at)
-				if wet2 and is_nan(run_start):
-					run_start = x
-				elif not wet2 and not is_nan(run_start):
-					out.append(Rect2(run_start, st.at - hw, x - run_start, hw * 2.0))
-					run_start = NAN
-				x += 2.0
-			if not is_nan(run_start):
-				out.append(Rect2(run_start, st.at - hw, x_end - run_start, hw * 2.0))
-	# Nur die Rechtecke zurueckgeben, die den Bereich wirklich treffen.
-	var kept: Array[Rect2] = []
-	for r: Rect2 in out:
-		if r.intersects(area):
-			kept.append(r)
-	return kept
+	return WorldWaterwayHelperScript.bridge_decks(self, origin, size)
 
 
 ## Liegt x auf einer Nord-Sued-Strasse? Nutzt das echte Netz.
@@ -350,7 +290,7 @@ func is_street_z(z: float) -> bool:
 
 
 func is_river_only(x: float, z: float) -> bool:
-	return is_river(x, z) and not is_on_bridge(x, z)
+	return WorldWaterwayHelperScript.is_river_only(self, x, z)
 
 
 ## Liegt (x, z) auf irgendeiner Strasse? Prueft die Ausdehnung der Achse mit —
