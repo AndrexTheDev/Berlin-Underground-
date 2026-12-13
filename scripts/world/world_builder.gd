@@ -31,6 +31,7 @@ const WorldParcelBuilderScript := preload("res://scripts/world/world_parcel_buil
 const WorldBuildingPlacementHelperScript := preload("res://scripts/world/world_building_placement_helper.gd")
 const WorldParkQueryHelperScript := preload("res://scripts/world/world_park_query_helper.gd")
 const WorldReservationHelperScript := preload("res://scripts/world/world_reservation_helper.gd")
+const WorldChunkEligibilityHelperScript := preload("res://scripts/world/world_chunk_eligibility_helper.gd")
 const WorldWaterwayHelperScript := preload("res://scripts/world/world_waterway_helper.gd")
 const CHUNK_SIZE: float = 250.0
 ## Kein Raster mehr: die Welt ist so gross wie Berlin. `GRID_DIM` bleibt als
@@ -122,31 +123,13 @@ func world_to_chunk(pos: Vector3) -> Vector2i:
 ## verworfen — sonst haette die Karte einen 43 x 38 km grossen Streifen Feld
 ## mit Haeusern darauf.
 func is_valid_chunk(cx: int, cy: int) -> bool:
-	var c: Vector3 = chunk_to_world(cx, cy)
-	var h: float = CHUNK_SIZE * 0.5
-	var treffer: int = 0
-	for p: Vector2 in [Vector2(c.x - h, c.z - h), Vector2(c.x + h, c.z - h),
-			Vector2(c.x - h, c.z + h), Vector2(c.x + h, c.z + h)]:
-		if BerlinGeo.inside_city(p.x, p.y):
-			treffer += 1
-	return treffer >= 2 and BerlinGeo.inside_city(c.x, c.z)
+	return WorldChunkEligibilityHelperScript.is_valid_chunk(self, cx, cy)
 
 
 ## Liegt der Chunk im Brandenburger Umland-Guertel (ausserhalb Berlins, bis 7 km
 ## vor der Stadtgrenze)? Ermoeglicht dem ChunkStreamer nahtloses Ausfahren aus Berlin.
 func is_brandenburg_chunk(cx: int, cy: int) -> bool:
-	if is_valid_chunk(cx, cy):
-		return false
-	var c: Vector3 = chunk_to_world(cx, cy)
-	if absf(c.x) > WORLD_HALF + 7000.0 or absf(c.z) > WORLD_HALF + 7000.0:
-		return false
-	var p := Vector2(c.x, c.z)
-	for i: int in range(BerlinGeo.BORDER.size()):
-		var a: Vector2 = BerlinGeo.BORDER[i] as Vector2
-		var b: Vector2 = BerlinGeo.BORDER[(i + 1) % BerlinGeo.BORDER.size()] as Vector2
-		if Geometry2D.get_closest_point_to_segment(p, a, b).distance_to(p) <= 7000.0:
-			return true
-	return false
+	return WorldChunkEligibilityHelperScript.is_brandenburg_chunk(self, cx, cy)
 
 
 ## Wasseroberflaeche des Flusses. Die Kollision liegt hier — nicht bei y = 0.
