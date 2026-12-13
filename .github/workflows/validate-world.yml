@@ -151,6 +151,28 @@ jobs:
             -gconfig= -gtest=res://tests/test_transit_network.gd -gexit \
             2>&1 | tee build/test-results/transit-network.log | tail -n 40
 
+      - name: Transit-Schaft-Builder-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_transit_network_shaft_builder.gd -gexit \
+            2>&1 | tee build/test-results/transit-shaft-builder.log | tail -n 40
+
+      - name: Transit-Schaft-Builder-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/transit-shaft-builder.log")
+          if not log_path.exists():
+              print("Transit-Schaft-Builder-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=Transit shaft-builder GUT diagnostics::{escaped}")
+          PY
+
       - name: Chunk-Fassaden-Regressionen
         run: |
           set -euo pipefail
