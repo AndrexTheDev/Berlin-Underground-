@@ -1,0 +1,101 @@
+extends GutTest
+## Focused coverage for the extracted shaft and gang builder facades.
+
+var _network: TransitNetwork
+
+
+func before_each() -> void:
+	_network = TransitNetwork.new()
+	_network.enabled = false
+	_network.build_visuals = true
+	_network.build_collision = true
+	_network.carve_ground = true
+	add_child_autofree(_network)
+	_network._root = Node3D.new()
+	_network._root.name = "TransitNetwork"
+	_network.add_child(_network._root)
+
+
+func test_shaft_geometry_facade_keeps_collision_batches_and_carve() -> void:
+	var x: float = 120.0
+	var z: float = -45.0
+	var depth: float = 5.0
+	var reached: Vector2 = _network._build_shaft_geometry(
+		x, z, depth, "stairs", "U2")
+	assert_eq(reached, Vector2.INF, "ohne Ziel bleibt der Schacht am Podest")
+	assert_eq(_network._serial, 1, "ein Schacht bekommt genau eine Seriennummer")
+	assert_eq(_network.built_nodes, 1, "ein Schacht erzeugt genau einen Physikkoerper")
+	assert_eq(_network.carve_rects.size(), 1, "ein Schacht meldet eine Bodenaussparung")
+	var shaft := _network._root.get_node_or_null("ShaftBody_001") as StaticBody3D
+	assert_not_null(shaft, "die bestehende ShaftBody-Namensfassade bleibt erhalten")
+	if shaft == null:
+		return
+	var collision: Array = shaft.find_children("*", "CollisionShape3D", true, false)
+	assert_eq(collision.size(), 5, "Rampe, Podest, zwei Waende und Stirnwand")
+	var steps: int = int(ceil(depth / TransitNetwork.STEP_HEIGHT))
+	assert_eq(_network._step_xforms.size(), steps, "Treppenstufen bleiben gebuendelt")
+	assert_eq(_network._wall_xforms.size(), 2, "zwei sichtbare Schachtwaende")
+	assert_eq(_network._cap_xforms.size(), 1, "Zugangskappe bleibt gebuendelt")
+	var entrance_x: float = TransitNetwork.SHAFT_HALF_WIDTH + 0.6
+	var run: float = maxf(depth / TransitNetwork.RAMP_SLOPE, 4.0)
+	var carve: Rect2 = _network.carve_rects[0]
+	assert_almost_eq(carve.position.x, x + entrance_x, 0.001,
+		"Bodenaussparung beginnt am Rampeneingang")
+	assert_almost_eq(carve.position.y, z - TransitNetwork.SHAFT_HALF_WIDTH, 0.001,
+		"Bodenaussparung bleibt um den Schacht zentriert")
+	assert_almost_eq(carve.size.x, run + 2.4 + 0.4, 0.001,
+		"Bodenaussparung deckt Rampe und Podest ab")
+
+
+func test_connection_facade_builds_route_and_gang_collision() -> void:
+	var x: float = 100.0
+	var z: float = 200.0
+	var depth: float = 5.0
+	var run: float = maxf(depth / TransitNetwork.RAMP_SLOPE, 4.0)
+	var entrance_x: float = TransitNetwork.SHAFT_HALF_WIDTH + 0.6
+	var landing_len: float = 2.4
+	var foot_x: float = x + entrance_x + run + landing_len
+	var goal := Vector2(foot_x + 30.0, z)
+	var target := {
+		"a": goal + Vector2(0.0, -10.0),
+		"b": goal + Vector2(0.0, 10.0),
+	}
+	var body := StaticBody3D.new()
+	body.position = Vector3(x, 0.0, z)
+	_network._root.add_child(body)
+	var reached: Vector2 = _network._connect_shaft_to_platform(
+		body, x, z, depth, run, entrance_x, landing_len, target)
+	assert_almost_eq(reached.x, goal.x, 0.001, "Gang erreicht die Bahnsteigachse")
+	assert_almost_eq(reached.y, goal.y, 0.001, "Gang bleibt auf der Zielachse")
+	assert_eq(_network._last_route.size(), 2, "gerader Gang behaelt Anfang und Ziel")
+	assert_eq(_network.gang_count, 1, "gebauter Gang wird einmal gezaehlt")
+	assert_eq(_network._gang_sizes.size(), 1, "ein sichtbarer Gangbatch wird erfasst")
+	var collision: Array = body.find_children("*", "CollisionShape3D", true, false)
+	assert_eq(collision.size(), 4, "Gang enthaelt Boden, zwei Waende und Decke")
+
+
+func test_gang_leg_facade_preserves_local_collision_and_batch_transform() -> void:
+	var x: float = 100.0
+	var z: float = 200.0
+	var depth: float = 5.0
+	var mouth: float = 4.0
+	var from := Vector2(x + 5.0, z)
+	var to := Vector2(x + 25.0, z)
+	var body := StaticBody3D.new()
+	body.position = Vector3(x, 0.0, z)
+	_network._root.add_child(body)
+	_network._gang_leg(body, from, to, x, z, depth, mouth)
+	var collision: Array = body.find_children("*", "CollisionShape3D", true, false)
+	assert_eq(collision.size(), 4, "Gangsegment enthaelt Boden, zwei Waende und Decke")
+	assert_eq(_network._gang_xforms.size(), 1, "ein Gang-Transform fuer das MultiMesh")
+	assert_eq(_network._gang_sizes.size(), 1, "Gangmasse bleiben parallel zum Transform")
+	var expected_width: float = TransitNetwork.GANG_WIDTH + TransitNetwork.GANG_FUNNEL * 2.0
+	var size: Vector3 = _network._gang_sizes[0]
+	assert_almost_eq(size.x, 24.0, 0.001, "Gangboden reicht bis unter die Muendung")
+	assert_almost_eq(size.z, expected_width, 0.001, "Gangbreite samt Wendetrichter")
+	var transform: Transform3D = _network._gang_xforms[0]
+	assert_almost_eq(transform.origin.x, x + 15.0, 0.001,
+		"Gangbatch nutzt die Weltmitte des Abschnitts")
+	assert_almost_eq(transform.origin.y, -depth - 0.2, 0.001,
+		"Gangbatch liegt auf Bahnsteigniveau")
+	assert_almost_eq(transform.origin.z, z, 0.001, "Gangbatch bleibt auf seiner Z-Achse")
