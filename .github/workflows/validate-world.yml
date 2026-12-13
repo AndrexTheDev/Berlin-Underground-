@@ -173,3 +173,10 @@ jobs:
           godot --headless --path . -s addons/gut/gut_cmdln.gd \
             -gconfig= -gtest=res://tests/test_ragdoll_get_up.gd -gexit \
             2>&1 | tee build/test-results/humanoid-death.log | tail -n 40
+
+      - name: Fahrzeug-Visual-Builder-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_vehicle_visual_builder.gd -gexit \
+            2>&1 | tee build/test-results/vehicle-visual-builder.log | tail -n 40
