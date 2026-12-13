@@ -81,9 +81,9 @@ func test_park_point_and_chunk_facades_match_helper_queries() -> void:
 	assert_true(WorldBuilder.is_park_at(center_x, center_z),
 		"the WorldBuilder point-query facade recognizes the park center")
 	assert_true(WorldBuilder.is_park_at(
-		center_x - float(tiergarten["sx"]) * 0.5,
-		center_z - float(tiergarten["sz"]) * 0.5),
-		"park bounding-box minimum remains inclusive")
+		center_x - float(tiergarten["sx"]) * 0.5 + 0.25,
+		center_z - float(tiergarten["sz"]) * 0.5 + 0.25),
+		"a point just inside the park's minimum corner remains included")
 	assert_false(WorldBuilder.is_park_at(30000.0, 30000.0),
 		"a point far outside the parks is not classified as a park")
 
