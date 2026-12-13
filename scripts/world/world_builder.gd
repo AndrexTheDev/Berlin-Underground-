@@ -29,6 +29,7 @@ const WorldNavigationHelperScript := preload("res://scripts/world/world_navigati
 const WorldBuildingQueryHelperScript := preload("res://scripts/world/world_building_query_helper.gd")
 const WorldParcelBuilderScript := preload("res://scripts/world/world_parcel_builder.gd")
 const WorldBuildingPlacementHelperScript := preload("res://scripts/world/world_building_placement_helper.gd")
+const WorldParkQueryHelperScript := preload("res://scripts/world/world_park_query_helper.gd")
 const WorldWaterwayHelperScript := preload("res://scripts/world/world_waterway_helper.gd")
 const CHUNK_SIZE: float = 250.0
 ## Kein Raster mehr: die Welt ist so gross wie Berlin. `GRID_DIM` bleibt als
@@ -323,6 +324,9 @@ func is_plaza(x: float, z: float) -> bool:
 	return Vector2(x - PLAZA_CENTER.x, z - PLAZA_CENTER.z).length() < PLAZA_RADIUS
 
 
+const PARKS_PATH: String = "res://data/parks.json"
+
+
 ## Parks sind jetzt ECHTE Flaechen (`data/parks.json`, 12 Parks, 973 Hektar).
 ## Die alte Fassung markierte zwei 150-m-Chunks als Park — zwei leere Rechtecke,
 ## die mit Berlin nichts zu tun hatten.
@@ -339,60 +343,18 @@ func is_plaza(x: float, z: float) -> bool:
 ## Gelesen wird beim ersten Zugriff (nicht als `const`, weil `FileAccess` erst
 ## zur Laufzeit existiert) und dann gecacht. Die Rechtecke sind die Bounding-
 ## Box der amtlichen Umrisse — die Form selbst zeichnet `ParkBuilder`.
-static var _park_rects: Array = []
-static var _park_rects_loaded: bool = false
-
-const PARKS_PATH: String = "res://data/parks.json"
-
-
 static func park_rects() -> Array:
-	if _park_rects_loaded:
-		return _park_rects
-	_park_rects_loaded = true
-	_park_rects = []
-	var text: String = FileAccess.get_file_as_string(PARKS_PATH)
-	if text.is_empty():
-		push_warning("data/parks.json fehlt — Städtebau kennt keine Parkflaechen")
-		return _park_rects
-	var doc: Variant = JSON.parse_string(text)
-	if doc is not Dictionary:
-		return _park_rects
-	for entry: Variant in (doc as Dictionary).get("parks", []):
-		var park: Dictionary = entry
-		var outline: Array = park.get("outline", [])
-		if outline.is_empty():
-			continue
-		var min_x: float = INF
-		var max_x: float = -INF
-		var min_z: float = INF
-		var max_z: float = -INF
-		for pt: Variant in outline:
-			var xy: Array = pt
-			min_x = minf(min_x, float(xy[0]))
-			max_x = maxf(max_x, float(xy[0]))
-			min_z = minf(min_z, float(xy[1]))
-			max_z = maxf(max_z, float(xy[1]))
-		_park_rects.append({
-			"cx": (min_x + max_x) * 0.5, "cz": (min_z + max_z) * 0.5,
-			"sx": max_x - min_x, "sz": max_z - min_z,
-			"id": String(park.get("id", "")),
-		})
-	return _park_rects
+	return WorldParkQueryHelperScript.park_rects(PARKS_PATH)
 
 
 ## Liegt der Chunk-Mittelpunkt in einem echten Park?
 func is_park(cx: int, cy: int) -> bool:
-	var mid: Vector3 = chunk_to_world(cx, cy)
-	return is_park_at(mid.x, mid.z)
+	return WorldParkQueryHelperScript.is_park(self, PARKS_PATH, cx, cy)
 
 
 ## Liegt die EXAKTE Position in einem Park?
 func is_park_at(x: float, z: float) -> bool:
-	for p: Dictionary in park_rects():
-		if absf(x - float(p["cx"])) <= float(p["sx"]) * 0.5 \
-				and absf(z - float(p["cz"])) <= float(p["sz"]) * 0.5:
-			return true
-	return false
+	return WorldParkQueryHelperScript.is_park_at(PARKS_PATH, x, z)
 
 
 ## Darf an dieser Position ein Gebaeude stehen?
