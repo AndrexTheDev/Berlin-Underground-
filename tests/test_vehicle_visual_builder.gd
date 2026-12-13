@@ -19,7 +19,11 @@ func test_chassis_and_four_wheel_rays_are_built() -> void:
 	if vehicle._body_visual != null:
 		assert_gt(vehicle._body_visual.get_child_count(), 0, "Karosserie ist befuellt")
 
-	var collision := vehicle.get_node_or_null("CollisionShape3D") as CollisionShape3D
+	var collision: CollisionShape3D = null
+	for child: Node in vehicle.get_children():
+		if child is CollisionShape3D:
+			collision = child as CollisionShape3D
+			break
 	assert_not_null(collision, "Chassis-Kollision wird gebaut")
 	if collision == null:
 		return
