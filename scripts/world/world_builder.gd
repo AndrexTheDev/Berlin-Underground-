@@ -30,6 +30,7 @@ const WorldBuildingQueryHelperScript := preload("res://scripts/world/world_build
 const WorldParcelBuilderScript := preload("res://scripts/world/world_parcel_builder.gd")
 const WorldBuildingPlacementHelperScript := preload("res://scripts/world/world_building_placement_helper.gd")
 const WorldParkQueryHelperScript := preload("res://scripts/world/world_park_query_helper.gd")
+const WorldReservationHelperScript := preload("res://scripts/world/world_reservation_helper.gd")
 const WorldWaterwayHelperScript := preload("res://scripts/world/world_waterway_helper.gd")
 const CHUNK_SIZE: float = 250.0
 ## Kein Raster mehr: die Welt ist so gross wie Berlin. `GRID_DIM` bleibt als
@@ -357,23 +358,6 @@ func is_park_at(x: float, z: float) -> bool:
 	return WorldParkQueryHelperScript.is_park_at(PARKS_PATH, x, z)
 
 
-## Darf an dieser Position ein Gebaeude stehen?
-## Flaechen, auf denen KEIN prozedurales Gebaeude stehen darf, weil dort ein
-## echtes Bauwerk hin soll (Clubs, Partymeilen). Gefuellt von
-## `NightlifeBuilder`, gelesen von `get_parcels()` UND von `can_build_at()`.
-##
-## Warum es das braucht: die Parzellen entstehen VOR den Clubs (Chunk-Generator
-## laeuft beim Streaming, Clubs beim Start). Ohne Reservierung standen Berghain
-## & Co. in prozeduralen Wohnhaeusern — gemessen: eine Parzelle hat 28 m
-## Kantenlaenge, ein Club bis 34 m.
-##
-## `static`, weil `WorldBuilder` ein Autoload ist und die Chunks (auch
-## asynchron nachgeladene) dieselbe Liste sehen muessen.
-static var _reserved: Array[Rect2] = []
-
-
-## Reserviert ein Rechteck (Weltkoordinaten x/z) gegen Bebauung. `margin` wird
-## dazugerechnet, damit die Fassade nicht in der Nachbarparzelle klebt.
 ## Ergebnis-Cache fuer `get_parcels()`. Ein Durchlauf ueber alle 5762
 ## gueltigen Chunks kostet ~2 Minuten (jedes Haus prueft die Grundflaeche
 ## gegen das Strassennetz). Tests und HUD fragen dieselben Chunks mehrfach ab
@@ -389,58 +373,50 @@ func _parcels_invalidate() -> void:
 	_parcel_cache.clear()
 
 
+## Reserviert ein Rechteck (Weltkoordinaten x/z) gegen Bebauung. `margin` wird
+## dazugerechnet, damit die Fassade nicht in der Nachbarparzelle klebt.
+## Die statischen Listen im `WorldReservationHelper` verhindern, dass
+## prozedurale Haeuser Clubs und Partymeilen ueberbauen, auch wenn Chunks
+## asynchron nachgeladen werden.
+## Die Parzellen entstehen vor den Clubs; jede Reservierung invalidiert deshalb
+## den Ergebnis-Cache in `WorldBuilder`.
 func reserve_area(center_x: float, center_z: float, half_x: float,
 		half_z: float, margin: float = 2.0) -> void:
-	_reserved.append(Rect2(center_x - half_x - margin, center_z - half_z - margin,
-		(half_x + margin) * 2.0, (half_z + margin) * 2.0))
+	WorldReservationHelperScript.reserve_area(center_x, center_z, half_x, half_z, margin)
 	_parcels_invalidate()
 
 
 ## Ist die Flaeche fuer prozedurale Bebauung gesperrt?
 func is_reserved(x: float, z: float) -> bool:
-	for r: Rect2 in _reserved:
-		if r.has_point(Vector2(x, z)):
-			return true
-	return false
+	return WorldReservationHelperScript.is_reserved(x, z)
 
 
 ## Grundflaechen der Clubs (Weltkoordinaten-Rechteck). Sie sind NICHT
 ## gesperrt — ein prozedurales Haus darf dort stehen —, aber es darf kein Dach
-## ueber den Club legen. Gelesen von `chunk_generator.gd`.
-static var _club_footprints: Array[Rect2] = []
-## Club-Hoehen parallel zu `_club_footprints` (gleicher Index). Das Dach-Kappen
-## in `chunk_generator.gd` braucht die Hoehe, bis zu der ein Haus stehen darf.
-static var _club_heights: Array[float] = []
-
-
+## ueber den Club legen. `chunk_generator.gd` liest dazu die parallelen Hoehen
+## aus dem Helper.
+##
 ## Meldet eine Club-Grundflaeche an (Mittelpunkt + Kantenlaengen).
 func mark_club_footprint(center_x: float, center_z: float, size_x: float,
 		size_z: float, height: float = 8.0) -> void:
-	_club_footprints.append(Rect2(
-		center_x - size_x * 0.5, center_z - size_z * 0.5, size_x, size_z))
-	_club_heights.append(height)
+	WorldReservationHelperScript.mark_club_footprint(
+		center_x, center_z, size_x, size_z, height)
 
 
 ## Bis zu welcher Hoehe darf ein Haus hier stehen? Berghain hat 12 m, ein
 ## 30-m-Wohnhaus daneben wuerde die Decke des Innenraums verdecken.
 ## -1.0 = kein Club, unbegrenzt.
 func club_height_limit(cx: float, cz: float, half_x: float, half_z: float) -> float:
-	var test := Rect2(cx - half_x, cz - half_z, half_x * 2.0, half_z * 2.0)
-	var limit: float = -1.0
-	for i: int in _club_footprints.size():
-		if _club_footprints[i].intersects(test):
-			limit = maxf(limit, _club_heights[i])
-	return limit
+	return WorldReservationHelperScript.club_height_limit(cx, cz, half_x, half_z)
 
 
 ## Anzahl der angemeldeten Club-Grundrisse (Tests).
 func club_footprint_count() -> int:
-	return _club_footprints.size()
+	return WorldReservationHelperScript.club_footprint_count()
 
 
 func clear_club_footprints() -> void:
-	_club_footprints.clear()
-	_club_heights.clear()
+	WorldReservationHelperScript.clear_club_footprints()
 
 
 ## Ueberlappt ein Rechteck (Mittelpunkt + halbe Kanten) eine Reservierung?
@@ -452,23 +428,18 @@ func clear_club_footprints() -> void:
 ## im Berghain stehen, weil ihr Mittelpunkt 10 x 19 m entfernt lag, ihre
 ## Flaeche den Club aber schnitt.
 func is_reserved_rect(cx: float, cz: float, half_x: float, half_z: float) -> bool:
-	var test := Rect2(cx - half_x, cz - half_z, half_x * 2.0, half_z * 2.0)
-	for r: Rect2 in _reserved:
-		if r.intersects(test):
-			return true
-	return false
+	return WorldReservationHelperScript.is_reserved_rect(cx, cz, half_x, half_z)
 
 
-## Nur fuer Tests/Neustart: Reservierungen verwerfen.
+## Nur fuer Tests/Neustart: Reservierungen und Club-Fussabdruecke verwerfen.
 func clear_reserved() -> void:
-	_reserved.clear()
-	clear_club_footprints()
+	WorldReservationHelperScript.clear_reserved()
 	_parcels_invalidate()
 
 
 ## Anzahl der Reservierungen (Tests).
 func reserved_count() -> int:
-	return _reserved.size()
+	return WorldReservationHelperScript.reserved_count()
 
 
 ## Steht an (x, z) ein Haus? Prueft die Parzellen des Chunks, in dem der Punkt
