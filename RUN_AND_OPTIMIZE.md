@@ -137,18 +137,33 @@ Details: `docs/VALIDATION.md`.
 
 ---
 
-### Wichtig: Chunk-Konvention
+### Wichtig: Chunk-Koordinaten und Raster
 
-Die **Straßenachsen liegen auf den Chunk-Rändern** (−750, −600, … 600), die
-**Chunk-Mitten** entsprechend bei −675, −525, … 675. `WorldBuilder.chunk_to_world()`
-und `tools/build_chunks.py` müssen beide diesen Versatz von `CHUNK_SIZE / 2`
-rechnen — sonst steht die Bebauung eine halbe Chunkbreite neben dem Straßennetz.
+Im aktuellen 1:1-Modell liegt die Mitte von Chunk `(cx, cy)` bei
+`(cx * 250, 0, cy * 250)`. `WorldBuilder.world_to_chunk()` ordnet eine Position
+der naechsten Chunk-Mitte zu. Die reale, unregelmaessige Strassenlage kommt
+separat aus `StreetGrid`.
+`street_lines()` und `build_road_waypoints()` sind dagegen das grobe, regulaere
+250-m-Raster fuer bestehende Rasterabfragen und ersetzen `StreetGrid` nicht.
 
-Genau das war bis 2026-12-02 der Fall: 46 von 74 Gebäuden standen in der
-Fahrbahn (bis 6,8 m Überstand), die Straßen waren nur auf einer 0,1 m breiten
-Linie begehbar, und die NPC-KI lief deshalb nicht. Zwei Tests halten das jetzt
-fest (`test_chunk_origin_sits_between_streets`,
-`test_no_building_intrudes_into_the_carriageway`).
+Die Koordinaten- und Raster-Fassaden liegen in `WorldBuilder`; ihre reine
+Berechnung ist in `WorldGridGeometryHelper` gekapselt. Der headless-Test
+`tests/test_world_grid_geometry_helper.gd` prueft Mitte/Inverse, Null- und
+Rundungsgrenzen, inklusive Linienintervallen sowie Endpunkte und Abstand des
+Road-Grids. Die fruehere halbe-Chunk-Verschiebung war ein echter Fehler:
+46 von 74 Gebaeuden standen in der Fahrbahn (bis 6,8 m Ueberstand).
+Der aktuelle Bake-/Laufzeitvertrag bleibt durch die vorhandenen
+Parzellen-/Strassenregressionen abgedeckt.
+
+### WorldBuilder-Strassen- und Bodenabfragen
+
+Die oeffentliche `WorldBuilder`-API bleibt als Fassade erhalten. Der gecachte
+Haupt-/Nebenstrassenaufbau sowie Achsabstand, Strassen-/Gehweg-/Platzklassifikation
+und `ground_height()` liegen in `WorldSurfaceQueryHelper`. Die Regression
+`tests/test_world_surface_query_helper.gd` haelt Cache-Identitaet und bekannte
+Haupt-/Nebenachsen, Gehweg, Platzradius sowie Wasser-, Bruecken- und
+Oberflaechenhoehen fest. Der Test laeuft fokussiert und als Teil der
+Nicht-Quick-Suite; der Workflow fuehrt ihn ebenfalls mit GUT-Diagnose aus.
 
 ---
 

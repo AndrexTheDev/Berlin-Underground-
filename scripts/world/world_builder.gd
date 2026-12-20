@@ -33,6 +33,8 @@ const WorldParkQueryHelperScript := preload("res://scripts/world/world_park_quer
 const WorldReservationHelperScript := preload("res://scripts/world/world_reservation_helper.gd")
 const WorldChunkEligibilityHelperScript := preload("res://scripts/world/world_chunk_eligibility_helper.gd")
 const WorldWaterwayHelperScript := preload("res://scripts/world/world_waterway_helper.gd")
+const WorldGridGeometryHelperScript := preload("res://scripts/world/world_grid_geometry_helper.gd")
+const WorldSurfaceQueryHelperScript := preload("res://scripts/world/world_surface_query_helper.gd")
 const CHUNK_SIZE: float = 250.0
 ## Kein Raster mehr: die Welt ist so gross wie Berlin. `GRID_DIM` bleibt als
 ## Kompatibilitaetswert fuer Werkzeuge erhalten, die noch in Chunk-Indizes
@@ -83,39 +85,18 @@ func get_grid_dim() -> int:
 	return GRID_DIM
 
 
-## Weltmitte eines Chunks.
-##
-## ACHTUNG, Konvention: die Strassenachsen liegen auf den Chunk-RAENDERN, nicht
-## auf der Chunk-Mitte. `get_parcels()` haelt den Innenbereich
-## `CHUNK_SIZE - (STREET_WIDTH + 2 * SIDEWALK_WIDTH)` frei — das ergibt nur dann
-## einen freien Buergersteig, wenn der Chunk-Rand die Strassenmitte ist.
-##
-## Vorher lag der Chunk-Ursprung auf `(cx - 5) * CHUNK_SIZE`, also GENAU auf der
-## Strasse (z. B. x = 0 und x = 150 sind beides Strassenmitten). Damit rechneten
-## Bebauung und Strassennetz um eine halbe Chunkbreite auseinander: gemessen
-## standen **46 von 74 Gebaeuden in der Fahrbahn**, mit bis zu **6,8 m**
-## Ueberstand. Der 14 m breite Buergersteig-Ring schrumpfte auf 0,2 m — und die
-## Strassen waren nur auf einer 0,1 m breiten Linie begehbar. Folge: Buerger
-## blieben an Fassaden haengen, Polizisten kamen nicht durch.
-##
-## Die Strassen (10x10-Raster, Achsen alle 150 m) sind von der Verschiebung
-## unberuehrt — nur die Chunk-Mitten wandern um 75 m, damit sie in die
-## Blockmitten zwischen den Strassen fallen.
-## Mittelpunkt eines Chunks. Konvention: Chunk (0,0) liegt um den Ursprung
-## (Alexanderplatz) — die Chunk-Mitte liegt bei `cx * CHUNK_SIZE`. Das ist die
-## Umkehrung von `world_to_chunk()`, und der Alexanderplatz liegt damit genau
-## in der Mitte des Startchunks, nicht an seinem Rand.
+## Mittelpunkt eines Chunks. Chunk (0,0) liegt auf dem Alexanderplatz; jede
+## Koordinatenstufe verschiebt die Mitte um genau `CHUNK_SIZE` Meter.
+## Das ist ein reines Chunk-Raster: die reale Strassenlage stammt aus `StreetGrid`.
 func chunk_to_world(cx: int, cy: int) -> Vector3:
-	return Vector3(float(cx) * CHUNK_SIZE, 0.0, float(cy) * CHUNK_SIZE)
+	return WorldGridGeometryHelperScript.chunk_to_world(self, cx, cy)
 
 
+## Ordnet eine Position der naechsten Chunk-Mitte zu; die Hoehe wird ignoriert.
+## `round` behaelt den Alexanderplatz in Chunk (0,0), statt ihn durch `floor`
+## an eine Ecke des Gesamtgitters zu verschieben.
 func world_to_chunk(pos: Vector3) -> Vector2i:
-	# GANZZAHLIGE Division, nicht `floor((p + half) / size)`: bei 174 Chunks ist
-	# WORLD_HALF = 21750 = 87 * 250, also liegt der Alexanderplatz (0,0) genau
-	# auf einer Chunk-GRENZE. Mit `floor` landet er in Chunk (87,87), dessen
-	# Mitte 125 m daneben liegt — der Spawn waere an den Rand des Startchunks
-	# gerutscht. `int()` schneidet zur Null hin, damit 0 in Chunk 0 liegt.
-	return Vector2i(int(round(pos.x / CHUNK_SIZE)), int(round(pos.z / CHUNK_SIZE)))
+	return WorldGridGeometryHelperScript.world_to_chunk(self, pos)
 
 
 ## Ist der Chunk bebaubar/begehbar? Prueft die ECHTE Stadtgrenze gegen die vier
@@ -187,39 +168,24 @@ func river_center_z(x: float) -> float:
 	return WorldWaterwayHelperScript.river_center_z(x)
 
 
-## Das Strassennetz. Einmal gebaut, danach geteilt — `StreetGrid.majors()`
-## erzeugt 47 Achsen, das ist billig, aber es soll nicht pro Abfrage passieren.
-static var _grid: Array[StreetGrid.Street] = []
-static var _major_grid: Array[StreetGrid.Street] = []
-static var _grid_built: bool = false
-
-
-## Alle Strassen (Haupt- und Nebenachsen) als `StreetGrid.Street`.
+## Alle Strassen (Haupt- und Nebenachsen) als gecachtes `StreetGrid.Street`-Array.
 func streets() -> Array[StreetGrid.Street]:
-	if not _grid_built:
-		_grid_built = true
-		_major_grid = StreetGrid.majors()
-		_grid = _major_grid.duplicate()
-		for s: StreetGrid.Street in StreetGrid.minors(_major_grid):
-			_grid.append(s)
-	return _grid
+	return WorldSurfaceQueryHelperScript.streets()
 
 
 ## Nur die Hauptachsen (Asphalt, Markierung, Ampeln).
 func major_streets() -> Array[StreetGrid.Street]:
-	if not _grid_built:
-		streets()
-	return _major_grid
+	return WorldSurfaceQueryHelperScript.major_streets()
 
 
-## Abstand zur naechsten Hauptstrasse in X bzw. Z (fuer Verkehr und Optik).
+## Abstand zur naechsten Haupt- oder Nebenstrasse in X bzw. Z.
 ## `INF` heisst: hier ist keine Strasse in dieser Richtung.
 func street_distance_x(x: float) -> float:
-	return StreetGrid.street_distance_axis(x, streets(), "ns")
+	return WorldSurfaceQueryHelperScript.street_distance_x(x)
 
 
 func street_distance_z(z: float) -> float:
-	return StreetGrid.street_distance_axis(z, streets(), "ew")
+	return WorldSurfaceQueryHelperScript.street_distance_z(z)
 
 
 ## Breite (quer) und Laenge (laengs) des Brueckendecks an einer Stelle.
@@ -229,18 +195,9 @@ func bridge_half_width() -> float:
 	return WorldWaterwayHelperScript.bridge_half_width(self)
 
 
-## Hauptstrassen liegen auf den Chunk-Kanten: x/z = k*CHUNK_SIZE - WORLD_HALF.
+## Linien des groben 250-m-Rasters (nicht die reale Strassenachse aus StreetGrid).
 func street_lines(lo: float, hi: float) -> Array[float]:
-	var out: Array[float] = []
-	var k: int = int(floor((lo + WORLD_HALF) / CHUNK_SIZE))
-	while true:
-		var line: float = float(k) * CHUNK_SIZE - WORLD_HALF
-		if line > hi:
-			break
-		if line >= lo:
-			out.append(line)
-		k += 1
-	return out
+	return WorldGridGeometryHelperScript.street_lines(self, lo, hi)
 
 
 ## Steht an (x, z) eine Bruecke? Leitet sich aus `bridge_decks()` ab — den
@@ -268,11 +225,11 @@ func bridge_decks(origin: Vector2, size: float) -> Array[Rect2]:
 
 ## Liegt x auf einer Nord-Sued-Strasse? Nutzt das echte Netz.
 func is_street_x(x: float) -> bool:
-	return StreetGrid.has_street_on_axis(x, streets(), "ns")
+	return WorldSurfaceQueryHelperScript.is_street_x(x)
 
 
 func is_street_z(z: float) -> bool:
-	return StreetGrid.has_street_on_axis(z, streets(), "ew")
+	return WorldSurfaceQueryHelperScript.is_street_z(z)
 
 
 func is_river_only(x: float, z: float) -> bool:
@@ -283,7 +240,7 @@ func is_river_only(x: float, z: float) -> bool:
 ## `is_street_x()` allein wuerde eine Nord-Sued-Strasse auch dort melden, wo sie
 ## gar nicht gebaut ist.
 func is_street(x: float, z: float) -> bool:
-	return StreetGrid.street_at(x, z, streets(), true) != null
+	return WorldSurfaceQueryHelperScript.is_street(x, z)
 
 
 ## Liegt (x, z) auf einer NEBENstrasse (Wohnstrasse, kein Asphalt)?
@@ -291,21 +248,18 @@ func is_street(x: float, z: float) -> bool:
 ## 110-m-Raster aus `StreetGrid.minors()` erzeugt sie, und `major` unterscheidet
 ## sie von den Hauptachsen.
 func is_inner_street(x: float, z: float) -> bool:
-	var st: StreetGrid.Street = StreetGrid.street_at(x, z, streets(), true)
-	return st != null and not st.major
+	return WorldSurfaceQueryHelperScript.is_inner_street(x, z)
 
 
 ## Buergersteig: ein Streifen neben JEDER Strasse (Haupt- und Nebenstrasse).
 ## Vorher war das ein 4-m-Saum am 150-m-Chunkrand — also nur dort, wo das
 ## Raster zufaellig eine Strasse hatte.
 func is_sidewalk(x: float, z: float) -> bool:
-	if is_street(x, z):
-		return false
-	return StreetGrid.sidewalk_at(x, z, streets(), SIDEWALK_WIDTH)
+	return WorldSurfaceQueryHelperScript.is_sidewalk(self, x, z)
 
 
 func is_plaza(x: float, z: float) -> bool:
-	return Vector2(x - PLAZA_CENTER.x, z - PLAZA_CENTER.z).length() < PLAZA_RADIUS
+	return WorldSurfaceQueryHelperScript.is_plaza(self, x, z)
 
 
 const PARKS_PATH: String = "res://data/parks.json"
@@ -503,16 +457,10 @@ func _floors_for(style: StringName, rng: RandomNumberGenerator) -> int:
 	return WorldParcelBuilderScript._floors_for(style, rng)
 
 
-## Fahrbahnen fuer Verkehr & Polizei: Gitter aus Strassenmittellinien.
-## Rueckgabe einer Route als Array[Vector3] (Wegpunkte in Fahrtrichtung).
+## Grobes 250-m-Wegpunktgitter fuer Verkehr/Polizei; reale Strassen liegen in StreetGrid.
+## Rueckgabe der Nord-Sued- und West-Ost-Achsen als Koordinatenarrays.
 func build_road_waypoints() -> Dictionary:
-	var vertical: Array = []   # Nord-Sued
-	var horizontal: Array = [] # West-Ost
-	for i in GRID_DIM + 1:
-		var coord: float = -WORLD_HALF + float(i) * CHUNK_SIZE
-		vertical.append(coord)
-		horizontal.append(coord)
-	return {"vertical": vertical, "horizontal": horizontal}
+	return WorldGridGeometryHelperScript.build_road_waypoints(self)
 
 
 ## Naechster Strassenpunkt zu einer Position (Polizei-Navigation, Fahrzeug-Spawns).
@@ -590,13 +538,4 @@ func player_spawn() -> Vector3:
 ## Buergersteig (0,18 m) bzw. Fahrbahn (0,0 m). Diese Werte sind jetzt auch die
 ## ECHTE Kollision — `chunk_generator`/`chunk_collision` bauen danach.
 func ground_height(x: float, z: float) -> float:
-	if is_river(x, z):
-		if _is_on_bridge_river(x, z):
-			return BRIDGE_Y
-		return WATER_Y
-	var st: StreetGrid.Street = StreetGrid.street_at(x, z, streets(), true)
-	if st != null:
-		return 0.0 if st.major else SIDE_STREET_LIFT
-	if StreetGrid.sidewalk_at(x, z, streets(), SIDEWALK_WIDTH):
-		return SIDEWALK_Y
-	return 0.0
+	return WorldSurfaceQueryHelperScript.ground_height(self, x, z)

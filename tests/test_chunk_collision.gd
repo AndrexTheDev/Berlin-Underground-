@@ -13,9 +13,9 @@ extends GutTest
 const ChunkAssets := preload("res://tests/chunk_assets.gd")
 
 const SAMPLE_CHUNKS: Array[String] = ["chunk_4_4.glb", "chunk_0_0.glb"]
-## Bei Massstab 1:1 sind Chunks 250 m breit. Der Wert stand hier als eigene
-## 150,0 — damit prueften Kollisionsflaeche und Raster gegen die alte Welt.
-const CHUNK_SIZE: float = 250.0
+## Direkt aus WorldBuilder: ein alter eigener 150-m-Wert liess Flaechen- und
+## Rasterpruefungen unbemerkt gegen die ueberholte Weltgroesse laufen.
+const CHUNK_SIZE: float = WorldBuilder.CHUNK_SIZE
 const CHUNK_DIR: String = "res://worlds/chunks/"
 
 ## Einmal geladen: gdlint meldet sonst "duplicated-load".
@@ -85,7 +85,7 @@ func test_ground_collision_covers_the_chunk() -> void:
 	if inst == null:
 		return
 	# Der Boden besteht seit 2.2 aus Streifen (der Fluss wird ausgespart), nicht
-	# mehr aus einer 150x150-Platte. Die Abdeckung wird deshalb als Flaeche
+	# mehr aus einer einzelnen Chunk-grossen Platte. Die Abdeckung wird als Flaeche
 	# gemessen, nicht als Kantenlaenge einer einzelnen Box.
 	var grounds: Array[Node] = []
 	for b in inst.find_children("*", "StaticBody3D", true, false):
@@ -110,7 +110,7 @@ func test_ground_collision_covers_the_chunk() -> void:
 			var top: float = shape.position.y + box.size.y * 0.5
 			assert_true(top >= -0.01 and top <= WorldBuilder.SIDEWALK_Y + 0.01,
 				"Bodenoberkante ist 0,0 oder 0,18 m (gemessen %.2f)" % top)
-	# Die Fahrbahn-/Buergersteigflaeche einer Kachel ist 150x150 minus Fluss.
+	# Die Fahrbahn-/Buergersteigflaeche ist die CHUNK_SIZE-Quadratflaeche minus Fluss.
 	assert_gt(covered, CHUNK_SIZE * CHUNK_SIZE * 0.6,
 		"Boden deckt den Grossteil der Chunkflaeche (%.0f m2)" % covered)
 	inst.free()
@@ -149,20 +149,23 @@ func test_building_bodies_sit_where_the_meshes_are() -> void:
 func test_invisible_ground_has_collision() -> void:
 	if not ChunkAssets.ready(self):
 		return
-	# Randfall: drei Chunks enthalten keine Gebaeude (Alexanderplatz 5_5 und
-	# die beiden Parks 1_7 / 7_2). Dort darf die Kollision NICHT leer sein —
-	# sonst faellt der Spieler genau am Spawnpunkt durch die Welt.
-	var path: String = "res://worlds/chunks/chunk_5_5.glb"
+	# Im aktuellen Raster liegt der Alexanderplatz in chunk_0_0; der Bake
+	# enthaelt dort zwei Gebaeude. chunk_2_0 ist numerisch gebaeudeleer und
+	# prueft deshalb, dass auch offener Boden eine Kollision bekommt.
+	var path: String = "res://worlds/chunks/chunk_2_0.glb"
 	if not ResourceLoader.exists(path):
-		pass_test("chunk_5_5.glb nicht vorhanden")
+		pass_test("chunk_2_0.glb nicht vorhanden")
 		return
-	var inst: Node3D = _load_and_attach("chunk_5_5.glb")
-	assert_not_null(inst, "chunk_5_5.glb laedt")
+	var inst: Node3D = _load_and_attach("chunk_2_0.glb")
+	assert_not_null(inst, "chunk_2_0.glb laedt")
 	if inst == null:
 		return
-	var bodies: Array[Node] = inst.find_children("*", "StaticBody3D", true, false)
-	assert_gte(bodies.size(), 1,
-		"Alexanderplatz-Chunk hat mindestens den Boden (%d Bodies)" % bodies.size())
+	var ground_bodies: Array[Node] = []
+	for body: Node in inst.find_children("*", "StaticBody3D", true, false):
+		if String(body.name).begins_with("GroundBody"):
+			ground_bodies.append(body)
+	assert_gt(ground_bodies.size(), 0,
+		"gebaeudeleerer Chunk (2,0) hat Bodenkollision (%d Bodies)" % ground_bodies.size())
 	inst.free()
 
 
@@ -208,11 +211,9 @@ func test_chunks_are_placed_at_distinct_world_positions() -> void:
 		await get_tree().process_frame
 	# Abstand muss ein Chunk-Raster sein, nicht ein Vielfaches von 0.
 	#
-	# Bei Massstab 1:1 gilt `chunk_to_world(cx, cy) = (cx * 250, 0, cy * 250)`:
-	# KEIN Versatz mehr. Die alte Welt hatte den Ursprung in der Blockmitte
-	# zwischen zwei Strassenachsen (+CHUNK_SIZE/2), weil die Strassen auf den
-	# Chunk-Kanten lagen. Bei 1:1 haengen die Bloecke am echten 110-m-Netz, und
-	# der Chunk-Ursprung liegt auf dem Alex — also auf 0.
+	# `chunk_to_world(cx, cy) = (cx * CHUNK_SIZE, 0, cy * CHUNK_SIZE)`:
+	# kein Versatz. Chunk-Raster und reales Strassennetz sind getrennt; die
+	# Chunk-Mitte (0,0) liegt am Alexanderplatz.
 	var expected: float = CHUNK_SIZE
 	for p in positions:
 		var on_grid_x: bool = is_zero_approx(fmod(p.x, expected))

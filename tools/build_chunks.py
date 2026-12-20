@@ -518,13 +518,13 @@ def world_to_chunk(x: float, z: float):
 
 
 def chunk_to_world(cx: int, cy: int):
-    """Weltmitte eines Chunks.
+    """Weltmitte eines Chunks im aktuellen 1:1-Raster.
 
-    Konvention: die STRASSEN liegen auf den Chunk-RAENDERN (Achsen alle
-    CHUNK_SIZE, ausgehend von -WORLD_HALF). Die Chunk-Mitte liegt damit eine
-    halbe Chunkbreite daneben. Vorher fehlte das `+ CHUNK_SIZE * 0.5` — Bebauung
-    und Strassennetz rechneten um eine halbe Chunkbreite auseinander, und 46 von
-    74 Gebaeuden standen in der Fahrbahn (bis 6,8 m Ueberstand).
+    Die Chunk-Mitte liegt bei `(cx * CHUNK_SIZE, cy * CHUNK_SIZE)`, wie in
+    `WorldBuilder.chunk_to_world()`. Das echte, unregelmaessige Strassennetz
+    kommt separat aus `StreetGrid`; es liegt nicht auf den Chunk-Raendern.
+    Historisch fuehrte ein fehlender halber Chunkversatz in der Parzellenlogik
+    dazu, dass 46 von 74 Gebaeuden in die Fahrbahn ragten (bis 6,8 m).
     """
     # Bei 1:1 gilt dieselbe Konvention wie `WorldBuilder.chunk_to_world()`:
     # die Chunk-Mitte liegt bei cx * CHUNK_SIZE, der Alexanderplatz also in
@@ -1457,11 +1457,10 @@ def _majors() -> list:
 
 
 def _street_lines(lo: float, hi: float) -> list:
-    """Hauptstrassen-Mittellinien im Bereich [lo, hi] (alle CHUNK_SIZE).
+    """Grobe regulaere CHUNK_SIZE-Rasterlinien im inklusiven Bereich [lo, hi].
 
-    Falle aus der ersten Fassung: `chunk_to_world()` liefert die Chunk-MITTE,
-    die Strasse liegt aber auf der Chunk-KANTE. Ein `k * CHUNK_SIZE` ab der
-    Mitte traf deshalb keine Strasse — das Deck landete 75 m daneben.
+    Das ist ein Koordinatenraster fuer bestehende Rasterabfragen, nicht die
+    reale, unregelmaessige Hauptstrassenlage aus `StreetGrid`.
     """
     out = []
     k = math.floor((lo + WORLD_HALF) / CHUNK_SIZE)

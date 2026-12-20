@@ -318,6 +318,50 @@ jobs:
               print(f"::error title=WorldBuilder chunk-eligibility GUT diagnostics::{escaped}")
           PY
 
+      - name: WorldBuilder-Chunkkoordinaten-und-Road-Grid-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_world_grid_geometry_helper.gd -gexit \
+            2>&1 | tee build/test-results/world-grid-geometry.log | tail -n 40
+
+      - name: WorldBuilder-Chunkkoordinaten-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/world-grid-geometry.log")
+          if not log_path.exists():
+              print("WorldBuilder-Chunkkoordinaten-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=WorldBuilder grid-geometry GUT diagnostics::{escaped}")
+          PY
+
+      - name: WorldBuilder-Oberflaechenabfragen-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_world_surface_query_helper.gd -gexit \
+            2>&1 | tee build/test-results/world-surface-queries.log | tail -n 40
+
+      - name: WorldBuilder-Oberflaechenabfragen-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/world-surface-queries.log")
+          if not log_path.exists():
+              print("WorldBuilder-Oberflaechen-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=WorldBuilder surface-query GUT diagnostics::{escaped}")
+          PY
+
       - name: WorldBuilder-Nachtleben-Bake-Synchronisierung
         run: |
           set -euo pipefail
