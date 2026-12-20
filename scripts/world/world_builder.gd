@@ -35,6 +35,7 @@ const WorldChunkEligibilityHelperScript := preload("res://scripts/world/world_ch
 const WorldWaterwayHelperScript := preload("res://scripts/world/world_waterway_helper.gd")
 const WorldGridGeometryHelperScript := preload("res://scripts/world/world_grid_geometry_helper.gd")
 const WorldSurfaceQueryHelperScript := preload("res://scripts/world/world_surface_query_helper.gd")
+const WorldParcelCacheHelperScript := preload("res://scripts/world/world_parcel_cache_helper.gd")
 const CHUNK_SIZE: float = 250.0
 ## Kein Raster mehr: die Welt ist so gross wie Berlin. `GRID_DIM` bleibt als
 ## Kompatibilitaetswert fuer Werkzeuge erhalten, die noch in Chunk-Indizes
@@ -302,12 +303,14 @@ func is_park_at(x: float, z: float) -> bool:
 ##
 ## Der Cache wird bei jeder Aenderung an den Reservierungen (Clubs, Barzeilen)
 ## verworfen. Er ist KEIN Ersatz fuer Determinismus: die Funktion rechnet
-## weiterhin aus Seed und Geografie, sie merkt sich nur das Ergebnis.
-var _parcel_cache: Dictionary = {}
+## weiterhin aus Seed und Geografie, sie merkt sich nur das Ergebnis. Der
+## Cache-Helfer bleibt instanzgebunden, damit jeder WorldBuilder seinen eigenen
+## Ergebnisbestand hat.
+var _parcel_cache_helper := WorldParcelCacheHelperScript.new()
 
 
 func _parcels_invalidate() -> void:
-	_parcel_cache.clear()
+	_parcel_cache_helper.invalidate()
 
 
 ## Reserviert ein Rechteck (Weltkoordinaten x/z) gegen Bebauung. `margin` wird
@@ -435,13 +438,7 @@ func _block_is_buildable(cx: float, cz: float, size: float) -> bool:
 ## Parzellen eines Chunks: 2x2 Blockraster, dezimiert je nach Bebauungsdichte.
 ## Rueckgabe: Array[Dictionary] mit {center: Vector3, size: Vector2, floors: int, style: StringName}
 func get_parcels(cx: int, cy: int) -> Array[Dictionary]:
-	var key: Vector2i = Vector2i(cx, cy)
-	var treffer: Variant = _parcel_cache.get(key)
-	if treffer != null:
-		return treffer
-	var gebaut: Array[Dictionary] = _build_parcels(cx, cy)
-	_parcel_cache[key] = gebaut
-	return gebaut
+	return _parcel_cache_helper.get_parcels(self, cx, cy)
 
 
 ## Delegiert den deterministischen Parzellenbau aus Seed + Geografie.
