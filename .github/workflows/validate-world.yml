@@ -432,6 +432,28 @@ jobs:
             -gconfig= -gtest=res://tests/test_transit_network.gd -gexit \
             2>&1 | tee build/test-results/transit-network.log | tail -n 40
 
+      - name: Transitnetz-Bahnsteig-Builder-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_transit_network_platform_builder.gd -gexit \
+            2>&1 | tee build/test-results/transit-platform-builder.log | tail -n 40
+
+      - name: Transitnetz-Bahnsteig-Builder-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/transit-platform-builder.log")
+          if not log_path.exists():
+              print("Transitnetz-Bahnsteig-Builder-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=Transit platform-builder GUT diagnostics::{escaped}")
+          PY
+
       - name: Transit-Schaft-Builder-Regressionen
         run: |
           set -euo pipefail
