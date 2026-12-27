@@ -210,6 +210,48 @@ jobs:
               print(f"::error title=WorldBuilder parcel GUT diagnostics::{escaped}")
           PY
 
+      - name: WorldBuilder-Parzellen-Cache-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_world_parcel_cache_helper.gd -gexit \
+            2>&1 | tee build/test-results/world-parcel-cache.log | tail -n 40
+
+      - name: WorldBuilder-Parzellen-Cache-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/world-parcel-cache.log")
+          if not log_path.exists():
+              print("WorldBuilder-Parzellen-Cache-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=WorldBuilder parcel-cache GUT diagnostics::{escaped}")
+          PY
+
+      - name: WorldBuilder-Layout-Konfiguration-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd -gconfig= -gtest=res://tests/test_world_layout_config.gd -gexit 2>&1 | tee build/test-results/world-layout-config.log | tail -n 40
+
+      - name: WorldBuilder-Layout-Konfiguration-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/world-layout-config.log")
+          if not log_path.exists():
+              print("WorldBuilder-Layout-Konfiguration-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=WorldBuilder layout-config GUT diagnostics::{escaped}")
+          PY
+
       - name: WorldBuilder-Bebauungs-Regressionen
         run: |
           set -euo pipefail
@@ -318,6 +360,50 @@ jobs:
               print(f"::error title=WorldBuilder chunk-eligibility GUT diagnostics::{escaped}")
           PY
 
+      - name: WorldBuilder-Chunkkoordinaten-und-Road-Grid-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_world_grid_geometry_helper.gd -gexit \
+            2>&1 | tee build/test-results/world-grid-geometry.log | tail -n 40
+
+      - name: WorldBuilder-Chunkkoordinaten-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/world-grid-geometry.log")
+          if not log_path.exists():
+              print("WorldBuilder-Chunkkoordinaten-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=WorldBuilder grid-geometry GUT diagnostics::{escaped}")
+          PY
+
+      - name: WorldBuilder-Oberflaechenabfragen-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_world_surface_query_helper.gd -gexit \
+            2>&1 | tee build/test-results/world-surface-queries.log | tail -n 40
+
+      - name: WorldBuilder-Oberflaechenabfragen-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/world-surface-queries.log")
+          if not log_path.exists():
+              print("WorldBuilder-Oberflaechen-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=WorldBuilder surface-query GUT diagnostics::{escaped}")
+          PY
+
       - name: WorldBuilder-Nachtleben-Bake-Synchronisierung
         run: |
           set -euo pipefail
@@ -345,6 +431,28 @@ jobs:
           godot --headless --path . -s addons/gut/gut_cmdln.gd \
             -gconfig= -gtest=res://tests/test_transit_network.gd -gexit \
             2>&1 | tee build/test-results/transit-network.log | tail -n 40
+
+      - name: Transitnetz-Bahnsteig-Builder-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_transit_network_platform_builder.gd -gexit \
+            2>&1 | tee build/test-results/transit-platform-builder.log | tail -n 40
+
+      - name: Transitnetz-Bahnsteig-Builder-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/transit-platform-builder.log")
+          if not log_path.exists():
+              print("Transitnetz-Bahnsteig-Builder-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=Transit platform-builder GUT diagnostics::{escaped}")
+          PY
 
       - name: Transit-Schaft-Builder-Regressionen
         run: |

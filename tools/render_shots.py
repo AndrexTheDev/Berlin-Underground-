@@ -13,7 +13,7 @@ Aufruf:
 
 Erzeugt:
     docs/shots/hero_fernsehturm.png     Fernsehturm-Hero-Mesh (CC0, generiert)
-    docs/shots/city_block.png           150-m-Chunk mit Altbau/Klinker/Plattenbau
+    docs/shots/city_block.png           schematischer 150-m-Stadtblock (kein aktueller Runtime-Chunk)
     docs/shots/props_lineup.png         Strassen-Props aus der Blender-Pipeline
     docs/shots/gib_lineup.png           Gib-Meshes mit blutigen Stumpf-Kappen
     docs/shots/vehicle_skins.png        Taxi/Polizei/BVG/Civilian-Skins
@@ -153,16 +153,17 @@ def shot_hero(out, samples):
 
 
 def shot_city_block(out, samples):
-    """150-m-Chunk im Stil der Runtime-Parzellierung (Altbau/Klinker/Platte).
+    """Schematischer 150-m-Stadtblock (kein Abbild eines Runtime-Chunks).
 
-    Aufbau entspricht scripts/world/chunk_generator.gd: Bodenplatte, Bloecke an
-    den Chunk-Raendern (Innenhof frei), Strassenraum dazwischen, Fenster nur auf
-    den Fassaden, Spree am Suedrand mit Bruecke an der Hauptstrasse.
+    Die Beispielszene zeigt Altbau/Klinker/Plattenbau, Innenhof, Strassenraum
+    und eine Bruecke. Sie bleibt ein kleines Render-Motiv: Runtime-Chunks sind
+    250 m breit, und ihre realen Strassenachsen stammen aus `StreetGrid`, nicht
+    aus dem hier gezeichneten Randraster.
     """
     reset()
     ground(400, (0.10, 0.10, 0.11, 1.0))
 
-    # Strassenraum + Gehweg (Chunk-Kanten = Strassenmitte, wie in WorldBuilder)
+    # Schematischer Strassenraum der Beispielszene, kein WorldBuilder-Raster.
     bpy.ops.mesh.primitive_plane_add(size=190, location=(0, 0, 0.03))
     bpy.context.object.data.materials.append(material("sidewalk", (0.36, 0.35, 0.33, 1.0), 0.95))
     for x in (-75.0, 75.0):

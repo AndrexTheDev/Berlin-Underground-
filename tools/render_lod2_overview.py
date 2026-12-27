@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Sichtvergleich LoD2-Datensatz <-> gebackene Welt (Draufsicht).
 
-Roadmap 2.4 nennt als Abnahme „LoD2-Gebäude stehen an ihrem Platz". Das war
-bisher nur als Zahl belegt (64 Grundrisse in der Spielwelt, 6,1 % bebaut).
-Dieses Werkzeug macht daraus ein Bild: es rendert eine Draufsicht der
-gebackenen Chunks und legt die LoD2-Grundrisse als Umrisse exakt deckungsgleich
+Roadmap 2.4 nennt als Abnahme „LoD2-Gebäude stehen an ihrem Platz". Die
+Daten-/Bake-Paritaet wird numerisch geprueft. Dieses Werkzeug ergaenzt einen
+Renderweg: Es rendert eine Draufsicht der gebackenen Chunks und legt die
+LoD2-Grundrisse als Umrisse exakt deckungsgleich
 darueber. Weichen Datensatz und Bake auseinander, sind die Umrisse sichtbar
 neben den Mesh-Kanten.
 
@@ -56,10 +56,10 @@ def godot_to_blender(x: float, z: float) -> Vector:
 def chunk_to_world(cx: int, cy: int) -> Vector:
     """Chunk-Mitte in Weltkoordinaten (Godot XZ -> Blender XY).
 
-    Spiegel von `build_chunks.chunk_to_world()`. Das `+ 0.5` ist wesentlich:
-    die Strassen liegen auf den Chunk-KANTEN, die Chunk-Mitte also eine halbe
-    Breite daneben. Ohne es liegt hier alles 75 m versetzt — genau der Fehler,
-    den `_load_lod2()` bis zum 2026-12-01 hatte.
+    Spiegel von `build_chunks.chunk_to_world()`: Die Chunk-Mitte liegt bei
+    `cx * CHUNK_SIZE, cy * CHUNK_SIZE`, ohne einen halben Chunkversatz. Das
+    echte Strassennetz stammt separat aus `StreetGrid` und folgt nicht den
+    Chunk-Kanten. Der alte `+ 0.5`-Versatz wurde aus dem Bake entfernt.
     """
     # Konvention wie `WorldBuilder.chunk_to_world()`: Chunk (cx, cy) liegt bei
     # cx*CHUNK_SIZE — kein Mittelpunkt-Versatz mehr (Massstab 1:1).
