@@ -71,6 +71,8 @@ static func platform_label(target: Dictionary) -> String:
 
 ## Liefert Spielerposition, ersatzweise Kameraposition, fuer die Schilderauswahl.
 static func viewer_position(owner: Node3D) -> Vector3:
+	if not owner.is_inside_tree():
+		return Vector3.INF
 	var tree := owner.get_tree()
 	if tree == null:
 		return Vector3.INF
