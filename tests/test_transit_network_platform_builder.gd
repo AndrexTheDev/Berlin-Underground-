@@ -82,3 +82,49 @@ func test_network_platform_facades_match_helper_output() -> void:
 		Vector2(5.0, 2.0), "the existing _average facade remains compatible")
 	assert_eq(facade_network._average([]), Vector2.ZERO,
 		"the empty-average fallback remains zero")
+
+
+func test_platform_geometry_facade_keeps_batches_and_collision() -> void:
+	var facade_network := _make_network()
+	var helper_network := _make_network()
+	facade_network.build_collision = true
+	helper_network.build_collision = true
+	facade_network._root = Node3D.new()
+	helper_network._root = Node3D.new()
+	facade_network.add_child(facade_network._root)
+	helper_network.add_child(helper_network._root)
+	var record: Dictionary = {
+		"line": "U2",
+		"depth": 9.0,
+		"a": Vector2(0.0, 10.0),
+		"b": Vector2(40.0, 10.0),
+		"axis": Vector2.RIGHT,
+	}
+
+	facade_network._build_platform_geometry(record)
+	TransitNetworkPlatformBuilderScript.build_platform_geometry(helper_network, record)
+	assert_eq(facade_network._tube_xforms, helper_network._tube_xforms,
+		"die Fassade behaelt alle Tunnel-Transforms")
+	assert_eq(facade_network._deck_xforms, helper_network._deck_xforms,
+		"die Fassade behaelt alle Bahnsteigdeck-Transforms")
+	assert_eq(facade_network.tunnels, 1, "Tunnelzaehler bleibt pro Plattform synchron")
+	assert_eq(facade_network._tunnels_visual, 1)
+	assert_eq(facade_network._platforms_visual, 1)
+	assert_eq(facade_network.built_nodes, 1, "ein Plattformkoerper wird gebaut")
+
+	var body := facade_network._root.get_node_or_null("TunnelBody_U2") as StaticBody3D
+	assert_not_null(body, "Tunnel-Kollisionskoerpername bleibt erhalten")
+	if body == null:
+		return
+	assert_eq(body.position, Vector3(20.0, -9.2, 10.0),
+		"Kollisionskoerper bleibt auf der bisherigen Bahnsteigmitte")
+	var shape := body.get_node_or_null("CollisionShape3D") as CollisionShape3D
+	assert_not_null(shape, "Bahnsteig hat seine Kollisionsbox")
+	if shape == null:
+		return
+	var box := shape.shape as BoxShape3D
+	assert_not_null(box, "Kollisionsbox bleibt eine Box")
+	if box == null:
+		return
+	assert_eq(box.size, Vector3(40.0, 0.4, TransitNetwork.TUNNEL_RADIUS * 2.4),
+		"Bahnsteigbox behält Länge, Dicke und Tunnelbreite")
