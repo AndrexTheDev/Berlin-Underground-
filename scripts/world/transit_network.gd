@@ -28,6 +28,7 @@ extends Node3D
 const TransitNetworkShaftBuilder := preload("res://scripts/world/transit_network_shaft_builder.gd")
 const TransitNetworkPlatformBuilder := preload("res://scripts/world/transit_network_platform_builder.gd")
 const TransitNetworkQueryHelper := preload("res://scripts/world/transit_network_query_helper.gd")
+const TransitNetworkStateHelper := preload("res://scripts/world/transit_network_state_helper.gd")
 
 ## Der Weltanker steht in `tools/build_transit_stops.py` (ANCHOR_X/ANCHOR_Z) und
 ## MUSS zu `WorldBuilder.player_spawn()` passen — die Projektion passiert beim
@@ -255,41 +256,7 @@ func build() -> int:
 
 
 func _reset() -> void:
-	if _root != null and is_instance_valid(_root):
-		_root.queue_free()
-	_root = null
-	platforms.clear()
-	shaft_positions.clear()
-	carve_rects.clear()
-	_built_keys.clear()
-	_all_shafts.clear()
-	_all_stops.clear()
-	ChunkCollision.set_carve_rects(carve_rects)
-	signs.clear()
-	_sign_labels.clear()
-	_signs_root = null
-	_step_xforms.clear()
-	_escalator_xforms.clear()
-	_lift_xforms.clear()
-	_gang_xforms.clear()
-	_gang_sizes.clear()
-	_wall_xforms.clear()
-	_cap_xforms.clear()
-	_deck_xforms.clear()
-	_tube_xforms.clear()
-	_tunnels_visual = 0
-	_platforms_visual = 0
-	tunnels = 0
-	shafts = 0
-	gang_count = 0
-	shaft_without_gang = 0
-	gang_targets.clear()
-	gang_legs.clear()
-	built_nodes = 0
-	_built_visuals = 0
-	_tunnels_visual = 0
-	_platforms_visual = 0
-	_serial = 0
+	TransitNetworkStateHelper.reset(self)
 
 
 func _load_data() -> Dictionary:
