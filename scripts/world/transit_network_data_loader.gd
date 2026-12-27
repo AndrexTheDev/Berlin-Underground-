@@ -9,8 +9,12 @@ static func load_data(data_path: String) -> Dictionary:
 	var file := FileAccess.open(data_path, FileAccess.READ)
 	if file == null:
 		return {}
-	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	var json_text: String = file.get_as_text()
 	file.close()
+	var parser := JSON.new()
+	if parser.parse(json_text) != OK:
+		return {}
+	var parsed: Variant = parser.data
 	if parsed is Dictionary:
 		return parsed as Dictionary
 	return {}
