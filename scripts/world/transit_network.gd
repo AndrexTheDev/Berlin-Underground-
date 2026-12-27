@@ -441,24 +441,9 @@ func _update_signs() -> void:
 		_viewer_position(), SIGN_RANGE, SHAFT_HALF_WIDTH)
 
 
-## Position des Spielers (oder einer Kamera). `Vector3.INF`, wenn keiner da ist.
+## Kompatibilitaetsfassade fuer die Spieler-/Kamera-Position der Schilder.
 func _viewer_position() -> Vector3:
-	var tree := get_tree()
-	if tree == null:
-		return Vector3.INF
-	var players := tree.get_nodes_in_group("player")
-	if not players.is_empty():
-		var p: Node3D = players[0] as Node3D
-		# `is_inside_tree()` mitpruefen: waehrend eines Szenenabbaus steht der
-		# Spieler kurz ausserhalb des Baums, `global_position` warnt dann
-		# ("Condition !is_inside_tree()") und liefert (0,0,0) — das Schild
-		# wuerde auf den Alexanderplatz statt an den eigenen Schacht zeigen.
-		if p != null and is_instance_valid(p) and p.is_inside_tree():
-			return p.global_position
-	var cam := get_viewport().get_camera_3d() if get_viewport() != null else null
-	if cam != null:
-		return cam.global_position
-	return Vector3.INF
+	return TransitNetworkSignBuilder.viewer_position(self)
 
 
 ## Linie des naechsten Bahnsteigs zu einer Position ("" wenn keiner nah ist).
