@@ -29,6 +29,7 @@ const TransitNetworkShaftBuilder := preload("res://scripts/world/transit_network
 const TransitNetworkPlatformBuilder := preload("res://scripts/world/transit_network_platform_builder.gd")
 const TransitNetworkQueryHelper := preload("res://scripts/world/transit_network_query_helper.gd")
 const TransitNetworkStateHelper := preload("res://scripts/world/transit_network_state_helper.gd")
+const TransitNetworkDataLoader := preload("res://scripts/world/transit_network_data_loader.gd")
 
 ## Der Weltanker steht in `tools/build_transit_stops.py` (ANCHOR_X/ANCHOR_Z) und
 ## MUSS zu `WorldBuilder.player_spawn()` passen — die Projektion passiert beim
@@ -260,16 +261,7 @@ func _reset() -> void:
 
 
 func _load_data() -> Dictionary:
-	if not ResourceLoader.exists(data_path):
-		return {}
-	var file := FileAccess.open(data_path, FileAccess.READ)
-	if file == null:
-		return {}
-	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	file.close()
-	if parsed is Dictionary:
-		return parsed as Dictionary
-	return {}
+	return TransitNetworkDataLoader.load_data(data_path)
 
 
 ## Tiefe eines Punkts aus seinem `level` (Geschosse unter der Erde).
