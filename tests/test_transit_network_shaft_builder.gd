@@ -101,6 +101,34 @@ func test_gang_leg_facade_preserves_local_collision_and_batch_transform() -> voi
 	assert_almost_eq(transform.origin.z, z, 0.001, "Gangbatch bleibt auf seiner Z-Achse")
 
 
+func test_shaft_building_facade_keeps_filters_radius_and_fallback() -> void:
+	var stops: Array = [
+		{"kind": "stairs", "level": 0, "x": 10.0, "z": 20.0, "line": "U2"},
+		{"kind": "stairs", "level": -1, "x": 15.0, "z": 20.0, "line": "U2"},
+		{"kind": "platform", "level": 0, "x": 20.0, "z": 20.0, "line": "U2"},
+		{"kind": "stairs", "level": 0, "x": 1000.0, "z": 0.0, "line": "U2"},
+	]
+	var built: int = _network._build_shafts(stops, Vector2.ZERO)
+
+	assert_eq(built, 1, "nur der oberirdische Zugang im Bauradius wird gebaut")
+	assert_eq(_network._all_shafts, [Vector2(10.0, 20.0)],
+		"Hindernisliste enthaelt nur passende Schaechte im Bauradius")
+	assert_eq(_network.shafts, 1, "Schaftzaehler bleibt synchron")
+	assert_eq(_network.shaft_positions.size(), 1, "genau ein Zugang wird registriert")
+	assert_eq(_network.built_nodes, 1, "ein unverbundener Zugang baut genau einen Koerper")
+	assert_eq(_network.gang_targets, [Vector2.INF],
+		"ohne erreichbaren Bahnsteig bleibt der Zugang ohne Gang")
+	assert_true(_network.gang_legs[0].is_empty(), "ohne Gang bleiben die Wegpunkte leer")
+
+	stops.append({"kind": "access", "level": 0, "x": 30.0, "z": 40.0, "line": ""})
+	assert_eq(_network._build_shafts(stops, Vector2.ZERO, true), 1,
+		"inkrementeller Bau fuegt den neuen Zugang genau einmal hinzu")
+	assert_eq(_network._build_shafts(stops, Vector2.ZERO, true), 0,
+		"bereits gebaute Positionsschluessel werden uebersprungen")
+	assert_eq(_network.shafts, 2, "Schaftzaehler bleibt nach Streaming korrekt")
+	assert_eq(_network.built_nodes, 2, "kein doppelter Physikkoerper beim Nachbau")
+
+
 func test_route_facades_keep_access_clearance_and_direct_route() -> void:
 	var me := Vector2(100.0, 200.0)
 	_network._all_shafts.clear()
