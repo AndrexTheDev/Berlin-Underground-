@@ -44,6 +44,31 @@ static func build_signs(signs_root: Node3D,
 	return labels
 
 
+## Formatiert Linie, Fahrtrichtung und optionale Koordinaten fuer den Bahnsteig.
+static func platform_label(target: Dictionary) -> String:
+	if target.is_empty():
+		return ""
+	var line: String = String(target.get("line", ""))
+	var center: Vector2 = target.get("center", Vector2.ZERO)
+	var axis: Vector2 = target.get("axis", Vector2.ZERO)
+	# Richtung der Bahnsteigachse als Himmelsrichtung, in die man faehrt.
+	var dir := "Mitte"
+	if axis.length() > 0.1:
+		var deg: float = rad_to_deg(atan2(axis.y, axis.x))
+		if deg > 135.0 or deg < -135.0:
+			dir = "West"
+		elif deg > 45.0:
+			dir = "Sued"
+		elif deg < -45.0:
+			dir = "Nord"
+		else:
+			dir = "Ost"
+	var suffix := ""
+	if center != Vector2.ZERO:
+		suffix = " (%d|%d)" % [int(center.x), int(center.y)]
+	return ("%s > %s%s" % [line, dir, suffix]).strip_edges()
+
+
 static func update_signs(labels: Array[Label3D], signs: Array[Dictionary],
 		viewer: Vector3, sign_range: float, shaft_half_width: float) -> void:
 	if viewer == Vector3.INF:

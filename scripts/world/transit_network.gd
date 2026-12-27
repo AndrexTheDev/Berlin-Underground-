@@ -401,34 +401,9 @@ func _gang_leg(body: StaticBody3D, from: Vector2, to: Vector2, x: float,
 		self, body, from, to, x, z, depth, mouth)
 
 
-## Wie ein Bahnsteig auf dem Schild heisst: Linie und Richtung.
-##
-## Der Datensatz kennt keine Stationsnamen (nur Linie und Lage), deshalb steht
-## auf dem Schild die Linie und die Himmelsrichtung — das ist die Angabe, die
-## man an einer echten U-Bahn-Treppe auch braucht, um die richtige Seite zu
-## nehmen.
+## Kompatibilitaetsfassade: Linie und Fahrtrichtung auf dem Zugangsschild.
 func _platform_label(target: Dictionary) -> String:
-	if target.is_empty():
-		return ""
-	var line: String = String(target.get("line", ""))
-	var center: Vector2 = target.get("center", Vector2.ZERO)
-	var axis: Vector2 = target.get("axis", Vector2.ZERO)
-	# Richtung der Bahnsteigachse als Himmelsrichtung, in die man faehrt.
-	var dir := "Mitte"
-	if axis.length() > 0.1:
-		var deg: float = rad_to_deg(atan2(axis.y, axis.x))
-		if deg > 135.0 or deg < -135.0:
-			dir = "West"
-		elif deg > 45.0:
-			dir = "Sued"
-		elif deg < -45.0:
-			dir = "Nord"
-		else:
-			dir = "Ost"
-	var suffix := ""
-	if center != Vector2.ZERO:
-		suffix = " (%d|%d)" % [int(center.x), int(center.y)]
-	return ("%s > %s%s" % [line, dir, suffix]).strip_edges()
+	return TransitNetworkSignBuilder.platform_label(target)
 
 
 ## Schild ueber jedem Zugang: Linie, Richtung und Zugangsart.
