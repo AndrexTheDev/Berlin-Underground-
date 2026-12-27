@@ -476,6 +476,28 @@ jobs:
               print(f"::error title=Transit shaft-builder GUT diagnostics::{escaped}")
           PY
 
+      - name: Transitnetz-Abfrage-Helper-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_transit_network_query_helper.gd -gexit \
+            2>&1 | tee build/test-results/transit-query-helper.log | tail -n 40
+
+      - name: Transitnetz-Abfrage-Helper-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/transit-query-helper.log")
+          if not log_path.exists():
+              print("Transitnetz-Abfrage-Helper-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=Transit query-helper GUT diagnostics::{escaped}")
+          PY
+
       - name: Chunk-Fassaden-Regressionen
         run: |
           set -euo pipefail
