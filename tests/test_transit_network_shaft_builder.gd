@@ -99,3 +99,27 @@ func test_gang_leg_facade_preserves_local_collision_and_batch_transform() -> voi
 	assert_almost_eq(transform.origin.y, -depth - 0.2, 0.001,
 		"Gangbatch liegt auf Bahnsteigniveau")
 	assert_almost_eq(transform.origin.z, z, 0.001, "Gangbatch bleibt auf seiner Z-Achse")
+
+
+func test_route_facades_keep_access_clearance_and_direct_route() -> void:
+	var me := Vector2(100.0, 200.0)
+	_network._all_shafts.clear()
+	_network._all_shafts.append(me)
+	_network._all_shafts.append(Vector2(160.0, 200.0))
+
+	assert_false(_network._point_blocked(me, me),
+		"der eigene Zugang ist kein Hindernis fuer seinen Gang")
+	assert_true(_network._point_blocked(Vector2(160.0, 200.0), me),
+		"ein fremder Schacht bleibt fuer die Route gesperrt")
+	assert_true(_network._route_free(Vector2(110.0, 210.0), Vector2(130.0, 210.0), me),
+		"eine Strecke ausserhalb des fremden Schachts bleibt frei")
+	assert_false(_network._route_free(Vector2(140.0, 200.0), Vector2(180.0, 200.0), me),
+		"die Hindernispruefung entdeckt den fremden Zugang auf dem Segment")
+
+	_network._all_shafts.clear()
+	_network._all_shafts.append(me)
+	var foot := Vector2(100.0, 200.0)
+	var route: Array[Vector2] = _network._shortest_gang_route(
+		foot, Vector2(140.0, 190.0), Vector2(140.0, 210.0), 100.0, 200.0, 10.0)
+	assert_eq(route, [foot, Vector2(140.0, 200.0)],
+		"die Fassade bewahrt den kuerzesten direkten Gang zur Bahnsteigachse")
