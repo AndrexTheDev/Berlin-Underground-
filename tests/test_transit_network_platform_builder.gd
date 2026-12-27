@@ -27,6 +27,13 @@ func _fixture_stops() -> Array:
 	]
 
 
+func _collision_shape_for(body: StaticBody3D) -> CollisionShape3D:
+	for child: Node in body.get_children():
+		if child is CollisionShape3D:
+			return child as CollisionShape3D
+	return null
+
+
 func test_builder_groups_tracks_and_keeps_platform_geometry_batches() -> void:
 	var network := _make_network()
 	TransitNetworkPlatformBuilderScript.build_platforms(network, _fixture_stops())
@@ -108,23 +115,38 @@ func test_platform_geometry_facade_keeps_batches_and_collision() -> void:
 	assert_eq(facade_network._deck_xforms, helper_network._deck_xforms,
 		"die Fassade behaelt alle Bahnsteigdeck-Transforms")
 	assert_eq(facade_network.tunnels, 1, "Tunnelzaehler bleibt pro Plattform synchron")
+	assert_eq(helper_network.tunnels, facade_network.tunnels)
 	assert_eq(facade_network._tunnels_visual, 1)
 	assert_eq(facade_network._platforms_visual, 1)
 	assert_eq(facade_network.built_nodes, 1, "ein Plattformkoerper wird gebaut")
+	assert_eq(helper_network.built_nodes, facade_network.built_nodes)
 
 	var body := facade_network._root.get_node_or_null("TunnelBody_U2") as StaticBody3D
+	var helper_body := helper_network._root.get_node_or_null("TunnelBody_U2") as StaticBody3D
 	assert_not_null(body, "Tunnel-Kollisionskoerpername bleibt erhalten")
-	if body == null:
+	assert_not_null(helper_body, "Helper erstellt denselben Tunnel-Kollisionskoerper")
+	if body == null or helper_body == null:
 		return
 	assert_eq(body.position, Vector3(20.0, -9.2, 10.0),
 		"Kollisionskoerper bleibt auf der bisherigen Bahnsteigmitte")
-	var shape := body.get_node_or_null("CollisionShape3D") as CollisionShape3D
+	assert_eq(body.position, helper_body.position,
+		"Fassade und Helper platzieren den Kollisionskoerper identisch")
+	assert_eq(body.rotation, helper_body.rotation)
+	assert_eq(body.collision_layer, helper_body.collision_layer)
+	assert_eq(body.collision_mask, helper_body.collision_mask)
+	var shape := _collision_shape_for(body)
+	var helper_shape := _collision_shape_for(helper_body)
 	assert_not_null(shape, "Bahnsteig hat seine Kollisionsbox")
-	if shape == null:
+	assert_not_null(helper_shape, "Helper erstellt dieselbe Kollisionsbox")
+	if shape == null or helper_shape == null:
 		return
 	var box := shape.shape as BoxShape3D
+	var helper_box := helper_shape.shape as BoxShape3D
 	assert_not_null(box, "Kollisionsbox bleibt eine Box")
-	if box == null:
+	assert_not_null(helper_box, "Helper-Kollisionsbox bleibt eine Box")
+	if box == null or helper_box == null:
 		return
 	assert_eq(box.size, Vector3(40.0, 0.4, TransitNetwork.TUNNEL_RADIUS * 2.4),
 		"Bahnsteigbox behält Länge, Dicke und Tunnelbreite")
+	assert_eq(box.size, helper_box.size,
+		"Fassade und Helper behalten identische Kollisionsmaße")
