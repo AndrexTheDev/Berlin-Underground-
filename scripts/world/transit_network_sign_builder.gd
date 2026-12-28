@@ -3,6 +3,33 @@ extends RefCounted
 ## Baut Zugangsschilder und verwaltet ihren begrenzten Label3D-Pool.
 
 
+## Initialisiert den Schild-Container und den begrenzten Label-Pool eines Netzes.
+static func build_for_network(network: TransitNetwork) -> void:
+	if not network.build_visuals or network.shaft_positions.is_empty():
+		return
+	network._signs_root = Node3D.new()
+	network._signs_root.name = "Signs"
+	network._root.add_child(network._signs_root)
+	network._sign_labels = build_signs(
+		network._signs_root, network.shaft_positions, network.platforms, network.signs,
+		TransitNetwork.SIGN_POOL, TransitNetwork.SIGN_RANGE,
+		TransitNetwork.ACCESS_MAX_DISTANCE)
+
+
+## Verarbeitet den Node-Callback und schaltet einen leeren Schilder-Pool ab.
+static func process_signs(network: TransitNetwork) -> void:
+	if network._sign_labels.is_empty():
+		network.set_process(false)
+		return
+	network._update_signs()
+
+
+## Aktualisiert die Labels eines Netzes anhand von Spieler oder Kamera.
+static func update_network(network: TransitNetwork) -> void:
+	update_signs(network._sign_labels, network.signs, network._viewer_position(),
+		TransitNetwork.SIGN_RANGE, TransitNetwork.SHAFT_HALF_WIDTH)
+
+
 static func build_signs(signs_root: Node3D,
 		shaft_positions: Array[Dictionary], platforms: Array[Dictionary],
 		signs: Array[Dictionary], pool_size: int, sign_range: float,

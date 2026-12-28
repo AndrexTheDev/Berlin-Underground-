@@ -349,14 +349,7 @@ func _platform_label(target: Dictionary) -> String:
 ## Container, damit sie zusammen mit dem Netz verworfen werden, und werden nur
 ## gebaut, wenn Bilder gewuenscht sind.
 func _build_signs() -> void:
-	if not build_visuals or shaft_positions.is_empty():
-		return
-	_signs_root = Node3D.new()
-	_signs_root.name = "Signs"
-	_root.add_child(_signs_root)
-	_sign_labels = TransitNetworkSignBuilder.build_signs(
-		_signs_root, shaft_positions, platforms, signs, SIGN_POOL,
-		SIGN_RANGE, ACCESS_MAX_DISTANCE)
+	TransitNetworkSignBuilder.build_for_network(self)
 
 
 ## Verteilt den Schilder-Pool auf die naechsten Zugaenge.
@@ -365,16 +358,12 @@ func _build_signs() -> void:
 ## Spieler (Bench, Tests) bleibt der Pool aus — dann kostet die Beschilderung
 ## nichts.
 func _process(_delta: float) -> void:
-	if _sign_labels.is_empty():
-		set_process(false)
-		return
-	_update_signs()
+	TransitNetworkSignBuilder.process_signs(self)
 
 
 ## Setzt die sichtbaren Schilder auf den SIGN_POOL naechsten Zugaengen.
 func _update_signs() -> void:
-	TransitNetworkSignBuilder.update_signs(_sign_labels, signs,
-		_viewer_position(), SIGN_RANGE, SHAFT_HALF_WIDTH)
+	TransitNetworkSignBuilder.update_network(self)
 
 
 ## Kompatibilitaetsfassade fuer die Spieler-/Kamera-Position der Schilder.

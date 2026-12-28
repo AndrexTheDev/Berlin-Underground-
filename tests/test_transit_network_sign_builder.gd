@@ -13,6 +13,21 @@ func _make_network() -> TransitNetwork:
 	return network
 
 
+func _make_network_with_access(build_visuals: bool = true) -> TransitNetwork:
+	var network := _make_network()
+	network.build_visuals = build_visuals
+	network._root = Node3D.new()
+	network._root.name = "TransitNetwork"
+	network.add_child(network._root)
+	network.shaft_positions.append({
+		"position": Vector2(5.0, 6.0),
+		"kind": "stairs",
+		"line": "U2",
+		"platform": "U2 > Ost",
+	})
+	return network
+
+
 func test_platform_label_handles_empty_targets_and_missing_axes() -> void:
 	assert_eq(TransitNetworkSignBuilderScript.platform_label({}), "",
 		"an empty platform target produces no sign text")
@@ -98,3 +113,62 @@ func test_viewer_position_prefers_group_player_over_camera() -> void:
 	assert_eq(TransitNetworkSignBuilderScript.viewer_position(network), player.global_position)
 	assert_eq(network._viewer_position(), player.global_position,
 		"the player remains preferred over the active camera")
+
+
+func test_network_sign_build_facade_matches_builder_lifecycle() -> void:
+	var facade_network := _make_network_with_access()
+	var helper_network := _make_network_with_access()
+	facade_network._build_signs()
+	TransitNetworkSignBuilderScript.build_for_network(helper_network)
+
+	assert_eq(facade_network.signs, helper_network.signs)
+	assert_eq(facade_network.signs.size(), 1)
+	assert_eq(facade_network.signs[0]["text"], "U2 > Ost [Treppe]")
+	assert_eq(facade_network._signs_root.name, "Signs")
+	assert_eq(facade_network._signs_root.get_parent(), facade_network._root)
+	assert_eq(facade_network._sign_labels.size(), 1)
+	assert_eq(helper_network._sign_labels.size(), facade_network._sign_labels.size())
+	var facade_label: Label3D = facade_network._sign_labels[0]
+	var helper_label: Label3D = helper_network._sign_labels[0]
+	assert_false(facade_label.visible, "Labels bleiben bis zur ersten Pool-Aktualisierung unsichtbar")
+	assert_eq(facade_label.visibility_range_end, TransitNetwork.SIGN_RANGE)
+	assert_eq(facade_label.pixel_size, helper_label.pixel_size)
+	assert_eq(facade_label.font_size, helper_label.font_size)
+	assert_eq(facade_label.outline_size, helper_label.outline_size)
+
+
+func test_sign_build_guards_and_empty_process_pool_are_preserved() -> void:
+	var visuals_disabled := _make_network_with_access(false)
+	visuals_disabled._build_signs()
+	assert_null(visuals_disabled._signs_root,
+		"ohne Visuals wird kein Schilder-Container erstellt")
+	assert_true(visuals_disabled.signs.is_empty())
+
+	var no_accesses := _make_network()
+	no_accesses._root = Node3D.new()
+	no_accesses.add_child(no_accesses._root)
+	no_accesses._build_signs()
+	assert_null(no_accesses._signs_root,
+		"ohne gebaute Zugaenge wird kein Schilder-Container erstellt")
+
+	visuals_disabled.set_process(true)
+	visuals_disabled._process(0.016)
+	assert_false(visuals_disabled.is_processing(),
+		"ein leerer Label-Pool schaltet die Node-Verarbeitung ab")
+
+
+func test_process_facade_updates_nearby_sign_label() -> void:
+	var network := _make_network_with_access()
+	network._build_signs()
+	var player := Node3D.new()
+	player.position = Vector3(3.0, 0.0, 4.0)
+	player.add_to_group("player")
+	add_child_autofree(player)
+
+	network._process(0.016)
+	assert_eq(network._sign_labels.size(), 1)
+	var label: Label3D = network._sign_labels[0]
+	assert_eq(label.text, "U2 > Ost [Treppe]")
+	assert_true(label.visible, "ein Zugang innerhalb der Schilderreichweite wird gezeigt")
+	assert_eq(label.position, Vector3(7.0, 2.4, 6.0),
+		"der Billboard-Pool hält die bisherige Position neben dem Schacht")
