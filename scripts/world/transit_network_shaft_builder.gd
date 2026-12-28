@@ -10,44 +10,28 @@ const TransitNetworkGangBuilder := preload(
 	"res://scripts/world/transit_network_gang_builder.gd")
 const TransitNetworkShaftTargetHelper := preload(
 	"res://scripts/world/transit_network_shaft_target_helper.gd")
+const TransitNetworkShaftStopHelper := preload(
+	"res://scripts/world/transit_network_shaft_stop_helper.gd")
 
 
 ## Baut die Schaechte im gewaehlten Radius und verbindet erreichbare Bahnsteige.
 static func build_shafts(network: TransitNetwork, stops: Array,
 		center: Vector2 = Vector2.INF, only_new: bool = false) -> int:
 	var built: int = 0
-	# Erst ALLE Zugaenge im Radius sammeln, dann bauen. Die Gangpruefung
-	# braucht die vollstaendige Liste, sonst sieht sie nur die schon
-	# gebauten Schaechte (s. `network._all_shafts`).
+	# Alle passenden Zugangspositionen vor dem Bau einsammeln. Die Gangpruefung
+	# braucht die vollstaendige Liste statt nur der bereits gebauten Schaechte.
+	var candidates: Array[Dictionary] = TransitNetworkShaftStopHelper.eligible_stops(
+		stops, center)
 	if not only_new:
 		network._all_shafts.clear()
-		for entry in stops:
-			if not entry is Dictionary:
-				continue
-			var stop: Dictionary = entry
-			if not TransitNetwork.SHAFT_KINDS.has(String(stop.get("kind", ""))):
-				continue
-			if int(stop.get("level", 0)) < 0:
-				continue
-			var px: float = float(stop.get("x", 0.0))
-			var pz: float = float(stop.get("z", 0.0))
-			if center != Vector2.INF and Vector2(px, pz).distance_to(center) > TransitNetwork.BUILD_RADIUS:
-				continue
-			network._all_shafts.append(Vector2(px, pz))
-	for entry in stops:
-		if not entry is Dictionary:
-			continue
-		var stop: Dictionary = entry
+		for stop: Dictionary in candidates:
+			network._all_shafts.append(
+				TransitNetworkShaftStopHelper.shaft_position(stop))
+	for stop: Dictionary in candidates:
 		var kind: String = String(stop.get("kind", ""))
-		if not TransitNetwork.SHAFT_KINDS.has(kind):
-			continue
-		if int(stop.get("level", 0)) < 0:
-			continue  # schon unter der Erde
-		var x: float = float(stop.get("x", 0.0))
-		var z: float = float(stop.get("z", 0.0))
-		# Nur im Bauradius um den Spieler — sonst 8 024 Schaechte auf einmal.
-		if center != Vector2.INF and Vector2(x, z).distance_to(center) > TransitNetwork.BUILD_RADIUS:
-			continue
+		var position: Vector2 = TransitNetworkShaftStopHelper.shaft_position(stop)
+		var x: float = position.x
+		var z: float = position.y
 		# Schon gebaut? Der Schluessel ist die Position, nicht die ID: der
 		# Datensatz enthaelt denselben Zugang teils mehrfach (79 Duplikate).
 		var key := Vector2i(roundi(x), roundi(z))

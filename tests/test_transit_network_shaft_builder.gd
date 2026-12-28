@@ -9,6 +9,8 @@ const TransitNetworkShaftGeometryBuilderScript := preload(
 	"res://scripts/world/transit_network_shaft_geometry_builder.gd")
 const TransitNetworkShaftTargetHelperScript := preload(
 	"res://scripts/world/transit_network_shaft_target_helper.gd")
+const TransitNetworkShaftStopHelperScript := preload(
+	"res://scripts/world/transit_network_shaft_stop_helper.gd")
 
 var _network: TransitNetwork
 
@@ -353,6 +355,39 @@ func test_shaft_target_helper_picks_nearest_reachable_platform() -> void:
 	assert_true(unreachable_network.gang_legs[0].is_empty())
 	assert_eq(unreachable_network.built_nodes, 1,
 		"ein unerreichbarer Kandidat erzeugt keinen zusaetzlichen Schachtkoerper")
+
+
+func test_shaft_stop_helper_filters_once_and_keeps_input_order() -> void:
+	var first: Dictionary = {
+		"kind": "stairs", "x": 10.0, "z": 20.0, "line": "U2",
+	}
+	var underground: Dictionary = {
+		"kind": "access", "level": -1, "x": 15.0, "z": 20.0,
+	}
+	var wrong_kind: Dictionary = {
+		"kind": "platform", "level": 0, "x": 20.0, "z": 20.0,
+	}
+	var outside_radius: Dictionary = {
+		"kind": "access", "level": 0, "x": TransitNetwork.BUILD_RADIUS + 1.0, "z": 0.0,
+	}
+	var default_position: Dictionary = {"kind": "access"}
+	var stops: Array = [first, "not a dictionary", underground, wrong_kind,
+		outside_radius, default_position]
+
+	var candidates: Array[Dictionary] = TransitNetworkShaftStopHelperScript.eligible_stops(
+		stops, Vector2.ZERO)
+	assert_eq(candidates, [first, default_position],
+		"es bleiben nur oberirdische Schachtarten im Radius, in Eingabereihenfolge")
+	assert_eq(TransitNetworkShaftStopHelperScript.shaft_position({}), Vector2.ZERO,
+		"fehlende Koordinaten behalten den bisherigen Null-Default")
+
+	assert_eq(_network._build_shafts(stops, Vector2.ZERO), 2,
+		"die Fassade baut nur die vom Stop-Helper zugelassenen Datensaetze")
+	assert_eq(_network._all_shafts, [Vector2(10.0, 20.0), Vector2.ZERO],
+		"der Hindernis-Vorpass verwendet dieselbe gefilterte Liste")
+	assert_eq(_network.shaft_positions[0]["position"], Vector2(10.0, 20.0))
+	assert_eq(_network.shaft_positions[1]["position"], Vector2.ZERO)
+	assert_eq(_network.built_nodes, 2, "jeder zugelassene Zugang baut genau einen Body")
 
 
 func test_shaft_building_facade_keeps_filters_radius_and_fallback() -> void:
