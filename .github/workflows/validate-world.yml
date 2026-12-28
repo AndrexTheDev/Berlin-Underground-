@@ -432,6 +432,21 @@ jobs:
             -gconfig= -gtest=res://tests/test_transit_network.gd -gexit \
             2>&1 | tee build/test-results/transit-network.log | tail -n 40
 
+      - name: Transitnetz-MultiMesh-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/transit-network.log")
+          if not log_path.exists():
+              print("Transitnetz-MultiMesh-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=Transit MultiMesh GUT diagnostics::{escaped}")
+          PY
+
       - name: Transitnetz-Schilder-Regressionen
         run: |
           set -euo pipefail
