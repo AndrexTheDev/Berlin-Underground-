@@ -72,7 +72,7 @@ func _multimesh_signature(network: TransitNetwork) -> Dictionary:
 		if batch.multimesh != null:
 			for index in batch.multimesh.instance_count:
 				transforms.append(batch.multimesh.get_instance_transform(index))
-		signature[batch.name] = transforms
+		signature[str(batch.name)] = transforms
 	return signature
 
 
@@ -151,8 +151,11 @@ func test_visual_batch_handoff_matches_builder_and_clears_batches() -> void:
 	assert_eq(helper_network.built_nodes, facade_network.built_nodes)
 	assert_eq(facade_network._built_visuals, 7,
 		"der gesammelte Visual-Zaehler bleibt nach dem Szenenaufbau erhalten")
+	assert_eq(helper_network._built_visuals, facade_network._built_visuals)
 	assert_eq(facade_network._tunnels_visual, 0)
 	assert_eq(facade_network._platforms_visual, 0)
+	assert_eq(helper_network._tunnels_visual, facade_network._tunnels_visual)
+	assert_eq(helper_network._platforms_visual, facade_network._platforms_visual)
 	assert_true(facade_network._step_xforms.is_empty())
 	assert_true(facade_network._escalator_xforms.is_empty())
 	assert_true(facade_network._lift_xforms.is_empty())
@@ -162,6 +165,15 @@ func test_visual_batch_handoff_matches_builder_and_clears_batches() -> void:
 	assert_true(facade_network._gang_sizes.is_empty())
 	assert_true(facade_network._deck_xforms.is_empty())
 	assert_true(facade_network._tube_xforms.is_empty())
+	assert_true(helper_network._step_xforms.is_empty())
+	assert_true(helper_network._escalator_xforms.is_empty())
+	assert_true(helper_network._lift_xforms.is_empty())
+	assert_true(helper_network._wall_xforms.is_empty())
+	assert_true(helper_network._cap_xforms.is_empty())
+	assert_true(helper_network._gang_xforms.is_empty())
+	assert_true(helper_network._gang_sizes.is_empty())
+	assert_true(helper_network._deck_xforms.is_empty())
+	assert_true(helper_network._tube_xforms.is_empty())
 
 
 func test_arten_aus_dem_datensatz() -> void:
