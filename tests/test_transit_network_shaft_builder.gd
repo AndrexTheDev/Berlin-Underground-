@@ -7,6 +7,8 @@ const TransitNetworkGangBuilderScript := preload(
 	"res://scripts/world/transit_network_gang_builder.gd")
 const TransitNetworkShaftGeometryBuilderScript := preload(
 	"res://scripts/world/transit_network_shaft_geometry_builder.gd")
+const TransitNetworkShaftTargetHelperScript := preload(
+	"res://scripts/world/transit_network_shaft_target_helper.gd")
 
 var _network: TransitNetwork
 
@@ -279,6 +281,78 @@ func test_gang_leg_facade_preserves_local_collision_and_batch_transform() -> voi
 	assert_almost_eq(transform.origin.y, -depth - 0.2, 0.001,
 		"Gangbatch liegt auf Bahnsteigniveau")
 	assert_almost_eq(transform.origin.z, z, 0.001, "Gangbatch bleibt auf seiner Z-Achse")
+
+
+func test_shaft_target_helper_picks_nearest_reachable_platform() -> void:
+	var x: float = 100.0
+	var z: float = 200.0
+	var unreachable_u2: Dictionary = {
+		"line": "U2",
+		"center": Vector2(x + 5.0, z),
+		"axis": Vector2.RIGHT,
+		"a": Vector2(x - 150.0, z - 10.0),
+		"b": Vector2(x - 150.0, z + 10.0),
+		"depth": 9.0,
+	}
+	var nearest_other_line: Dictionary = {
+		"line": "U5",
+		"center": Vector2(x + 1.0, z),
+		"axis": Vector2.RIGHT,
+		"a": Vector2(x + 35.0, z - 10.0),
+		"b": Vector2(x + 35.0, z + 10.0),
+		"depth": 5.0,
+	}
+	var reachable_u2: Dictionary = {
+		"line": "U2",
+		"center": Vector2(x + 60.0, z),
+		"axis": Vector2.RIGHT,
+		"a": Vector2(x + 50.0, z - 10.0),
+		"b": Vector2(x + 50.0, z + 10.0),
+		"depth": 5.0,
+	}
+	_network.platforms.append(unreachable_u2)
+	_network.platforms.append(nearest_other_line)
+	_network.platforms.append(reachable_u2)
+
+	var target: Dictionary = TransitNetworkShaftTargetHelperScript.select_target(
+		_network, x, z, "U2")
+	assert_eq(target, reachable_u2,
+		"der naechste U2-Bahnsteig ohne Route wird uebersprungen")
+	var target_without_line: Dictionary = TransitNetworkShaftTargetHelperScript.select_target(
+		_network, x, z, "")
+	assert_eq(target_without_line, nearest_other_line,
+		"Zugaenge ohne Linienangabe pruefen alle nahen Bahnsteige")
+
+	var stops: Array = [
+		{"kind": "stairs", "level": 0, "x": x, "z": z, "line": "U2"},
+	]
+	assert_eq(_network._build_shafts(stops, Vector2(x, z)), 1,
+		"der Schaftbau verwendet den ausgewaehlten erreichbaren Datensatz")
+	assert_eq(_network.shaft_positions[0]["depth"], 5.0,
+		"die Rampentiefe folgt dem tatsaechlich gewaehlten Bahnsteig")
+	assert_eq(_network.shaft_positions[0]["platform"],
+		_network._platform_label(reachable_u2))
+	assert_eq(_network.gang_count, 1, "der ausgewaehlte Bahnsteig bleibt angeschlossen")
+	assert_eq(_network.gang_targets, [Vector2(x + 50.0, z)])
+	assert_eq(_network._last_route.size(), 2)
+	var run: float = maxf(5.0 / TransitNetwork.RAMP_SLOPE, 4.0)
+	var foot := Vector2(x + TransitNetwork.SHAFT_HALF_WIDTH + 0.6 + run + 2.4, z)
+	assert_almost_eq(_network._last_route[0].x, foot.x, 0.001)
+	assert_almost_eq(_network._last_route[0].y, foot.y, 0.001)
+	assert_eq(_network._last_route[1], Vector2(x + 50.0, z))
+
+	var unreachable_network := _make_network()
+	unreachable_network.platforms.append(unreachable_u2)
+	assert_eq(TransitNetworkShaftTargetHelperScript.select_target(
+		unreachable_network, x, z, "U2"), {})
+	assert_eq(unreachable_network._build_shafts(stops, Vector2(x, z)), 1,
+		"ohne erreichbare Plattform wird der Schacht einmalig als Fallback gebaut")
+	assert_eq(unreachable_network.shaft_positions[0]["depth"], TransitNetwork.TUNNEL_DEPTH,
+		"der Fallback behaelt die Standardtiefe")
+	assert_eq(unreachable_network.gang_targets, [Vector2.INF])
+	assert_true(unreachable_network.gang_legs[0].is_empty())
+	assert_eq(unreachable_network.built_nodes, 1,
+		"ein unerreichbarer Kandidat erzeugt keinen zusaetzlichen Schachtkoerper")
 
 
 func test_shaft_building_facade_keeps_filters_radius_and_fallback() -> void:
