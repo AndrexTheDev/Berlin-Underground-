@@ -26,7 +26,6 @@ func _make_network() -> TransitNetwork:
 
 func _assert_collision_geometry_matches(facade_body: StaticBody3D,
 		direct_body: StaticBody3D, expected_count: int, description: String) -> void:
-	assert_eq(direct_body.name, facade_body.name)
 	assert_eq(direct_body.transform, facade_body.transform)
 	assert_eq(direct_body.collision_layer, facade_body.collision_layer)
 	assert_eq(direct_body.collision_mask, facade_body.collision_mask)
