@@ -1,6 +1,9 @@
 extends GutTest
 ## Focused coverage for the extracted shaft and gang builder facades.
 
+const TransitNetworkGangRouteHelperScript := preload(
+	"res://scripts/world/transit_network_gang_route_helper.gd")
+
 var _network: TransitNetwork
 
 
@@ -135,19 +138,39 @@ func test_route_facades_keep_access_clearance_and_direct_route() -> void:
 	_network._all_shafts.append(me)
 	_network._all_shafts.append(Vector2(160.0, 200.0))
 
+	var blocked_point := Vector2(160.0, 200.0)
+	var clear_from := Vector2(110.0, 210.0)
+	var clear_to := Vector2(130.0, 210.0)
+	var blocked_from := Vector2(140.0, 200.0)
+	var blocked_to := Vector2(180.0, 200.0)
 	assert_false(_network._point_blocked(me, me),
 		"der eigene Zugang ist kein Hindernis fuer seinen Gang")
-	assert_true(_network._point_blocked(Vector2(160.0, 200.0), me),
+	assert_eq(TransitNetworkGangRouteHelperScript.point_blocked(_network, me, me),
+		_network._point_blocked(me, me), "der Hindernis-Helper behaelt die Fassade")
+	assert_true(_network._point_blocked(blocked_point, me),
 		"ein fremder Schacht bleibt fuer die Route gesperrt")
-	assert_true(_network._route_free(Vector2(110.0, 210.0), Vector2(130.0, 210.0), me),
+	assert_eq(TransitNetworkGangRouteHelperScript.point_blocked(
+		_network, blocked_point, me), _network._point_blocked(blocked_point, me))
+	assert_true(_network._route_free(clear_from, clear_to, me),
 		"eine Strecke ausserhalb des fremden Schachts bleibt frei")
-	assert_false(_network._route_free(Vector2(140.0, 200.0), Vector2(180.0, 200.0), me),
+	assert_eq(TransitNetworkGangRouteHelperScript.route_free(
+		_network, clear_from, clear_to, me), _network._route_free(clear_from, clear_to, me))
+	assert_false(_network._route_free(blocked_from, blocked_to, me),
 		"die Hindernispruefung entdeckt den fremden Zugang auf dem Segment")
+	assert_eq(TransitNetworkGangRouteHelperScript.route_free(
+		_network, blocked_from, blocked_to, me),
+		_network._route_free(blocked_from, blocked_to, me))
 
 	_network._all_shafts.clear()
 	_network._all_shafts.append(me)
 	var foot := Vector2(100.0, 200.0)
+	var axis_a := Vector2(140.0, 190.0)
+	var axis_b := Vector2(140.0, 210.0)
 	var route: Array[Vector2] = _network._shortest_gang_route(
-		foot, Vector2(140.0, 190.0), Vector2(140.0, 210.0), 100.0, 200.0, 10.0)
-	assert_eq(route, [foot, Vector2(140.0, 200.0)],
-		"die Fassade bewahrt den kuerzesten direkten Gang zur Bahnsteigachse")
+		foot, axis_a, axis_b, 100.0, 200.0, 10.0)
+	var helper_route: Array[Vector2] = TransitNetworkGangRouteHelperScript.shortest_gang_route(
+		_network, foot, axis_a, axis_b, 100.0, 200.0, 10.0)
+	assert_eq(route, helper_route,
+		"die Kompatibilitaetsfassade liefert dieselbe Helper-Route")
+	assert_eq(helper_route, [foot, Vector2(140.0, 200.0)],
+		"der Helper bewahrt den kuerzesten direkten Gang zur Bahnsteigachse")
