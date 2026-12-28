@@ -3,20 +3,54 @@ extends GutTest
 
 const TransitNetworkGangRouteHelperScript := preload(
 	"res://scripts/world/transit_network_gang_route_helper.gd")
+const TransitNetworkShaftGeometryBuilderScript := preload(
+	"res://scripts/world/transit_network_shaft_geometry_builder.gd")
 
 var _network: TransitNetwork
 
 
+func _make_network() -> TransitNetwork:
+	var network := TransitNetwork.new()
+	network.enabled = false
+	network.build_visuals = true
+	network.build_collision = true
+	network.carve_ground = true
+	add_child_autofree(network)
+	network._root = Node3D.new()
+	network._root.name = "TransitNetwork"
+	network.add_child(network._root)
+	return network
+
+
+func _assert_collision_geometry_matches(facade_body: StaticBody3D,
+		direct_body: StaticBody3D, expected_count: int, description: String) -> void:
+	assert_eq(direct_body.name, facade_body.name)
+	assert_eq(direct_body.transform, facade_body.transform)
+	assert_eq(direct_body.collision_layer, facade_body.collision_layer)
+	assert_eq(direct_body.collision_mask, facade_body.collision_mask)
+	var facade_shapes: Array = facade_body.find_children("*", "CollisionShape3D", true, false)
+	var direct_shapes: Array = direct_body.find_children("*", "CollisionShape3D", true, false)
+	assert_eq(facade_shapes.size(), expected_count, description)
+	assert_eq(direct_shapes.size(), facade_shapes.size(),
+		"Helper und Fassade bauen gleich viele Kollisionsformen")
+	for index in facade_shapes.size():
+		var facade_shape := facade_shapes[index] as CollisionShape3D
+		var direct_shape := direct_shapes[index] as CollisionShape3D
+		assert_not_null(facade_shape)
+		assert_not_null(direct_shape)
+		if facade_shape == null or direct_shape == null:
+			continue
+		assert_eq(direct_shape.transform, facade_shape.transform)
+		var facade_box := facade_shape.shape as BoxShape3D
+		var direct_box := direct_shape.shape as BoxShape3D
+		assert_not_null(facade_box)
+		assert_not_null(direct_box)
+		if facade_box != null and direct_box != null:
+			assert_eq(direct_box.size, facade_box.size)
+
+
 func before_each() -> void:
-	_network = TransitNetwork.new()
-	_network.enabled = false
-	_network.build_visuals = true
-	_network.build_collision = true
-	_network.carve_ground = true
-	add_child_autofree(_network)
-	_network._root = Node3D.new()
-	_network._root.name = "TransitNetwork"
-	_network.add_child(_network._root)
+	_network = _make_network()
 
 
 func test_shaft_geometry_facade_keeps_collision_batches_and_carve() -> void:
@@ -25,6 +59,28 @@ func test_shaft_geometry_facade_keeps_collision_batches_and_carve() -> void:
 	var depth: float = 5.0
 	var reached: Vector2 = _network._build_shaft_geometry(
 		x, z, depth, "stairs", "U2")
+	var helper_network := _make_network()
+	var helper_reached: Vector2 = TransitNetworkShaftGeometryBuilderScript.build_shaft_geometry(
+		helper_network, x, z, depth, "stairs", "U2")
+	assert_eq(helper_reached, reached, "der direkte Geometry-Helper behaelt den Fallback")
+	assert_eq(helper_network.carve_rects, _network.carve_rects,
+		"Helper und Fassade erzeugen dieselbe Bodenaussparung")
+	assert_eq(helper_network._step_xforms, _network._step_xforms,
+		"Helper und Fassade sammeln dieselben Stufen-Transforms")
+	assert_eq(helper_network._escalator_xforms, _network._escalator_xforms)
+	assert_eq(helper_network._wall_xforms, _network._wall_xforms,
+		"Helper und Fassade sammeln dieselben Wand-Transforms")
+	assert_eq(helper_network._cap_xforms, _network._cap_xforms,
+		"Helper und Fassade sammeln dieselben Kappen-Transforms")
+	assert_eq(helper_network._lift_xforms, _network._lift_xforms)
+	assert_eq(helper_network._gang_xforms, _network._gang_xforms)
+	assert_eq(helper_network._gang_sizes, _network._gang_sizes)
+	assert_eq(helper_network._built_visuals, _network._built_visuals)
+	assert_eq(helper_network._last_route, _network._last_route)
+	assert_eq(helper_network._serial, _network._serial)
+	assert_eq(helper_network.built_nodes, _network.built_nodes)
+	assert_eq(helper_network._root.get_child_count(), _network._root.get_child_count(),
+		"Helper und Fassade bauen jeweils denselben Schacht-Body")
 	assert_eq(reached, Vector2.INF, "ohne Ziel bleibt der Schacht am Podest")
 	assert_eq(_network._serial, 1, "ein Schacht bekommt genau eine Seriennummer")
 	assert_eq(_network.built_nodes, 1, "ein Schacht erzeugt genau einen Physikkoerper")
@@ -33,8 +89,12 @@ func test_shaft_geometry_facade_keeps_collision_batches_and_carve() -> void:
 	assert_not_null(shaft, "die bestehende ShaftBody-Namensfassade bleibt erhalten")
 	if shaft == null:
 		return
-	var collision: Array = shaft.find_children("*", "CollisionShape3D", true, false)
-	assert_eq(collision.size(), 5, "Rampe, Podest, zwei Waende und Stirnwand")
+	var helper_shaft := helper_network._root.get_node_or_null("ShaftBody_001") as StaticBody3D
+	assert_not_null(helper_shaft, "der direkte Geometry-Helper baut denselben Body")
+	if helper_shaft == null:
+		return
+	_assert_collision_geometry_matches(shaft, helper_shaft, 5,
+		"Rampe, Podest, zwei Waende und Stirnwand")
 	var steps: int = int(ceil(depth / TransitNetwork.STEP_HEIGHT))
 	assert_eq(_network._step_xforms.size(), steps, "Treppenstufen bleiben gebuendelt")
 	assert_eq(_network._wall_xforms.size(), 2, "zwei sichtbare Schachtwaende")
@@ -48,6 +108,58 @@ func test_shaft_geometry_facade_keeps_collision_batches_and_carve() -> void:
 		"Bodenaussparung bleibt um den Schacht zentriert")
 	assert_almost_eq(carve.size.x, run + 2.4 + 0.4, 0.001,
 		"Bodenaussparung deckt Rampe und Podest ab")
+
+
+func test_shaft_geometry_helper_matches_connected_facade() -> void:
+	var facade_network := _make_network()
+	var helper_network := _make_network()
+	var x: float = 100.0
+	var z: float = 200.0
+	var depth: float = 5.0
+	var run: float = maxf(depth / TransitNetwork.RAMP_SLOPE, 4.0)
+	var entrance_x: float = TransitNetwork.SHAFT_HALF_WIDTH + 0.6
+	var landing_len: float = 2.4
+	var foot := Vector2(x + entrance_x + run + landing_len, z)
+	var goal := foot + Vector2(30.0, 0.0)
+	var target: Dictionary = {
+		"a": goal + Vector2(0.0, -10.0),
+		"b": goal + Vector2(0.0, 10.0),
+	}
+
+	var facade_reached: Vector2 = facade_network._build_shaft_geometry(
+		x, z, depth, "stairs", "U2", target)
+	var helper_reached: Vector2 = TransitNetworkShaftGeometryBuilderScript.build_shaft_geometry(
+		helper_network, x, z, depth, "stairs", "U2", target)
+	assert_eq(helper_reached, facade_reached,
+		"der direkte Geometry-Helper behaelt den Plattformanschluss")
+	assert_eq(facade_reached, goal, "der verbundene Schacht erreicht die Zielachse")
+	assert_eq(helper_network._last_route, facade_network._last_route)
+	assert_eq(facade_network._last_route, [foot, goal],
+		"die direkte Bahnsteigroute bleibt ohne zusaetzlichen Knick")
+	assert_eq(helper_network.carve_rects, facade_network.carve_rects)
+	assert_eq(helper_network._step_xforms, facade_network._step_xforms)
+	assert_eq(helper_network._wall_xforms, facade_network._wall_xforms)
+	assert_eq(helper_network._cap_xforms, facade_network._cap_xforms)
+	assert_eq(helper_network._gang_xforms, facade_network._gang_xforms)
+	assert_eq(helper_network._gang_sizes, facade_network._gang_sizes)
+	assert_eq(helper_network._built_visuals, facade_network._built_visuals)
+	assert_eq(helper_network.gang_count, facade_network.gang_count)
+	assert_eq(facade_network.gang_count, 1, "ein Anschluss wird genau einmal gezaehlt")
+	assert_eq(helper_network.shaft_without_gang, facade_network.shaft_without_gang)
+	assert_eq(facade_network.shaft_without_gang, 0,
+		"die erreichbare Bahnsteigachse bleibt als Gang angeschlossen")
+	assert_eq(helper_network._serial, facade_network._serial)
+	assert_eq(helper_network.built_nodes, facade_network.built_nodes)
+	assert_eq(helper_network._root.get_child_count(), facade_network._root.get_child_count())
+
+	var facade_body := facade_network._root.get_node_or_null("ShaftBody_001") as StaticBody3D
+	var helper_body := helper_network._root.get_node_or_null("ShaftBody_001") as StaticBody3D
+	assert_not_null(facade_body, "die Fassade baut den verbundenen Schachtkoerper")
+	assert_not_null(helper_body, "der Helper baut denselben verbundenen Schachtkoerper")
+	if facade_body == null or helper_body == null:
+		return
+	_assert_collision_geometry_matches(facade_body, helper_body, 10,
+		"Rampe, Podest, Gang, zwei Waende und geschlitzte Stirnwand")
 
 
 func test_connection_facade_builds_route_and_gang_collision() -> void:
