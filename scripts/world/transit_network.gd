@@ -26,6 +26,8 @@ extends Node3D
 ## Optional: `enabled = false` laesst die Stadt exakt wie vorher.
 
 const TransitNetworkShaftBuilder := preload("res://scripts/world/transit_network_shaft_builder.gd")
+const TransitNetworkBuildCoordinator := preload(
+	"res://scripts/world/transit_network_build_coordinator.gd")
 const TransitNetworkPlatformBuilder := preload("res://scripts/world/transit_network_platform_builder.gd")
 const TransitNetworkQueryHelper := preload("res://scripts/world/transit_network_query_helper.gd")
 const TransitNetworkStateHelper := preload("res://scripts/world/transit_network_state_helper.gd")
@@ -233,27 +235,7 @@ func _ready() -> void:
 
 ## Baut das Netz. Rueckgabe: Anzahl der sichtbaren Knoten (0 = keine Daten).
 func build() -> int:
-	_reset()
-	var data: Dictionary = _load_data()
-	if data.is_empty():
-		push_warning("TransitNetwork: %s fehlt oder ist leer" % data_path)
-		return 0
-	_root = Node3D.new()
-	_root.name = "TransitNetwork"
-	add_child(_root)
-	_all_stops = data.get("stops", [])
-	_build_platforms(_all_stops)
-	# Nur der Startradius. Bei 1:1 sind es 8 024 Zugaenge im Stadtgebiet —
-	# alle auf einmal sprengt das Jolt-Limit (s. BUILD_RADIUS).
-	var spawn: Vector3 = WorldBuilder.player_spawn()
-	_build_shafts(_all_stops, Vector2(spawn.x, spawn.z))
-	_build_signs()
-	_build_multimeshes()
-	# Aussparungen VOR dem Bau der Chunk-Kollision bekannt machen. Die Chunks
-	# streamen nach, lesen die Liste also beim Anlegen.
-	ChunkCollision.set_carve_rects(carve_rects)
-	network_built.emit(platforms.size(), tunnels, shafts)
-	return built_nodes
+	return TransitNetworkBuildCoordinator.build(self)
 
 
 func _reset() -> void:
@@ -291,9 +273,7 @@ func _build_platform_geometry(record: Dictionary) -> void:
 ## Baut fehlende Schaechte rund um `center` nach. Wird vom Spiel pro Frame
 ## aufgerufen; die Liste der bereits gebauten Punkte haelt die Arbeit klein.
 func ensure_around(center: Vector3) -> int:
-	if _all_stops.is_empty():
-		return 0
-	return _build_shafts(_all_stops, Vector2(center.x, center.z), true)
+	return TransitNetworkBuildCoordinator.ensure_around(self, center)
 
 
 ## Baut neue Zugaenge und behaelt die bisherige TransitNetwork-Fassade.

@@ -564,6 +564,28 @@ jobs:
               print(f"::error title=Transit data-loader GUT diagnostics::{escaped}")
           PY
 
+      - name: Transitnetz-Build-Koordinator-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_transit_network_build_coordinator.gd -gexit \
+            2>&1 | tee build/test-results/transit-build-coordinator.log | tail -n 40
+
+      - name: Transitnetz-Build-Koordinator-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/transit-build-coordinator.log")
+          if not log_path.exists():
+              print("Transitnetz-Build-Koordinator-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=Transit build-coordinator GUT diagnostics::{escaped}")
+          PY
+
       - name: Chunk-Fassaden-Regressionen
         run: |
           set -euo pipefail
