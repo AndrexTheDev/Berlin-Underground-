@@ -3,6 +3,15 @@ extends RefCounted
 ## Fasst VBB-Bahnsteigpunkte zu Bahnsteigen zusammen und leitet Achsen ab.
 
 
+## Wandelt das Stationslevel in die begrenzte Bahnsteigtiefe um.
+static func depth_of(level: int) -> float:
+	var steps: int = clampi(-level, 0, 6)
+	if steps == 0:
+		return 0.0
+	return mini(TransitNetwork.TUNNEL_DEPTH,
+		float(steps) * TransitNetwork.DEPTH_PER_LEVEL + 3.0)
+
+
 ## Gruppiert Gleispunkte pro Linie und leitet daraus eine begrenzte Bahnsteigachse ab.
 static func build_platforms(network: TransitNetwork, stops: Array) -> void:
 	# Gruppieren nach (Linie, Naehe): die Gleis-Punkte einer Station liegen

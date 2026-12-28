@@ -91,6 +91,21 @@ func test_network_platform_facades_match_helper_output() -> void:
 		"the empty-average fallback remains zero")
 
 
+func test_depth_mapping_helper_matches_network_facade_and_clamps_levels() -> void:
+	var network := _make_network()
+	for level in range(-10, 5):
+		assert_eq(TransitNetworkPlatformBuilderScript.depth_of(level), network.depth_of(level),
+			"Plattform-Helper und TransitNetwork-Fassade stimmen bei Level %d ueberein" % level)
+
+	assert_eq(network.depth_of(0), 0.0, "Oberirdische Bahnsteige haben keine Tunnel-Tiefe")
+	assert_eq(network.depth_of(2), 0.0, "positive Level bleiben bei null Tiefe")
+	assert_eq(network.depth_of(-1), 5.0)
+	assert_eq(network.depth_of(-2), 7.0)
+	assert_eq(network.depth_of(-3), TransitNetwork.TUNNEL_DEPTH)
+	assert_eq(network.depth_of(-10), TransitNetwork.TUNNEL_DEPTH,
+		"sehr tiefe Level bleiben auf der maximalen Tunnel-Tiefe begrenzt")
+
+
 func test_platform_geometry_facade_keeps_batches_and_collision() -> void:
 	var facade_network := _make_network()
 	var helper_network := _make_network()

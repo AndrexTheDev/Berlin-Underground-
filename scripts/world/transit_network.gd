@@ -266,10 +266,7 @@ func _load_data() -> Dictionary:
 
 ## Tiefe eines Punkts aus seinem `level` (Geschosse unter der Erde).
 func depth_of(level: int) -> float:
-	var steps: int = clampi(-level, 0, 6)
-	if steps == 0:
-		return 0.0
-	return mini(TUNNEL_DEPTH, float(steps) * DEPTH_PER_LEVEL + 3.0)
+	return TransitNetworkPlatformBuilder.depth_of(level)
 
 
 # --------------------------------------------------------------- Bahnsteige
