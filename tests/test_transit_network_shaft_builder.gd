@@ -3,6 +3,8 @@ extends GutTest
 
 const TransitNetworkGangRouteHelperScript := preload(
 	"res://scripts/world/transit_network_gang_route_helper.gd")
+const TransitNetworkGangBuilderScript := preload(
+	"res://scripts/world/transit_network_gang_builder.gd")
 const TransitNetworkShaftGeometryBuilderScript := preload(
 	"res://scripts/world/transit_network_shaft_geometry_builder.gd")
 
@@ -180,13 +182,69 @@ func test_connection_facade_builds_route_and_gang_collision() -> void:
 	_network._root.add_child(body)
 	var reached: Vector2 = _network._connect_shaft_to_platform(
 		body, x, z, depth, run, entrance_x, landing_len, target)
+	var helper_network := _make_network()
+	var helper_body := StaticBody3D.new()
+	helper_body.position = Vector3(x, 0.0, z)
+	helper_network._root.add_child(helper_body)
+	var helper_reached: Vector2 = TransitNetworkGangBuilderScript.connect_shaft_to_platform(
+		helper_network, helper_body, x, z, depth, run, entrance_x, landing_len, target)
+	assert_eq(helper_reached, reached, "direkter Gang-Helper erreicht denselben Bahnsteig")
+	assert_eq(helper_network._last_route, _network._last_route)
+	assert_eq(helper_network._gang_xforms, _network._gang_xforms)
+	assert_eq(helper_network._gang_sizes, _network._gang_sizes)
+	assert_eq(helper_network.gang_count, _network.gang_count)
+	assert_eq(helper_network.shaft_without_gang, _network.shaft_without_gang)
+	assert_eq(helper_network._built_visuals, _network._built_visuals)
 	assert_almost_eq(reached.x, goal.x, 0.001, "Gang erreicht die Bahnsteigachse")
 	assert_almost_eq(reached.y, goal.y, 0.001, "Gang bleibt auf der Zielachse")
 	assert_eq(_network._last_route.size(), 2, "gerader Gang behaelt Anfang und Ziel")
 	assert_eq(_network.gang_count, 1, "gebauter Gang wird einmal gezaehlt")
 	assert_eq(_network._gang_sizes.size(), 1, "ein sichtbarer Gangbatch wird erfasst")
-	var collision: Array = body.find_children("*", "CollisionShape3D", true, false)
-	assert_eq(collision.size(), 4, "Gang enthaelt Boden, zwei Waende und Decke")
+	_assert_collision_geometry_matches(body, helper_body, 4,
+		"Gang enthaelt Boden, zwei Waende und Decke")
+
+
+func test_connection_helper_keeps_unreachable_target_fallback() -> void:
+	var facade_network := _make_network()
+	var helper_network := _make_network()
+	var x: float = 100.0
+	var z: float = 200.0
+	var depth: float = 5.0
+	var run: float = maxf(depth / TransitNetwork.RAMP_SLOPE, 4.0)
+	var entrance_x: float = TransitNetwork.SHAFT_HALF_WIDTH + 0.6
+	var landing_len: float = 2.4
+	var foot := Vector2(x + entrance_x + run + landing_len, z)
+	var distant_goal := foot + Vector2(TransitNetwork.GANG_MAX_LENGTH + 10.0, 0.0)
+	var target: Dictionary = {
+		"a": distant_goal + Vector2(0.0, -10.0),
+		"b": distant_goal + Vector2(0.0, 10.0),
+	}
+	var facade_body := StaticBody3D.new()
+	facade_body.position = Vector3(x, 0.0, z)
+	var helper_body := StaticBody3D.new()
+	helper_body.position = Vector3(x, 0.0, z)
+	facade_network._root.add_child(facade_body)
+	helper_network._root.add_child(helper_body)
+
+	var facade_reached: Vector2 = facade_network._connect_shaft_to_platform(
+		facade_body, x, z, depth, run, entrance_x, landing_len, target)
+	var helper_reached: Vector2 = TransitNetworkGangBuilderScript.connect_shaft_to_platform(
+		helper_network, helper_body, x, z, depth, run, entrance_x, landing_len, target)
+	assert_eq(facade_reached, Vector2.INF,
+		"ein Ziel ausserhalb der maximalen Ganglaenge bleibt unerreichbar")
+	assert_eq(helper_reached, facade_reached)
+	assert_eq(helper_network.shaft_without_gang, facade_network.shaft_without_gang)
+	assert_eq(facade_network.shaft_without_gang, 1,
+		"ein gescheiterter Anschluss wird genau einmal gezaehlt")
+	assert_eq(helper_network.gang_count, facade_network.gang_count)
+	assert_eq(facade_network.gang_count, 0)
+	assert_eq(helper_network._last_route, facade_network._last_route)
+	assert_true(facade_network._last_route.is_empty(), "ohne Route bleibt der Gangpfad leer")
+	assert_eq(helper_network._gang_xforms, facade_network._gang_xforms)
+	assert_eq(helper_network._gang_sizes, facade_network._gang_sizes)
+	assert_eq(helper_network._built_visuals, facade_network._built_visuals)
+	_assert_collision_geometry_matches(facade_body, helper_body, 0,
+		"unerreichbarer Anschluss erzeugt keine Gang-Kollision")
 
 
 func test_gang_leg_facade_preserves_local_collision_and_batch_transform() -> void:
@@ -200,8 +258,16 @@ func test_gang_leg_facade_preserves_local_collision_and_batch_transform() -> voi
 	body.position = Vector3(x, 0.0, z)
 	_network._root.add_child(body)
 	_network._gang_leg(body, from, to, x, z, depth, mouth)
-	var collision: Array = body.find_children("*", "CollisionShape3D", true, false)
-	assert_eq(collision.size(), 4, "Gangsegment enthaelt Boden, zwei Waende und Decke")
+	var helper_network := _make_network()
+	var helper_body := StaticBody3D.new()
+	helper_body.position = Vector3(x, 0.0, z)
+	helper_network._root.add_child(helper_body)
+	TransitNetworkGangBuilderScript.gang_leg(
+		helper_network, helper_body, from, to, x, z, depth, mouth)
+	assert_eq(helper_network._gang_xforms, _network._gang_xforms)
+	assert_eq(helper_network._gang_sizes, _network._gang_sizes)
+	_assert_collision_geometry_matches(body, helper_body, 4,
+		"Gangsegment enthaelt Boden, zwei Waende und Decke")
 	assert_eq(_network._gang_xforms.size(), 1, "ein Gang-Transform fuer das MultiMesh")
 	assert_eq(_network._gang_sizes.size(), 1, "Gangmasse bleiben parallel zum Transform")
 	var expected_width: float = TransitNetwork.GANG_WIDTH + TransitNetwork.GANG_FUNNEL * 2.0
