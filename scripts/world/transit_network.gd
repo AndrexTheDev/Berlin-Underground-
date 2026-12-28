@@ -384,22 +384,7 @@ func _kind_label(kind: String) -> String:
 ## Delegiert den gebuendelten Szenenaufbau; Zaehler und Material-Fassaden
 ## bleiben kompatibel.
 func _build_multimeshes() -> void:
-	built_nodes += TransitNetworkVisualBuilder.build(_root, {
-		"step_xforms": _step_xforms,
-		"escalator_xforms": _escalator_xforms,
-		"lift_xforms": _lift_xforms,
-		"wall_xforms": _wall_xforms,
-		"cap_xforms": _cap_xforms,
-		"gang_xforms": _gang_xforms,
-		"gang_sizes": _gang_sizes,
-		"deck_xforms": _deck_xforms,
-		"tube_xforms": _tube_xforms,
-		"built_visuals": _built_visuals,
-		"tunnels_visual": _tunnels_visual,
-		"platforms_visual": _platforms_visual,
-	})
-	_tunnels_visual = 0
-	_platforms_visual = 0
+	TransitNetworkVisualBuilder.build_for_network(self)
 
 
 ## Kompatible Fassaden fuer bestehende Transit-Visualisierung und Tests.

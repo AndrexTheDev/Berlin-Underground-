@@ -9,6 +9,9 @@ extends GutTest
 ## Die Zahlen (Anzahl Punkte, Arten, Tiefen) sind Messwerte aus
 ## `data/transit_stops.json`, nicht Wunschwerte.
 
+const TransitNetworkVisualBuilderScript := preload(
+	"res://scripts/world/transit_network_visual_builder.gd")
+
 var _net: TransitNetwork = null
 
 
@@ -31,6 +34,46 @@ func before_each() -> void:
 
 func after_each() -> void:
 	ChunkCollision.carve_rects = []
+
+
+func _make_visual_batch_network() -> TransitNetwork:
+	var network := TransitNetwork.new()
+	network.enabled = false
+	add_child_autofree(network)
+	network._root = Node3D.new()
+	network._root.name = "TransitNetwork"
+	network.add_child(network._root)
+	return network
+
+
+func _seed_visual_batches(network: TransitNetwork) -> void:
+	network._step_xforms.append(Transform3D(Basis.IDENTITY, Vector3(1.0, 2.0, 3.0)))
+	network._escalator_xforms.append(Transform3D(Basis.IDENTITY, Vector3(2.0, 3.0, 4.0)))
+	network._lift_xforms.append(Transform3D(Basis.IDENTITY, Vector3(3.0, 4.0, 5.0)))
+	network._wall_xforms.append(Transform3D(Basis.IDENTITY, Vector3(4.0, 5.0, 6.0)))
+	network._cap_xforms.append(Transform3D(Basis.IDENTITY, Vector3(5.0, 6.0, 7.0)))
+	network._gang_xforms.append(Transform3D(Basis.IDENTITY, Vector3(6.0, 7.0, 8.0)))
+	network._gang_sizes.append(Vector3(2.0, TransitNetwork.GANG_HEIGHT, TransitNetwork.GANG_WIDTH))
+	network._deck_xforms["U2"] = [Transform3D(Basis.IDENTITY, Vector3(7.0, 8.0, 9.0))]
+	network._tube_xforms["U2"] = [Transform3D(Basis.IDENTITY, Vector3(8.0, 9.0, 10.0))]
+	network._built_visuals = 7
+	network._tunnels_visual = 2
+	network._platforms_visual = 3
+	network.built_nodes = 5
+
+
+func _multimesh_signature(network: TransitNetwork) -> Dictionary:
+	var signature: Dictionary = {}
+	for child: Node in network._root.get_children():
+		if child is not MultiMeshInstance3D:
+			continue
+		var batch: MultiMeshInstance3D = child as MultiMeshInstance3D
+		var transforms: Array[Transform3D] = []
+		if batch.multimesh != null:
+			for index in batch.multimesh.instance_count:
+				transforms.append(batch.multimesh.get_instance_transform(index))
+		signature[batch.name] = transforms
+	return signature
 
 
 ## Waehlt einen Schacht, dessen Graben KOMPLETT in einer Kachel liegt.
@@ -82,6 +125,43 @@ func test_visual_builder_keeps_batched_meshes() -> void:
 	var escalator_mat: Material = TransitNetwork._escalator_mat()
 	assert_true(escalator_mat is ShaderMaterial,
 		"bestehende TransitNetwork-Materialfassade laedt den Rolltreppen-Shader")
+
+
+func test_visual_batch_handoff_matches_builder_and_clears_batches() -> void:
+	var facade_network := _make_visual_batch_network()
+	var helper_network := _make_visual_batch_network()
+	_seed_visual_batches(facade_network)
+	_seed_visual_batches(helper_network)
+
+	facade_network._build_multimeshes()
+	TransitNetworkVisualBuilderScript.build_for_network(helper_network)
+
+	var facade_signature: Dictionary = _multimesh_signature(facade_network)
+	var helper_signature: Dictionary = _multimesh_signature(helper_network)
+	assert_eq(facade_signature, helper_signature,
+		"die bestehende Fassade liefert dieselben MultiMesh-Transforms wie der Builder")
+	var batch_names: Array = facade_signature.keys()
+	batch_names.sort()
+	assert_eq(batch_names, [
+		"AccessMarks", "EscalatorSteps", "Gang", "LiftBeacons", "Platform_U2",
+		"ShaftWalls", "StairSteps", "Tunnel_U2",
+	])
+	assert_eq(facade_network.built_nodes, 17,
+		"der Builder addiert den bisherigen Batch-Zaehler zum Knotenstand")
+	assert_eq(helper_network.built_nodes, facade_network.built_nodes)
+	assert_eq(facade_network._built_visuals, 7,
+		"der gesammelte Visual-Zaehler bleibt nach dem Szenenaufbau erhalten")
+	assert_eq(facade_network._tunnels_visual, 0)
+	assert_eq(facade_network._platforms_visual, 0)
+	assert_true(facade_network._step_xforms.is_empty())
+	assert_true(facade_network._escalator_xforms.is_empty())
+	assert_true(facade_network._lift_xforms.is_empty())
+	assert_true(facade_network._wall_xforms.is_empty())
+	assert_true(facade_network._cap_xforms.is_empty())
+	assert_true(facade_network._gang_xforms.is_empty())
+	assert_true(facade_network._gang_sizes.is_empty())
+	assert_true(facade_network._deck_xforms.is_empty())
+	assert_true(facade_network._tube_xforms.is_empty())
 
 
 func test_arten_aus_dem_datensatz() -> void:
@@ -189,7 +269,6 @@ func test_zugang_ist_begehbar() -> void:
 	if acc.is_empty():
 		return
 	var c: Vector2 = acc["position"]
-	var depth: float = float(acc["depth"])
 	var chunk_size: float = WorldBuilder.get_chunk_size()
 	var coord: Vector2i = WorldBuilder.world_to_chunk(Vector3(c.x, 0.0, c.y))
 	var org: Vector3 = WorldBuilder.chunk_to_world(coord.x, coord.y)
