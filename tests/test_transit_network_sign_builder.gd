@@ -4,6 +4,8 @@ extends GutTest
 
 const TransitNetworkSignBuilderScript := preload(
 	"res://scripts/world/transit_network_sign_builder.gd")
+const TransitNetworkSignTextHelperScript := preload(
+	"res://scripts/world/transit_network_sign_text_helper.gd")
 
 
 func _make_network() -> TransitNetwork:
@@ -70,11 +72,60 @@ func test_network_platform_label_facade_matches_sign_builder() -> void:
 		"center": Vector2(20.0, 30.0),
 		"axis": Vector2.LEFT,
 	}
-	assert_eq(TransitNetworkSignBuilderScript.platform_label(target),
-		"U5 > West (20|30)")
-	assert_eq(network._platform_label(target),
-		TransitNetworkSignBuilderScript.platform_label(target),
+	var expected: String = TransitNetworkSignTextHelperScript.platform_label(target)
+	assert_eq(expected, "U5 > West (20|30)")
+	assert_eq(TransitNetworkSignBuilderScript.platform_label(target), expected,
+		"the sign builder keeps its text-formatting facade")
+	assert_eq(network._platform_label(target), expected,
 		"the TransitNetwork compatibility facade preserves sign text")
+
+
+func test_sign_text_helper_keeps_selection_and_fallback_order() -> void:
+	var platforms: Array[Dictionary] = [
+		{"line": "U2", "a": Vector2(0.0, 0.0), "b": Vector2(100.0, 0.0)},
+		{"line": "U5", "a": Vector2(0.0, 100.0), "b": Vector2(100.0, 100.0)},
+	]
+	var explicit_platform: Dictionary = {
+		"position": Vector2(20.0, 3.0), "kind": "stairs", "line": "U5",
+		"platform": "U2 > Alexanderplatz",
+	}
+	assert_eq(TransitNetworkSignTextHelperScript.sign_text(
+		explicit_platform, platforms, 120.0), "U2 > Alexanderplatz [Treppe]",
+		"a platform label remains higher priority than the stop line")
+	var explicit_line: Dictionary = {
+		"position": Vector2(20.0, 3.0), "kind": "lift", "line": "U8",
+		"platform": "",
+	}
+	assert_eq(TransitNetworkSignTextHelperScript.sign_text(
+		explicit_line, platforms, 120.0), "U8 [Aufzug]",
+		"an explicit line remains higher priority than nearby platform lines")
+	var inferred_line: Dictionary = {
+		"position": Vector2(20.0, 3.0), "kind": "escalator", "line": "",
+		"platform": "",
+	}
+	assert_eq(TransitNetworkSignTextHelperScript.sign_text(
+		inferred_line, platforms, 120.0), "U2 [Rolltreppe]",
+		"an unlabeled access inherits the nearest platform-axis line")
+	var no_nearby_line: Dictionary = {
+		"position": Vector2(20.0, 300.0), "kind": "access", "line": "",
+		"platform": "",
+	}
+	assert_eq(TransitNetworkSignTextHelperScript.sign_text(
+		no_nearby_line, platforms, 120.0), "U-Bahn",
+		"far accesses retain the generic U-Bahn label without an access suffix")
+	assert_eq(TransitNetworkSignTextHelperScript.nearest_line(
+		Vector2(20.0, 3.0), platforms, 120.0), "U2")
+	assert_eq(TransitNetworkSignBuilderScript.nearest_line(
+		Vector2(20.0, 3.0), platforms, 120.0), "U2",
+		"the sign-builder nearest-line facade delegates to the text helper")
+	var network := _make_network()
+	assert_eq(network._nearest_line(Vector2(20.0, 3.0)), "U2",
+		"the TransitNetwork nearest-line facade keeps the helper result")
+	assert_eq(TransitNetworkSignTextHelperScript.kind_label("stairs"), "Treppe")
+	assert_eq(TransitNetworkSignBuilderScript.kind_label("access"), "")
+	assert_eq(network._kind_label("stairs"), "Treppe",
+		"the TransitNetwork kind-label facade keeps the German text")
+	assert_eq(TransitNetworkSignTextHelperScript.kind_label("unknown"), "")
 
 
 func test_viewer_position_returns_infinity_without_scene_tree() -> void:
