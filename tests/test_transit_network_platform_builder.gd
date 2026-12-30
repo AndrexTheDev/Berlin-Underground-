@@ -4,6 +4,8 @@ extends GutTest
 
 const TransitNetworkPlatformBuilderScript := preload(
 	"res://scripts/world/transit_network_platform_builder.gd")
+const TransitNetworkPlatformGeometryBuilderScript := preload(
+	"res://scripts/world/transit_network_platform_geometry_builder.gd")
 const TransitNetworkPlatformLayoutHelperScript := preload(
 	"res://scripts/world/transit_network_platform_layout_helper.gd")
 
@@ -138,13 +140,12 @@ func test_depth_mapping_helper_matches_network_facade_and_clamps_levels() -> voi
 
 func test_platform_geometry_facade_keeps_batches_and_collision() -> void:
 	var facade_network := _make_network()
-	var helper_network := _make_network()
-	facade_network.build_collision = true
-	helper_network.build_collision = true
-	facade_network._root = Node3D.new()
-	helper_network._root = Node3D.new()
-	facade_network.add_child(facade_network._root)
-	helper_network.add_child(helper_network._root)
+	var builder_network := _make_network()
+	var geometry_network := _make_network()
+	for network: TransitNetwork in [facade_network, builder_network, geometry_network]:
+		network.build_collision = true
+		network._root = Node3D.new()
+		network.add_child(network._root)
 	var record: Dictionary = {
 		"line": "U2",
 		"depth": 9.0,
@@ -154,44 +155,57 @@ func test_platform_geometry_facade_keeps_batches_and_collision() -> void:
 	}
 
 	facade_network._build_platform_geometry(record)
-	TransitNetworkPlatformBuilderScript.build_platform_geometry(helper_network, record)
-	assert_eq(facade_network._tube_xforms, helper_network._tube_xforms,
-		"die Fassade behaelt alle Tunnel-Transforms")
-	assert_eq(facade_network._deck_xforms, helper_network._deck_xforms,
-		"die Fassade behaelt alle Bahnsteigdeck-Transforms")
+	TransitNetworkPlatformBuilderScript.build_platform_geometry(builder_network, record)
+	TransitNetworkPlatformGeometryBuilderScript.build_platform_geometry(geometry_network, record)
+	for network: TransitNetwork in [builder_network, geometry_network]:
+		assert_eq(facade_network._tube_xforms, network._tube_xforms,
+			"TransitNetwork, Plattform-Builder und Geometry-Builder teilen Tunnel-Transforms")
+		assert_eq(facade_network._deck_xforms, network._deck_xforms,
+			"alle Fassaden behalten dieselben Bahnsteigdeck-Transforms")
+		assert_eq(network.tunnels, facade_network.tunnels)
+		assert_eq(network._tunnels_visual, facade_network._tunnels_visual)
+		assert_eq(network._platforms_visual, facade_network._platforms_visual)
+		assert_eq(network.built_nodes, facade_network.built_nodes)
 	assert_eq(facade_network.tunnels, 1, "Tunnelzaehler bleibt pro Plattform synchron")
-	assert_eq(helper_network.tunnels, facade_network.tunnels)
 	assert_eq(facade_network._tunnels_visual, 1)
 	assert_eq(facade_network._platforms_visual, 1)
 	assert_eq(facade_network.built_nodes, 1, "ein Plattformkoerper wird gebaut")
-	assert_eq(helper_network.built_nodes, facade_network.built_nodes)
 
 	var body := facade_network._root.get_node_or_null("TunnelBody_U2") as StaticBody3D
-	var helper_body := helper_network._root.get_node_or_null("TunnelBody_U2") as StaticBody3D
+	var builder_body := builder_network._root.get_node_or_null("TunnelBody_U2") as StaticBody3D
+	var geometry_body := geometry_network._root.get_node_or_null("TunnelBody_U2") as StaticBody3D
 	assert_not_null(body, "Tunnel-Kollisionskoerpername bleibt erhalten")
-	assert_not_null(helper_body, "Helper erstellt denselben Tunnel-Kollisionskoerper")
-	if body == null or helper_body == null:
+	assert_not_null(builder_body, "Builder-Fassade erstellt den Tunnelkoerper")
+	assert_not_null(geometry_body, "Geometry-Builder erstellt den Tunnelkoerper")
+	if body == null or builder_body == null or geometry_body == null:
 		return
 	assert_eq(body.position, Vector3(20.0, -9.2, 10.0),
 		"Kollisionskoerper bleibt auf der bisherigen Bahnsteigmitte")
-	assert_eq(body.position, helper_body.position,
-		"Fassade und Helper platzieren den Kollisionskoerper identisch")
-	assert_eq(body.rotation, helper_body.rotation)
-	assert_eq(body.collision_layer, helper_body.collision_layer)
-	assert_eq(body.collision_mask, helper_body.collision_mask)
+	for other_body: StaticBody3D in [builder_body, geometry_body]:
+		assert_eq(body.position, other_body.position,
+			"alle Fassaden platzieren den Kollisionskoerper identisch")
+		assert_eq(body.rotation, other_body.rotation)
+		assert_eq(body.collision_layer, other_body.collision_layer)
+		assert_eq(body.collision_mask, other_body.collision_mask)
 	var shape := _collision_shape_for(body)
-	var helper_shape := _collision_shape_for(helper_body)
+	var builder_shape := _collision_shape_for(builder_body)
+	var geometry_shape := _collision_shape_for(geometry_body)
 	assert_not_null(shape, "Bahnsteig hat seine Kollisionsbox")
-	assert_not_null(helper_shape, "Helper erstellt dieselbe Kollisionsbox")
-	if shape == null or helper_shape == null:
+	assert_not_null(builder_shape, "Builder-Fassade erstellt dieselbe Kollisionsbox")
+	assert_not_null(geometry_shape, "Geometry-Builder erstellt dieselbe Kollisionsbox")
+	if shape == null or builder_shape == null or geometry_shape == null:
 		return
 	var box := shape.shape as BoxShape3D
-	var helper_box := helper_shape.shape as BoxShape3D
+	var builder_box := builder_shape.shape as BoxShape3D
+	var geometry_box := geometry_shape.shape as BoxShape3D
 	assert_not_null(box, "Kollisionsbox bleibt eine Box")
-	assert_not_null(helper_box, "Helper-Kollisionsbox bleibt eine Box")
-	if box == null or helper_box == null:
+	assert_not_null(builder_box, "Builder-Kollisionsbox bleibt eine Box")
+	assert_not_null(geometry_box, "Geometry-Builder-Kollisionsbox bleibt eine Box")
+	if box == null or builder_box == null or geometry_box == null:
 		return
 	assert_eq(box.size, Vector3(40.0, 0.4, TransitNetwork.TUNNEL_RADIUS * 2.4),
 		"Bahnsteigbox behält Länge, Dicke und Tunnelbreite")
-	assert_eq(box.size, helper_box.size,
-		"Fassade und Helper behalten identische Kollisionsmaße")
+	assert_eq(box.size, builder_box.size,
+		"Fassade und Plattform-Builder behalten identische Kollisionsmaße")
+	assert_eq(box.size, geometry_box.size,
+		"Fassade und Geometry-Builder behalten identische Kollisionsmaße")
