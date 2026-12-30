@@ -119,6 +119,7 @@ func test_sign_text_helper_keeps_selection_and_fallback_order() -> void:
 		Vector2(20.0, 3.0), platforms, 120.0), "U2",
 		"the sign-builder nearest-line facade delegates to the text helper")
 	var network := _make_network()
+	network.platforms = platforms
 	assert_eq(network._nearest_line(Vector2(20.0, 3.0)), "U2",
 		"the TransitNetwork nearest-line facade keeps the helper result")
 	assert_eq(TransitNetworkSignTextHelperScript.kind_label("stairs"), "Treppe")
