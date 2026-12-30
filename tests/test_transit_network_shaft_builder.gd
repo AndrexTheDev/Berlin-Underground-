@@ -7,6 +7,8 @@ const TransitNetworkGangBuilderScript := preload(
 	"res://scripts/world/transit_network_gang_builder.gd")
 const TransitNetworkShaftGeometryBuilderScript := preload(
 	"res://scripts/world/transit_network_shaft_geometry_builder.gd")
+const TransitNetworkShaftCollisionBuilderScript := preload(
+	"res://scripts/world/transit_network_shaft_collision_builder.gd")
 const TransitNetworkShaftTargetHelperScript := preload(
 	"res://scripts/world/transit_network_shaft_target_helper.gd")
 const TransitNetworkShaftStopHelperScript := preload(
@@ -116,12 +118,24 @@ func test_shaft_geometry_facade_keeps_collision_batches_and_carve() -> void:
 	var x: float = 120.0
 	var z: float = -45.0
 	var depth: float = 5.0
+	var run: float = maxf(depth / TransitNetwork.RAMP_SLOPE, 4.0)
+	var entrance_x: float = TransitNetwork.SHAFT_HALF_WIDTH + 0.6
+	var landing_len: float = 2.4
+	var end_x: float = entrance_x + run + landing_len
 	var reached: Vector2 = _network._build_shaft_geometry(
 		x, z, depth, "stairs", "U2")
 	var helper_network := _make_network()
 	var helper_reached: Vector2 = TransitNetworkShaftGeometryBuilderScript.build_shaft_geometry(
 		helper_network, x, z, depth, "stairs", "U2")
+	var collision_network := _make_network()
+	var collision_reached: Vector2 = TransitNetworkShaftCollisionBuilderScript.build_shaft_collision(
+		collision_network, x, z, depth, run, entrance_x, landing_len, end_x)
 	assert_eq(helper_reached, reached, "der direkte Geometry-Helper behaelt den Fallback")
+	assert_eq(collision_reached, reached, "der direkte Collision-Helper behaelt den Podest-Fallback")
+	assert_eq(_shaft_collision_signature(collision_network), _shaft_collision_signature(_network),
+		"der Collision-Helper baut dieselben Bodies und Kollisionsformen wie die Fassade")
+	assert_eq(collision_network._serial, _network._serial)
+	assert_eq(collision_network.built_nodes, _network.built_nodes)
 	assert_eq(helper_network.carve_rects, _network.carve_rects,
 		"Helper und Fassade erzeugen dieselbe Bodenaussparung")
 	assert_eq(helper_network._step_xforms, _network._step_xforms,
@@ -158,8 +172,6 @@ func test_shaft_geometry_facade_keeps_collision_batches_and_carve() -> void:
 	assert_eq(_network._step_xforms.size(), steps, "Treppenstufen bleiben gebuendelt")
 	assert_eq(_network._wall_xforms.size(), 2, "zwei sichtbare Schachtwaende")
 	assert_eq(_network._cap_xforms.size(), 1, "Zugangskappe bleibt gebuendelt")
-	var entrance_x: float = TransitNetwork.SHAFT_HALF_WIDTH + 0.6
-	var run: float = maxf(depth / TransitNetwork.RAMP_SLOPE, 4.0)
 	var carve: Rect2 = _network.carve_rects[0]
 	assert_almost_eq(carve.position.x, x + entrance_x, 0.001,
 		"Bodenaussparung beginnt am Rampeneingang")
@@ -189,6 +201,15 @@ func test_shaft_geometry_helper_matches_connected_facade() -> void:
 		x, z, depth, "stairs", "U2", target)
 	var helper_reached: Vector2 = TransitNetworkShaftGeometryBuilderScript.build_shaft_geometry(
 		helper_network, x, z, depth, "stairs", "U2", target)
+	var collision_network := _make_network()
+	var collision_reached: Vector2 = TransitNetworkShaftCollisionBuilderScript.build_shaft_collision(
+		collision_network, x, z, depth, run, entrance_x, landing_len,
+		entrance_x + run + landing_len, target)
+	assert_eq(collision_reached, facade_reached,
+		"der direkte Collision-Helper behaelt den Plattformanschluss")
+	assert_eq(collision_network._last_route, facade_network._last_route)
+	assert_eq(_shaft_collision_signature(collision_network), _shaft_collision_signature(facade_network),
+		"der Collision-Helper behaelt die angeschlossene Gang-Kollision")
 	assert_eq(helper_reached, facade_reached,
 		"der direkte Geometry-Helper behaelt den Plattformanschluss")
 	assert_eq(facade_reached, goal, "der verbundene Schacht erreicht die Zielachse")
