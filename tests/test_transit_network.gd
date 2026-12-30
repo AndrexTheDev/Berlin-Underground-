@@ -11,6 +11,8 @@ extends GutTest
 
 const TransitNetworkVisualBuilderScript := preload(
 	"res://scripts/world/transit_network_visual_builder.gd")
+const TransitNetworkMaterialFactoryScript := preload(
+	"res://scripts/world/transit_network_material_factory.gd")
 
 var _net: TransitNetwork = null
 
@@ -125,6 +127,50 @@ func test_visual_builder_keeps_batched_meshes() -> void:
 	var escalator_mat: Material = TransitNetwork._escalator_mat()
 	assert_true(escalator_mat is ShaderMaterial,
 		"bestehende TransitNetwork-Materialfassade laedt den Rolltreppen-Shader")
+
+
+func test_material_factory_preserves_palette_cache_and_facades() -> void:
+	var escalator_material: Material = TransitNetworkMaterialFactoryScript._escalator_mat()
+	assert_true(escalator_material is ShaderMaterial,
+		"die Material-Fabrik laedt den Rolltreppen-Scroll-Shader")
+	assert_eq(TransitNetworkVisualBuilderScript._escalator_mat(), escalator_material,
+		"der Visual-Builder behaelt seine Rolltreppen-Materialfassade")
+	assert_eq(TransitNetwork._escalator_mat(), escalator_material,
+		"die TransitNetwork-Materialfassade nutzt denselben Cache")
+
+	var lift_material: Material = TransitNetworkMaterialFactoryScript._lift_mat()
+	assert_eq(TransitNetworkVisualBuilderScript._lift_mat(), lift_material)
+	assert_eq(TransitNetwork._lift_mat(), lift_material)
+	var lift_standard := lift_material as StandardMaterial3D
+	assert_not_null(lift_standard, "der Aufzug-Beacon behaelt sein Standardmaterial")
+	if lift_standard != null:
+		assert_eq(lift_standard.albedo_color, Color(0.18, 0.72, 0.92, 0.65))
+		assert_eq(lift_standard.transparency, BaseMaterial3D.TRANSPARENCY_ALPHA)
+		assert_true(lift_standard.emission_enabled)
+		assert_eq(lift_standard.emission, Color(0.24, 0.78, 0.96))
+		assert_almost_eq(lift_standard.emission_energy_multiplier, 1.4, 0.001)
+
+	assert_eq(TransitNetworkMaterialFactoryScript._line_color("U1"),
+		Color(0.51, 0.72, 0.35))
+	assert_eq(TransitNetworkVisualBuilderScript._line_color("U2"),
+		Color(0.85, 0.20, 0.20))
+	assert_eq(TransitNetwork._line_color("U5"), Color(0.56, 0.36, 0.20))
+	assert_eq(TransitNetworkVisualBuilderScript._line_color("U8"),
+		Color(0.15, 0.40, 0.75))
+	assert_eq(TransitNetwork._line_color("S5"), Color(0.35, 0.45, 0.60))
+	assert_eq(TransitNetworkMaterialFactoryScript._line_color("unknown"),
+		Color(0.45, 0.45, 0.47), "unbekannte Linien behalten die neutrale Farbe")
+	assert_eq(TransitNetworkVisualBuilderScript._line_color("unknown"),
+		TransitNetwork._line_color("unknown"))
+
+	var unique_color := Color(0.123, 0.234, 0.345)
+	var cached_material: StandardMaterial3D = TransitNetworkMaterialFactoryScript._mat(unique_color)
+	assert_eq(TransitNetworkVisualBuilderScript._mat(unique_color), cached_material)
+	assert_eq(TransitNetwork._mat(unique_color), cached_material)
+	assert_eq(TransitNetworkMaterialFactoryScript._mat(unique_color), cached_material,
+		"die Material-Fabrik cached pro Farbe genau eine Ressource")
+	assert_eq(cached_material.albedo_color, unique_color)
+	assert_eq(cached_material.roughness, 0.85)
 
 
 func test_visual_batch_handoff_matches_builder_and_clears_batches() -> void:

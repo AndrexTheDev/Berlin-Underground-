@@ -3,6 +3,9 @@ extends RefCounted
 ## Baut die gebuendelte Transit-Visualisierung getrennt von Stations-,
 ## Schacht- und Kollisionslogik.
 
+const TransitNetworkMaterialFactory := preload(
+	"res://scripts/world/transit_network_material_factory.gd")
+
 const TUNNEL_DEPTH: float = 9.0
 const TUNNEL_RADIUS: float = 3.6
 const STAIR_RUN: float = 6.0
@@ -12,9 +15,6 @@ const MAX_SHAFT_RUN: float = 34.0
 const GANG_HEIGHT: float = 2.4
 const GANG_WIDTH: float = 1.8
 const GANG_FUNNEL: float = 1.0
-
-static var _mats: Dictionary = {}
-
 
 ## Uebergibt die gesammelten Batches eines Transitnetzes an den Szenenaufbau.
 static func build_for_network(network: TransitNetwork) -> void:
@@ -62,14 +62,14 @@ static func build(root: Node3D, batches: Dictionary) -> int:
 	_add_multimesh(root, "StairSteps", step_xforms, step_mesh,
 		Color(0.34, 0.34, 0.36))
 	if not escalator_xforms.is_empty():
-		var esc_mat: Material = _escalator_mat()
+		var esc_mat: Material = TransitNetworkMaterialFactory._escalator_mat()
 		_add_multimesh_mat(root, "EscalatorSteps", escalator_xforms, step_mesh, esc_mat)
 	if not lift_xforms.is_empty():
 		_add_multimesh_mat(root, "LiftBeacons", lift_xforms,
 			SharedMaterials.load_glb_array_mesh(
 				"res://assets/models/generated/roads/ubahn_access_cap.glb",
 				"", Vector3(0.95, 0.85, 0.95), false, false, true),
-			_lift_mat())
+			TransitNetworkMaterialFactory._lift_mat())
 	# Gaenge: EIN MultiMesh. Die Laenge steckt in der Skalierung der Transform.
 	var gang_xforms: Array[Transform3D] = []
 	for i in source_gang_xforms.size():
@@ -107,7 +107,7 @@ static func build(root: Node3D, batches: Dictionary) -> int:
 		false, false, true)
 	for line: String in tube_xforms:
 		_add_multimesh(root, "Tunnel_%s" % line, tube_xforms[line], tube_mesh,
-			_line_color(line))
+			TransitNetworkMaterialFactory._line_color(line))
 	for line: String in deck_xforms:
 		_add_multimesh(root, "Platform_%s" % line, deck_xforms[line], deck_mesh,
 			Color(0.62, 0.62, 0.60))
@@ -126,7 +126,8 @@ static func build(root: Node3D, batches: Dictionary) -> int:
 
 static func _add_multimesh(root: Node3D, label: String, xforms: Array,
 		mesh: Mesh, color: Color) -> void:
-	_add_multimesh_mat(root, label, xforms, mesh, _mat(color))
+	_add_multimesh_mat(root, label, xforms, mesh,
+		TransitNetworkMaterialFactory._mat(color))
 
 
 static func _add_multimesh_mat(root: Node3D, label: String, xforms: Array,
@@ -148,48 +149,16 @@ static func _add_multimesh_mat(root: Node3D, label: String, xforms: Array,
 
 
 static func _escalator_mat() -> Material:
-	if _mats.has("__escalator"):
-		return _mats["__escalator"] as Material
-	var mat: Material = _mat(Color(0.32, 0.34, 0.37))
-	if ResourceLoader.exists("res://shaders/escalator_scroll.gdshader"):
-		var sh: Shader = load("res://shaders/escalator_scroll.gdshader") as Shader
-		if sh != null:
-			var sm := ShaderMaterial.new()
-			sm.shader = sh
-			mat = sm
-	_mats["__escalator"] = mat
-	return mat
+	return TransitNetworkMaterialFactory._escalator_mat()
 
 
 static func _lift_mat() -> Material:
-	if _mats.has("__lift"):
-		return _mats["__lift"] as Material
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.18, 0.72, 0.92, 0.65)
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.emission_enabled = true
-	mat.emission = Color(0.24, 0.78, 0.96)
-	mat.emission_energy_multiplier = 1.4
-	_mats["__lift"] = mat
-	return mat
+	return TransitNetworkMaterialFactory._lift_mat()
 
 
 static func _line_color(line: String) -> Color:
-	const LINE_COLORS: Dictionary = {
-		"U1": Color(0.51, 0.72, 0.35),
-		"U2": Color(0.85, 0.20, 0.20),
-		"U5": Color(0.56, 0.36, 0.20),
-		"U8": Color(0.15, 0.40, 0.75),
-		"S5": Color(0.35, 0.45, 0.60),
-	}
-	return LINE_COLORS.get(line, Color(0.45, 0.45, 0.47)) as Color
+	return TransitNetworkMaterialFactory._line_color(line)
 
 
 static func _mat(color: Color) -> StandardMaterial3D:
-	if _mats.has(color):
-		return _mats[color] as StandardMaterial3D
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.85
-	_mats[color] = mat
-	return mat
+	return TransitNetworkMaterialFactory._mat(color)
