@@ -11,6 +11,8 @@ const TransitNetworkShaftTargetHelperScript := preload(
 	"res://scripts/world/transit_network_shaft_target_helper.gd")
 const TransitNetworkShaftStopHelperScript := preload(
 	"res://scripts/world/transit_network_shaft_stop_helper.gd")
+const TransitNetworkShaftBuildCoordinatorScript := preload(
+	"res://scripts/world/transit_network_shaft_build_coordinator.gd")
 
 var _network: TransitNetwork
 
@@ -52,6 +54,58 @@ func _assert_collision_geometry_matches(facade_body: StaticBody3D,
 		assert_not_null(direct_box)
 		if facade_box != null and direct_box != null:
 			assert_eq(direct_box.size, facade_box.size)
+
+
+func _shaft_collision_signature(network: TransitNetwork) -> Array:
+	var signature: Array = []
+	for raw_body: Node in network._root.find_children("*", "StaticBody3D", true, false):
+		var body: StaticBody3D = raw_body as StaticBody3D
+		var shapes: Array = []
+		for raw_shape: Node in body.find_children("*", "CollisionShape3D", true, false):
+			var collision_shape: CollisionShape3D = raw_shape as CollisionShape3D
+			var shape_data: Dictionary = {"transform": collision_shape.transform}
+			if collision_shape.shape != null:
+				shape_data["shape_class"] = collision_shape.shape.get_class()
+			if collision_shape.shape is BoxShape3D:
+				shape_data["size"] = (collision_shape.shape as BoxShape3D).size
+			shapes.append(shape_data)
+		signature.append({
+			"name": str(body.name),
+			"transform": body.transform,
+			"collision_layer": body.collision_layer,
+			"collision_mask": body.collision_mask,
+			"shapes": shapes,
+		})
+	signature.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return String(a["name"]) < String(b["name"]))
+	return signature
+
+
+func _assert_shaft_build_state_matches(facade: TransitNetwork,
+		coordinator: TransitNetwork) -> void:
+	assert_eq(coordinator._all_shafts, facade._all_shafts)
+	assert_eq(coordinator._built_keys, facade._built_keys)
+	assert_eq(coordinator.shaft_positions, facade.shaft_positions)
+	assert_eq(coordinator.gang_targets, facade.gang_targets)
+	assert_eq(coordinator.gang_legs, facade.gang_legs)
+	assert_eq(coordinator.shafts, facade.shafts)
+	assert_eq(coordinator.gang_count, facade.gang_count)
+	assert_eq(coordinator.shaft_without_gang, facade.shaft_without_gang)
+	assert_eq(coordinator._last_route, facade._last_route)
+	assert_eq(coordinator._serial, facade._serial)
+	assert_eq(coordinator.built_nodes, facade.built_nodes)
+	assert_eq(coordinator.carve_rects, facade.carve_rects)
+	assert_eq(coordinator._step_xforms, facade._step_xforms)
+	assert_eq(coordinator._escalator_xforms, facade._escalator_xforms)
+	assert_eq(coordinator._lift_xforms, facade._lift_xforms)
+	assert_eq(coordinator._wall_xforms, facade._wall_xforms)
+	assert_eq(coordinator._cap_xforms, facade._cap_xforms)
+	assert_eq(coordinator._gang_xforms, facade._gang_xforms)
+	assert_eq(coordinator._gang_sizes, facade._gang_sizes)
+	assert_eq(coordinator._built_visuals, facade._built_visuals)
+	assert_eq(coordinator._root.get_child_count(), facade._root.get_child_count())
+	assert_eq(_shaft_collision_signature(coordinator), _shaft_collision_signature(facade),
+		"Koordinator und Kompatibilitaetsfassade bauen identische Bodies/Kollisionen")
 
 
 func before_each() -> void:
@@ -416,6 +470,63 @@ func test_shaft_building_facade_keeps_filters_radius_and_fallback() -> void:
 		"bereits gebaute Positionsschluessel werden uebersprungen")
 	assert_eq(_network.shafts, 2, "Schaftzaehler bleibt nach Streaming korrekt")
 	assert_eq(_network.built_nodes, 2, "kein doppelter Physikkoerper beim Nachbau")
+
+
+func test_shaft_build_coordinator_matches_facade_and_streaming() -> void:
+	var facade_network := _network
+	var coordinator_network := _make_network()
+	var x: float = 100.0
+	var z: float = 200.0
+	var platform: Dictionary = {
+		"line": "U2",
+		"center": Vector2(x + 60.0, z),
+		"axis": Vector2.RIGHT,
+		"a": Vector2(x + 50.0, z - 10.0),
+		"b": Vector2(x + 50.0, z + 10.0),
+		"depth": 5.0,
+	}
+	facade_network.platforms.append(platform)
+	coordinator_network.platforms.append(platform.duplicate(true))
+
+	var first_stop: Dictionary = {
+		"kind": "stairs", "level": 0, "x": x, "z": z, "line": "U2",
+	}
+	var stops: Array = [
+		first_stop,
+		"not a dictionary",
+		{"kind": "access", "level": -1, "x": x + 5.0, "z": z},
+		{"kind": "platform", "level": 0, "x": x + 6.0, "z": z},
+		{"kind": "access", "level": 0, "x": x + TransitNetwork.BUILD_RADIUS + 1.0,
+			"z": z},
+	]
+	var center := Vector2(x, z)
+	var facade_built: int = facade_network._build_shafts(stops, center)
+	var coordinated_built: int = TransitNetworkShaftBuildCoordinatorScript.build_shafts(
+		coordinator_network, stops, center)
+	assert_eq(coordinated_built, facade_built, "der Helper meldet dieselbe Bauanzahl")
+	assert_eq(facade_built, 1, "Filter und Bauradius lassen genau den ersten Zugang zu")
+	assert_eq(facade_network._all_shafts, [Vector2(x, z)],
+		"der Vollbau aktualisiert die vollstaendige Hindernisliste")
+	assert_eq(coordinator_network._all_shafts, facade_network._all_shafts)
+	assert_eq(facade_network.gang_count, 1, "der erreichbare Bahnsteig bleibt verbunden")
+	_assert_shaft_build_state_matches(facade_network, coordinator_network)
+
+	var streamed_stop: Dictionary = {
+		"kind": "access", "level": 0, "x": x + 40.0, "z": z + 30.0, "line": "U2",
+	}
+	var streamed_stops: Array = [first_stop, streamed_stop, streamed_stop.duplicate(true)]
+	facade_built = facade_network._build_shafts(streamed_stops, center, true)
+	coordinated_built = TransitNetworkShaftBuildCoordinatorScript.build_shafts(
+		coordinator_network, streamed_stops, center, true)
+	assert_eq(coordinated_built, facade_built,
+		"inkrementeller Helper-Bau bleibt mit der Fassade synchron")
+	assert_eq(facade_built, 1, "Streaming baut den neuen Positionsschluessel nur einmal")
+	assert_eq(facade_network._all_shafts, [Vector2(x, z)],
+		"inkrementeller Bau ersetzt die Vollbau-Hindernisliste nicht")
+	assert_eq(facade_network.shafts, 2)
+	assert_eq(facade_network._built_keys.size(), 2)
+	assert_eq(facade_network.built_nodes, 2)
+	_assert_shaft_build_state_matches(facade_network, coordinator_network)
 
 
 func test_route_facades_keep_access_clearance_and_direct_route() -> void:
