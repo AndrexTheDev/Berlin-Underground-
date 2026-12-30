@@ -1,6 +1,9 @@
 class_name TransitNetworkPlatformBuilder
 extends RefCounted
-## Fasst VBB-Bahnsteigpunkte zu Bahnsteigen zusammen und leitet Achsen ab.
+## Baut Bahnsteiggeometrie aus den abgeleiteten VBB-Bahnsteigdatensaetzen.
+
+const TransitNetworkPlatformLayoutHelper := preload(
+	"res://scripts/world/transit_network_platform_layout_helper.gd")
 
 
 ## Wandelt das Stationslevel in die begrenzte Bahnsteigtiefe um.
@@ -12,78 +15,10 @@ static func depth_of(level: int) -> float:
 		float(steps) * TransitNetwork.DEPTH_PER_LEVEL + 3.0)
 
 
-## Gruppiert Gleispunkte pro Linie und leitet daraus eine begrenzte Bahnsteigachse ab.
+## Baut die aus den Datensaetzen abgeleiteten Bahnsteige und deren Geometrie.
 static func build_platforms(network: TransitNetwork, stops: Array) -> void:
-	# Gruppieren nach (Linie, Naehe): die Gleis-Punkte einer Station liegen
-	# wenige Meter auseinander, verschiedene Stationen derselben Linie hunderte.
-	var groups: Array = []
-	for entry in stops:
-		if not entry is Dictionary:
-			continue
-		var stop: Dictionary = entry
-		if String(stop.get("kind", "")) != "platform":
-			continue
-		var pos := Vector2(float(stop.get("x", 0.0)), float(stop.get("z", 0.0)))
-		var line: String = String(stop.get("line", ""))
-		var placed: bool = false
-		for group: Dictionary in groups:
-			if String(group["line"]) != line:
-				continue
-			# Gleismitten einer Station liegen < 20 m auseinander, verschiedene
-			# Stationen derselben Linie hunderte. Der alte Wert
-			# `ACCESS_MAX_DISTANCE` (60 m) verschmolz Stationen, die 60 m
-			# auseinander liegen, zu EINER Achse (gemessen: "U2 Bahnsteig"
-			# mit 1175 m Spanne).
-			if (group["center"] as Vector2).distance_to(pos) > TransitNetwork.GROUP_RADIUS:
-				continue
-			(group["points"] as Array).append(pos)
-			group["center"] = network._average(group["points"])
-			group["level"] = mini(int(group["level"]), int(stop.get("level", 0)))
-			placed = true
-			break
-		if not placed:
-			groups.append({
-				"line": line,
-				"points": [pos],
-				"center": pos,
-				"level": int(stop.get("level", 0)),
-			})
-	for group: Dictionary in groups:
-		var level: int = int(group["level"])
-		var depth: float = network.depth_of(level)
-		if depth <= 0.0:
-			continue
-		var points: Array = group["points"]
-		var center: Vector2 = group["center"]
-		var axis := Vector2.RIGHT
-		if points.size() >= 2:
-			var first: Vector2 = points[0]
-			var farthest: Vector2 = first
-			for p: Vector2 in points:
-				if p.distance_to(first) > farthest.distance_to(first):
-					farthest = p
-			if farthest.distance_to(first) > 4.0:
-				axis = (farthest - first).normalized()
-		# ANNAHME: 120 m Bahnsteig, mittig zur Gleismitte. Frueher wurde die
-		# Achse aus dem Abstand der Gleispunkte berechnet — die sind aber
-		# Bahnsteig-MITTEN, und bei zwei Stationen 1175 m auseinander entstand
-		# eine 1175-m-Achse quer durch Berlin.
-		var half_length: float = TransitNetwork.PLATFORM_AXIS_MAX * 0.5
-		for p: Vector2 in points:
-			# Bahnsteig muss die eigene Gleismitte abdecken, mindestens aber
-			# die Standardlaenge.
-			half_length = maxf(half_length,
-				center.distance_to(p) + TransitNetwork.PLATFORM_OVERHANG)
-		var record := {
-			"line": String(group["line"]),
-			"level": level,
-			"depth": depth,
-			"center": center,
-			"axis": axis,
-			"a": center - axis * half_length,
-			"b": center + axis * half_length,
-			"half_length": half_length,
-		}
+	for record: Dictionary in TransitNetworkPlatformLayoutHelper.build_platform_records(
+			network, stops):
 		network.platforms.append(record)
 		network._build_platform_geometry(record)
 
@@ -135,7 +70,4 @@ static func build_platform_geometry(network: TransitNetwork, record: Dictionary)
 
 
 static func average(points: Array) -> Vector2:
-	var sum := Vector2.ZERO
-	for p: Vector2 in points:
-		sum += p
-	return sum / maxf(float(points.size()), 1.0)
+	return TransitNetworkPlatformLayoutHelper.average(points)

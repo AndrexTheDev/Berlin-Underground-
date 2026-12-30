@@ -4,6 +4,8 @@ extends GutTest
 
 const TransitNetworkPlatformBuilderScript := preload(
 	"res://scripts/world/transit_network_platform_builder.gd")
+const TransitNetworkPlatformLayoutHelperScript := preload(
+	"res://scripts/world/transit_network_platform_layout_helper.gd")
 
 
 func _make_network() -> TransitNetwork:
@@ -69,6 +71,34 @@ func test_builder_groups_tracks_and_keeps_platform_geometry_batches() -> void:
 	assert_eq(network._deck_xforms["U5"].size(), 1)
 	assert_eq(network.built_nodes, 0,
 		"visual collection without collision does not create scene bodies")
+
+
+func test_platform_layout_helper_matches_builder_records() -> void:
+	var layout_network := _make_network()
+	var builder_network := _make_network()
+	var stops: Array = _fixture_stops()
+
+	var records: Array[Dictionary] = \
+		TransitNetworkPlatformLayoutHelperScript.build_platform_records(layout_network, stops)
+	TransitNetworkPlatformBuilderScript.build_platforms(builder_network, stops)
+
+	assert_eq(records, builder_network.platforms,
+		"der Layout-Helper liefert dieselben Datensaetze wie der bestehende Builder")
+	assert_eq(records.size(), 3,
+		"ungueltige, Nicht-Bahnsteig- und oberirdische Punkte bleiben ausgeschlossen")
+	var first: Dictionary = records[0]
+	assert_eq(first["line"], "U2")
+	assert_eq(first["center"], Vector2(5.0, 0.0))
+	assert_eq(first["axis"], Vector2.RIGHT)
+	assert_eq(first["level"], -3, "die tiefste gruppierte Gleisebene bleibt massgeblich")
+	assert_eq(first["depth"], 9.0)
+	assert_eq(first["a"], Vector2(-55.0, 0.0))
+	assert_eq(first["b"], Vector2(65.0, 0.0))
+	assert_eq(first["half_length"], 60.0)
+	assert_eq(records[1]["center"], Vector2(45.0, 0.0),
+		"der entfernte U2-Punkt bleibt eine eigene Station")
+	assert_eq(records[2]["line"], "U5",
+		"getrennte Linien werden weiterhin getrennt gruppiert")
 
 
 func test_network_platform_facades_match_helper_output() -> void:
