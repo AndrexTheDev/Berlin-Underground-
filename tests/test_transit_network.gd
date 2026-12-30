@@ -170,7 +170,7 @@ func test_material_factory_preserves_palette_cache_and_facades() -> void:
 	assert_eq(TransitNetworkMaterialFactoryScript._mat(unique_color), cached_material,
 		"die Material-Fabrik cached pro Farbe genau eine Ressource")
 	assert_eq(cached_material.albedo_color, unique_color)
-	assert_eq(cached_material.roughness, 0.85)
+	assert_almost_eq(cached_material.roughness, 0.85, 0.001)
 
 
 func test_visual_batch_handoff_matches_builder_and_clears_batches() -> void:
