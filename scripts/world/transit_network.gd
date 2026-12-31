@@ -26,8 +26,12 @@ extends Node3D
 ## Optional: `enabled = false` laesst die Stadt exakt wie vorher.
 
 const TransitNetworkShaftBuilder := preload("res://scripts/world/transit_network_shaft_builder.gd")
+const TransitNetworkBuildCoordinator := preload(
+	"res://scripts/world/transit_network_build_coordinator.gd")
 const TransitNetworkPlatformBuilder := preload("res://scripts/world/transit_network_platform_builder.gd")
 const TransitNetworkQueryHelper := preload("res://scripts/world/transit_network_query_helper.gd")
+const TransitNetworkStateHelper := preload("res://scripts/world/transit_network_state_helper.gd")
+const TransitNetworkDataLoader := preload("res://scripts/world/transit_network_data_loader.gd")
 
 ## Der Weltanker steht in `tools/build_transit_stops.py` (ANCHOR_X/ANCHOR_Z) und
 ## MUSS zu `WorldBuilder.player_spawn()` passen — die Projektion passiert beim
@@ -231,86 +235,20 @@ func _ready() -> void:
 
 ## Baut das Netz. Rueckgabe: Anzahl der sichtbaren Knoten (0 = keine Daten).
 func build() -> int:
-	_reset()
-	var data: Dictionary = _load_data()
-	if data.is_empty():
-		push_warning("TransitNetwork: %s fehlt oder ist leer" % data_path)
-		return 0
-	_root = Node3D.new()
-	_root.name = "TransitNetwork"
-	add_child(_root)
-	_all_stops = data.get("stops", [])
-	_build_platforms(_all_stops)
-	# Nur der Startradius. Bei 1:1 sind es 8 024 Zugaenge im Stadtgebiet —
-	# alle auf einmal sprengt das Jolt-Limit (s. BUILD_RADIUS).
-	var spawn: Vector3 = WorldBuilder.player_spawn()
-	_build_shafts(_all_stops, Vector2(spawn.x, spawn.z))
-	_build_signs()
-	_build_multimeshes()
-	# Aussparungen VOR dem Bau der Chunk-Kollision bekannt machen. Die Chunks
-	# streamen nach, lesen die Liste also beim Anlegen.
-	ChunkCollision.set_carve_rects(carve_rects)
-	network_built.emit(platforms.size(), tunnels, shafts)
-	return built_nodes
+	return TransitNetworkBuildCoordinator.build(self)
 
 
 func _reset() -> void:
-	if _root != null and is_instance_valid(_root):
-		_root.queue_free()
-	_root = null
-	platforms.clear()
-	shaft_positions.clear()
-	carve_rects.clear()
-	_built_keys.clear()
-	_all_shafts.clear()
-	_all_stops.clear()
-	ChunkCollision.set_carve_rects(carve_rects)
-	signs.clear()
-	_sign_labels.clear()
-	_signs_root = null
-	_step_xforms.clear()
-	_escalator_xforms.clear()
-	_lift_xforms.clear()
-	_gang_xforms.clear()
-	_gang_sizes.clear()
-	_wall_xforms.clear()
-	_cap_xforms.clear()
-	_deck_xforms.clear()
-	_tube_xforms.clear()
-	_tunnels_visual = 0
-	_platforms_visual = 0
-	tunnels = 0
-	shafts = 0
-	gang_count = 0
-	shaft_without_gang = 0
-	gang_targets.clear()
-	gang_legs.clear()
-	built_nodes = 0
-	_built_visuals = 0
-	_tunnels_visual = 0
-	_platforms_visual = 0
-	_serial = 0
+	TransitNetworkStateHelper.reset(self)
 
 
 func _load_data() -> Dictionary:
-	if not ResourceLoader.exists(data_path):
-		return {}
-	var file := FileAccess.open(data_path, FileAccess.READ)
-	if file == null:
-		return {}
-	var parsed: Variant = JSON.parse_string(file.get_as_text())
-	file.close()
-	if parsed is Dictionary:
-		return parsed as Dictionary
-	return {}
+	return TransitNetworkDataLoader.load_data(data_path)
 
 
 ## Tiefe eines Punkts aus seinem `level` (Geschosse unter der Erde).
 func depth_of(level: int) -> float:
-	var steps: int = clampi(-level, 0, 6)
-	if steps == 0:
-		return 0.0
-	return mini(TUNNEL_DEPTH, float(steps) * DEPTH_PER_LEVEL + 3.0)
+	return TransitNetworkPlatformBuilder.depth_of(level)
 
 
 # --------------------------------------------------------------- Bahnsteige
@@ -335,9 +273,7 @@ func _build_platform_geometry(record: Dictionary) -> void:
 ## Baut fehlende Schaechte rund um `center` nach. Wird vom Spiel pro Frame
 ## aufgerufen; die Liste der bereits gebauten Punkte haelt die Arbeit klein.
 func ensure_around(center: Vector3) -> int:
-	if _all_stops.is_empty():
-		return 0
-	return _build_shafts(_all_stops, Vector2(center.x, center.z), true)
+	return TransitNetworkBuildCoordinator.ensure_around(self, center)
 
 
 ## Baut neue Zugaenge und behaelt die bisherige TransitNetwork-Fassade.
@@ -413,14 +349,7 @@ func _platform_label(target: Dictionary) -> String:
 ## Container, damit sie zusammen mit dem Netz verworfen werden, und werden nur
 ## gebaut, wenn Bilder gewuenscht sind.
 func _build_signs() -> void:
-	if not build_visuals or shaft_positions.is_empty():
-		return
-	_signs_root = Node3D.new()
-	_signs_root.name = "Signs"
-	_root.add_child(_signs_root)
-	_sign_labels = TransitNetworkSignBuilder.build_signs(
-		_signs_root, shaft_positions, platforms, signs, SIGN_POOL,
-		SIGN_RANGE, ACCESS_MAX_DISTANCE)
+	TransitNetworkSignBuilder.build_for_network(self)
 
 
 ## Verteilt den Schilder-Pool auf die naechsten Zugaenge.
@@ -429,16 +358,12 @@ func _build_signs() -> void:
 ## Spieler (Bench, Tests) bleibt der Pool aus — dann kostet die Beschilderung
 ## nichts.
 func _process(_delta: float) -> void:
-	if _sign_labels.is_empty():
-		set_process(false)
-		return
-	_update_signs()
+	TransitNetworkSignBuilder.process_signs(self)
 
 
 ## Setzt die sichtbaren Schilder auf den SIGN_POOL naechsten Zugaengen.
 func _update_signs() -> void:
-	TransitNetworkSignBuilder.update_signs(_sign_labels, signs,
-		_viewer_position(), SIGN_RANGE, SHAFT_HALF_WIDTH)
+	TransitNetworkSignBuilder.update_network(self)
 
 
 ## Kompatibilitaetsfassade fuer die Spieler-/Kamera-Position der Schilder.
@@ -459,22 +384,7 @@ func _kind_label(kind: String) -> String:
 ## Delegiert den gebuendelten Szenenaufbau; Zaehler und Material-Fassaden
 ## bleiben kompatibel.
 func _build_multimeshes() -> void:
-	built_nodes += TransitNetworkVisualBuilder.build(_root, {
-		"step_xforms": _step_xforms,
-		"escalator_xforms": _escalator_xforms,
-		"lift_xforms": _lift_xforms,
-		"wall_xforms": _wall_xforms,
-		"cap_xforms": _cap_xforms,
-		"gang_xforms": _gang_xforms,
-		"gang_sizes": _gang_sizes,
-		"deck_xforms": _deck_xforms,
-		"tube_xforms": _tube_xforms,
-		"built_visuals": _built_visuals,
-		"tunnels_visual": _tunnels_visual,
-		"platforms_visual": _platforms_visual,
-	})
-	_tunnels_visual = 0
-	_platforms_visual = 0
+	TransitNetworkVisualBuilder.build_for_network(self)
 
 
 ## Kompatible Fassaden fuer bestehende Transit-Visualisierung und Tests.

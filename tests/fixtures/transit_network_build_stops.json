@@ -1,0 +1,8 @@
+{
+  "stops": [
+    {"kind": "platform", "line": "U2", "x": 50.0, "z": 26.0, "level": -1},
+    {"kind": "platform", "line": "U2", "x": 60.0, "z": 26.0, "level": -1},
+    {"kind": "access", "line": "U2", "x": -80.0, "z": 26.0, "level": 0},
+    {"kind": "access", "line": "U5", "x": 1512.0, "z": 26.0, "level": 0}
+  ]
+}

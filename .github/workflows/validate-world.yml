@@ -432,6 +432,21 @@ jobs:
             -gconfig= -gtest=res://tests/test_transit_network.gd -gexit \
             2>&1 | tee build/test-results/transit-network.log | tail -n 40
 
+      - name: Transitnetz-MultiMesh-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/transit-network.log")
+          if not log_path.exists():
+              print("Transitnetz-MultiMesh-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=Transit MultiMesh GUT diagnostics::{escaped}")
+          PY
+
       - name: Transitnetz-Schilder-Regressionen
         run: |
           set -euo pipefail
@@ -518,6 +533,72 @@ jobs:
               tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
               escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
               print(f"::error title=Transit query-helper GUT diagnostics::{escaped}")
+          PY
+
+      - name: Transitnetz-Zustands-Reset-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_transit_network_state_helper.gd -gexit \
+            2>&1 | tee build/test-results/transit-state-helper.log | tail -n 40
+
+      - name: Transitnetz-Zustands-Reset-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/transit-state-helper.log")
+          if not log_path.exists():
+              print("Transitnetz-Zustands-Reset-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=Transit state-helper GUT diagnostics::{escaped}")
+          PY
+
+      - name: Transitnetz-Datenlade-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_transit_network_data_loader.gd -gexit \
+            2>&1 | tee build/test-results/transit-data-loader.log | tail -n 40
+
+      - name: Transitnetz-Datenlade-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/transit-data-loader.log")
+          if not log_path.exists():
+              print("Transitnetz-Datenlade-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=Transit data-loader GUT diagnostics::{escaped}")
+          PY
+
+      - name: Transitnetz-Build-Koordinator-Regressionen
+        run: |
+          set -euo pipefail
+          godot --headless --path . -s addons/gut/gut_cmdln.gd \
+            -gconfig= -gtest=res://tests/test_transit_network_build_coordinator.gd -gexit \
+            2>&1 | tee build/test-results/transit-build-coordinator.log | tail -n 40
+
+      - name: Transitnetz-Build-Koordinator-GUT-Diagnose
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          log_path = Path("build/test-results/transit-build-coordinator.log")
+          if not log_path.exists():
+              print("Transitnetz-Build-Koordinator-Protokoll wurde nicht erzeugt.")
+          else:
+              tail = "\n".join(log_path.read_text(errors="replace").splitlines()[-40:])
+              escaped = tail.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=Transit build-coordinator GUT diagnostics::{escaped}")
           PY
 
       - name: Chunk-Fassaden-Regressionen
