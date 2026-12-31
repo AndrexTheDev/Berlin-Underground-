@@ -5,6 +5,8 @@ const TransitNetworkGangRouteHelperScript := preload(
 	"res://scripts/world/transit_network_gang_route_helper.gd")
 const TransitNetworkGangBuilderScript := preload(
 	"res://scripts/world/transit_network_gang_builder.gd")
+const TransitNetworkGangSegmentBuilderScript := preload(
+	"res://scripts/world/transit_network_gang_segment_builder.gd")
 const TransitNetworkShaftGeometryBuilderScript := preload(
 	"res://scripts/world/transit_network_shaft_geometry_builder.gd")
 const TransitNetworkShaftCollisionBuilderScript := preload(
@@ -342,10 +344,29 @@ func test_gang_leg_facade_preserves_local_collision_and_batch_transform() -> voi
 	helper_network._root.add_child(helper_body)
 	TransitNetworkGangBuilderScript.gang_leg(
 		helper_network, helper_body, from, to, x, z, depth, mouth)
+	var segment_network := _make_network()
+	var segment_body := StaticBody3D.new()
+	segment_body.position = Vector3(x, 0.0, z)
+	segment_network._root.add_child(segment_body)
+	TransitNetworkGangSegmentBuilderScript.gang_leg(
+		segment_network, segment_body, from, to, x, z, depth, mouth)
 	assert_eq(helper_network._gang_xforms, _network._gang_xforms)
 	assert_eq(helper_network._gang_sizes, _network._gang_sizes)
+	assert_eq(segment_network._gang_xforms, _network._gang_xforms)
+	assert_eq(segment_network._gang_sizes, _network._gang_sizes)
 	_assert_collision_geometry_matches(body, helper_body, 4,
-		"Gangsegment enthaelt Boden, zwei Waende und Decke")
+		"Gang-Builder-Fassade enthaelt Boden, zwei Waende und Decke")
+	_assert_collision_geometry_matches(body, segment_body, 4,
+		"Gangsegment-Helper erhaelt dieselben Kollisionsformen")
+	var empty_network := _make_network()
+	var empty_body := StaticBody3D.new()
+	empty_network._root.add_child(empty_body)
+	TransitNetworkGangSegmentBuilderScript.gang_leg(
+		empty_network, empty_body, from, from, x, z, depth, mouth)
+	assert_eq(empty_body.get_child_count(), 0,
+		"degenerate Gangsegmente bauen keine Kollisionsformen")
+	assert_true(empty_network._gang_xforms.is_empty())
+	assert_true(empty_network._gang_sizes.is_empty())
 	assert_eq(_network._gang_xforms.size(), 1, "ein Gang-Transform fuer das MultiMesh")
 	assert_eq(_network._gang_sizes.size(), 1, "Gangmasse bleiben parallel zum Transform")
 	var expected_width: float = TransitNetwork.GANG_WIDTH + TransitNetwork.GANG_FUNNEL * 2.0
