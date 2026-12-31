@@ -11,6 +11,8 @@ const TransitNetworkShaftGeometryBuilderScript := preload(
 	"res://scripts/world/transit_network_shaft_geometry_builder.gd")
 const TransitNetworkShaftCollisionBuilderScript := preload(
 	"res://scripts/world/transit_network_shaft_collision_builder.gd")
+const TransitNetworkShaftWallCollisionBuilderScript := preload(
+	"res://scripts/world/transit_network_shaft_wall_collision_builder.gd")
 const TransitNetworkShaftTargetHelperScript := preload(
 	"res://scripts/world/transit_network_shaft_target_helper.gd")
 const TransitNetworkShaftStopHelperScript := preload(
@@ -58,6 +60,83 @@ func _assert_collision_geometry_matches(facade_body: StaticBody3D,
 		assert_not_null(direct_box)
 		if facade_box != null and direct_box != null:
 			assert_eq(direct_box.size, facade_box.size)
+
+
+func _assert_collision_shape_lists_match(expected_shapes: Array,
+		direct_shapes: Array, description: String) -> void:
+	assert_eq(direct_shapes.size(), expected_shapes.size(),
+		"%s: gleicher Wand-Shape-Count" % description)
+	for index in mini(expected_shapes.size(), direct_shapes.size()):
+		var expected_shape := expected_shapes[index] as CollisionShape3D
+		var direct_shape := direct_shapes[index] as CollisionShape3D
+		assert_not_null(expected_shape)
+		assert_not_null(direct_shape)
+		if expected_shape == null or direct_shape == null:
+			continue
+		assert_eq(direct_shape.transform, expected_shape.transform,
+			"%s: Wandtransform %d bleibt gleich" % [description, index])
+		assert_eq(direct_shape.shape.get_class(), expected_shape.shape.get_class(),
+			"%s: Shape-Klasse %d bleibt gleich" % [description, index])
+		var expected_box := expected_shape.shape as BoxShape3D
+		var direct_box := direct_shape.shape as BoxShape3D
+		assert_not_null(expected_box)
+		assert_not_null(direct_box)
+		if expected_box != null and direct_box != null:
+			assert_eq(direct_box.size, expected_box.size,
+				"%s: Boxgroesse %d bleibt gleich" % [description, index])
+
+
+func _assert_shaft_wall_helper_matches_collision_builder(target: Dictionary,
+		expected_count: int, description: String,
+		expected_first_leg: Vector2 = Vector2.ZERO) -> Array:
+	var x: float = 100.0
+	var z: float = 200.0
+	var depth: float = 5.0
+	var run: float = maxf(depth / TransitNetwork.RAMP_SLOPE, 4.0)
+	var entrance_x: float = TransitNetwork.SHAFT_HALF_WIDTH + 0.6
+	var landing_len: float = 2.4
+	var end_x: float = entrance_x + run + landing_len
+	var collision_network := _make_network()
+	var reached: Vector2 = TransitNetworkShaftCollisionBuilderScript.build_shaft_collision(
+		collision_network, x, z, depth, run, entrance_x, landing_len, end_x, target)
+	var collision_body := collision_network._root.get_node_or_null(
+		"ShaftBody_001") as StaticBody3D
+	assert_not_null(collision_body, "%s: der Collision-Builder baut den Schacht" % description)
+	if collision_body == null:
+		return []
+
+	var wall_network := _make_network()
+	for point: Vector2 in collision_network._last_route:
+		wall_network._last_route.append(point)
+	var wall_body := StaticBody3D.new()
+	wall_network._root.add_child(wall_body)
+	TransitNetworkShaftWallCollisionBuilderScript.build_wall_collisions(
+		wall_body, entrance_x, run, depth, end_x, reached, wall_network._last_route)
+	var direct_shapes: Array = wall_body.get_children()
+	assert_eq(direct_shapes.size(), expected_count,
+		"%s: Helper baut die erwarteten Seiten-/Stirnwandteile" % description)
+	if target.is_empty():
+		assert_eq(reached, Vector2.INF, "%s: Fallback bleibt ohne Gang" % description)
+		assert_true(collision_network._last_route.is_empty())
+	else:
+		assert_ne(reached, Vector2.INF, "%s: Ziel bleibt erreichbar" % description)
+		assert_gte(collision_network._last_route.size(), 2,
+			"%s: verbundene Route hat einen ersten Schenkel" % description)
+		if collision_network._last_route.size() >= 2:
+			var first_leg: Vector2 = collision_network._last_route[1] - collision_network._last_route[0]
+			assert_almost_eq(first_leg.x, expected_first_leg.x, 0.001,
+				"%s: erster Gang-Schenkel behaelt X-Richtung" % description)
+			assert_almost_eq(first_leg.y, expected_first_leg.y, 0.001,
+				"%s: erster Gang-Schenkel behaelt Z-Richtung" % description)
+
+	var collision_children: Array = collision_body.get_children()
+	var wall_start: int = collision_children.size() - direct_shapes.size()
+	assert_gte(wall_start, 0, "%s: Wandshapes sind am Ende des Bodies" % description)
+	if wall_start < 0:
+		return direct_shapes
+	var expected_shapes: Array = collision_children.slice(wall_start, collision_children.size())
+	_assert_collision_shape_lists_match(expected_shapes, direct_shapes, description)
+	return direct_shapes
 
 
 func _shaft_collision_signature(network: TransitNetwork) -> Array:
@@ -242,6 +321,48 @@ func test_shaft_geometry_helper_matches_connected_facade() -> void:
 		return
 	_assert_collision_geometry_matches(facade_body, helper_body, 10,
 		"Rampe, Podest, Gang, zwei Waende und geschlitzte Stirnwand")
+
+
+func test_shaft_wall_helper_matches_fallback_and_side_opening() -> void:
+	var fallback_walls: Array = _assert_shaft_wall_helper_matches_collision_builder(
+		{}, 3, "Schaft-Wand-Helper behaelt den geschlossenen Fallback")
+	var depth: float = 5.0
+	var run: float = maxf(depth / TransitNetwork.RAMP_SLOPE, 4.0)
+	var entrance_x: float = TransitNetwork.SHAFT_HALF_WIDTH + 0.6
+	var landing_len: float = 2.4
+	var end_x: float = entrance_x + run + landing_len
+	if fallback_walls.size() == 3:
+		var side_wall := fallback_walls[0] as CollisionShape3D
+		var side_box := side_wall.shape as BoxShape3D
+		assert_almost_eq(side_box.size.x,
+			end_x + TransitNetwork.SHAFT_HALF_WIDTH + 8.0, 0.001,
+			"ohne Gang bleiben beide Seitenwaende geschlossen")
+		var end_wall := fallback_walls[2] as CollisionShape3D
+		assert_almost_eq((end_wall.shape as BoxShape3D).size.x, 0.4, 0.001,
+			"ohne Gang bleibt die Stirnwand vollstaendig geschlossen")
+
+	var x: float = 100.0
+	var z: float = 200.0
+	var foot := Vector2(x + end_x, z)
+	var goal: Vector2 = foot + Vector2(0.0, 30.0)
+	var target: Dictionary = {
+		"a": goal + Vector2(-10.0, 0.0),
+		"b": goal + Vector2(10.0, 0.0),
+	}
+	var connected_walls: Array = _assert_shaft_wall_helper_matches_collision_builder(
+		target, 4, "Schaft-Wand-Helper behaelt die seitliche Gangoeffnung",
+		Vector2(0.0, 30.0))
+	if connected_walls.size() == 4:
+		var closed_side := connected_walls[0] as CollisionShape3D
+		var open_side := connected_walls[1] as CollisionShape3D
+		assert_almost_eq((closed_side.shape as BoxShape3D).size.x,
+			end_x + TransitNetwork.SHAFT_HALF_WIDTH + 8.0, 0.001,
+			"die gegenueberliegende Seitenwand bleibt geschlossen")
+		assert_almost_eq((open_side.shape as BoxShape3D).size.x,
+			entrance_x + run + 0.2, 0.001,
+			"nur die Wand des ersten Gang-Schenkels bekommt den Durchlass")
+		assert_almost_eq((connected_walls[2].shape as BoxShape3D).size.x, 0.4, 0.001)
+		assert_almost_eq((connected_walls[3].shape as BoxShape3D).size.x, 0.4, 0.001)
 
 
 func test_connection_facade_builds_route_and_gang_collision() -> void:
