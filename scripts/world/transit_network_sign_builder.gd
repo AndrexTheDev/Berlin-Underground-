@@ -5,6 +5,8 @@ extends RefCounted
 
 const TransitNetworkSignTextHelper := preload(
 	"res://scripts/world/transit_network_sign_text_helper.gd")
+const TransitNetworkSignPoolHelper := preload(
+	"res://scripts/world/transit_network_sign_pool_helper.gd")
 
 
 ## Initialisiert den Schild-Container und den begrenzten Label-Pool eines Netzes.
@@ -70,49 +72,13 @@ static func platform_label(target: Dictionary) -> String:
 
 ## Liefert Spielerposition, ersatzweise Kameraposition, fuer die Schilderauswahl.
 static func viewer_position(owner: Node3D) -> Vector3:
-	if not owner.is_inside_tree():
-		return Vector3.INF
-	var tree := owner.get_tree()
-	if tree == null:
-		return Vector3.INF
-	var players := tree.get_nodes_in_group("player")
-	if not players.is_empty():
-		var p: Node3D = players[0] as Node3D
-		# `is_inside_tree()` mitpruefen: waehrend eines Szenenabbaus steht der
-		# Spieler kurz ausserhalb des Baums, `global_position` warnt dann
-		# ("Condition !is_inside_tree()") und liefert (0,0,0) — das Schild
-		# wuerde auf den Alexanderplatz statt an den eigenen Schacht zeigen.
-		if p != null and is_instance_valid(p) and p.is_inside_tree():
-			return p.global_position
-	var cam := owner.get_viewport().get_camera_3d() if owner.get_viewport() != null else null
-	if cam != null:
-		return cam.global_position
-	return Vector3.INF
+	return TransitNetworkSignPoolHelper.viewer_position(owner)
 
 
 static func update_signs(labels: Array[Label3D], signs: Array[Dictionary],
 		viewer: Vector3, sign_range: float, shaft_half_width: float) -> void:
-	if viewer == Vector3.INF:
-		return
-	# Ein Distanzdurchlauf ueber die Zugaenge ist billiger als eine Sortierung
-	# ueber Szenenknoten oder ein eigenes Nachbarschaftsgitter.
-	var near: Array = []
-	for i in signs.size():
-		var pos: Vector2 = signs[i]["position"]
-		var distance: float = Vector2(pos.x - viewer.x, pos.y - viewer.z).length()
-		if distance < sign_range:
-			near.append([distance, i])
-	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	for k in labels.size():
-		var label: Label3D = labels[k]
-		if k >= near.size():
-			label.visible = false
-			continue
-		var entry: Dictionary = signs[int(near[k][1])]
-		var pos: Vector2 = entry["position"]
-		label.text = String(entry["text"])
-		label.position = Vector3(pos.x + shaft_half_width + 0.6, 2.4, pos.y)
-		label.visible = true
+	TransitNetworkSignPoolHelper.update_signs(
+		labels, signs, viewer, sign_range, shaft_half_width)
 
 
 static func nearest_line(pos: Vector2, platforms: Array[Dictionary],
