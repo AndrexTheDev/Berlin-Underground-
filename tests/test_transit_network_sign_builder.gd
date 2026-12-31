@@ -6,6 +6,8 @@ const TransitNetworkSignBuilderScript := preload(
 	"res://scripts/world/transit_network_sign_builder.gd")
 const TransitNetworkSignTextHelperScript := preload(
 	"res://scripts/world/transit_network_sign_text_helper.gd")
+const TransitNetworkSignPoolHelperScript := preload(
+	"res://scripts/world/transit_network_sign_pool_helper.gd")
 
 
 func _make_network() -> TransitNetwork:
@@ -28,6 +30,15 @@ func _make_network_with_access(build_visuals: bool = true) -> TransitNetwork:
 		"platform": "U2 > Ost",
 	})
 	return network
+
+
+func _make_label_pool(count: int) -> Array[Label3D]:
+	var labels: Array[Label3D] = []
+	for _i in count:
+		var label := Label3D.new()
+		add_child_autofree(label)
+		labels.append(label)
+	return labels
 
 
 func test_platform_label_handles_empty_targets_and_missing_axes() -> void:
@@ -132,6 +143,7 @@ func test_sign_text_helper_keeps_selection_and_fallback_order() -> void:
 func test_viewer_position_returns_infinity_without_scene_tree() -> void:
 	var network := TransitNetwork.new()
 	network.enabled = false
+	assert_eq(TransitNetworkSignPoolHelperScript.viewer_position(network), Vector3.INF)
 	assert_eq(TransitNetworkSignBuilderScript.viewer_position(network), Vector3.INF)
 	assert_eq(network._viewer_position(), Vector3.INF,
 		"the compatibility facade keeps the missing-tree fallback")
@@ -147,6 +159,7 @@ func test_viewer_position_falls_back_to_camera_for_non_spatial_group_member() ->
 	camera.position = Vector3(8.0, 9.0, 10.0)
 	add_child_autofree(camera)
 	camera.make_current()
+	assert_eq(TransitNetworkSignPoolHelperScript.viewer_position(network), camera.global_position)
 	assert_eq(TransitNetworkSignBuilderScript.viewer_position(network), camera.global_position)
 	assert_eq(network._viewer_position(), camera.global_position,
 		"the facade keeps the active-camera fallback")
@@ -162,9 +175,43 @@ func test_viewer_position_prefers_group_player_over_camera() -> void:
 	player.position = Vector3(-2.0, 3.0, 5.0)
 	player.add_to_group("player")
 	add_child_autofree(player)
+	assert_eq(TransitNetworkSignPoolHelperScript.viewer_position(network), player.global_position)
 	assert_eq(TransitNetworkSignBuilderScript.viewer_position(network), player.global_position)
 	assert_eq(network._viewer_position(), player.global_position,
 		"the player remains preferred over the active camera")
+
+
+func test_sign_pool_helper_keeps_nearest_order_and_invalid_viewer_state() -> void:
+	var signs: Array[Dictionary] = [
+		{"position": Vector2(5.0, 0.0), "text": "five"},
+		{"position": Vector2(2.0, 0.0), "text": "two"},
+		{"position": Vector2(30.0, 0.0), "text": "outside"},
+	]
+	var helper_labels := _make_label_pool(3)
+	var facade_labels := _make_label_pool(3)
+	var viewer := Vector3.ZERO
+	TransitNetworkSignPoolHelperScript.update_signs(helper_labels, signs, viewer, 20.0, 1.4)
+	TransitNetworkSignBuilderScript.update_signs(facade_labels, signs, viewer, 20.0, 1.4)
+
+	assert_eq(helper_labels[0].text, "two", "the closest access receives the first pool label")
+	assert_eq(helper_labels[0].position, Vector3(4.0, 2.4, 0.0))
+	assert_true(helper_labels[0].visible)
+	assert_eq(helper_labels[1].text, "five")
+	assert_eq(helper_labels[1].position, Vector3(7.0, 2.4, 0.0))
+	assert_true(helper_labels[1].visible)
+	assert_false(helper_labels[2].visible, "accesses outside the range do not consume the pool")
+	for index in helper_labels.size():
+		assert_eq(facade_labels[index].text, helper_labels[index].text)
+		assert_eq(facade_labels[index].position, helper_labels[index].position)
+		assert_eq(facade_labels[index].visible, helper_labels[index].visible)
+
+	var previous_text: String = helper_labels[0].text
+	var previous_position: Vector3 = helper_labels[0].position
+	TransitNetworkSignPoolHelperScript.update_signs(helper_labels, signs, Vector3.INF, 20.0, 1.4)
+	assert_eq(helper_labels[0].text, previous_text)
+	assert_eq(helper_labels[0].position, previous_position)
+	assert_true(helper_labels[0].visible,
+		"an invalid viewer preserves the existing pool instead of hiding labels")
 
 
 func test_network_sign_build_facade_matches_builder_lifecycle() -> void:
