@@ -11,6 +11,8 @@ extends GutTest
 
 const TransitNetworkVisualBuilderScript := preload(
 	"res://scripts/world/transit_network_visual_builder.gd")
+const TransitNetworkMultiMeshBuilderScript := preload(
+	"res://scripts/world/transit_network_multimesh_builder.gd")
 const TransitNetworkMaterialFactoryScript := preload(
 	"res://scripts/world/transit_network_material_factory.gd")
 
@@ -76,6 +78,39 @@ func _multimesh_signature(network: TransitNetwork) -> Dictionary:
 				transforms.append(batch.multimesh.get_instance_transform(index))
 		signature[str(batch.name)] = transforms
 	return signature
+
+
+func _assert_multimesh_pair_matches(facade_root: Node3D, direct_root: Node3D,
+		label: String, transforms: Array[Transform3D], mesh: Mesh,
+		material: Material) -> void:
+	assert_eq(facade_root.get_child_count(), 1)
+	assert_eq(direct_root.get_child_count(), 1)
+	var facade_batch := facade_root.get_node_or_null(label) as MultiMeshInstance3D
+	var direct_batch := direct_root.get_node_or_null(label) as MultiMeshInstance3D
+	assert_not_null(facade_batch)
+	assert_not_null(direct_batch)
+	if facade_batch == null or direct_batch == null:
+		return
+	assert_eq(facade_batch.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	assert_eq(direct_batch.cast_shadow, facade_batch.cast_shadow)
+	assert_eq(facade_batch.material_override, material)
+	assert_eq(direct_batch.material_override, facade_batch.material_override)
+	var facade_multimesh: MultiMesh = facade_batch.multimesh
+	var direct_multimesh: MultiMesh = direct_batch.multimesh
+	assert_not_null(facade_multimesh)
+	assert_not_null(direct_multimesh)
+	if facade_multimesh == null or direct_multimesh == null:
+		return
+	assert_eq(facade_multimesh.transform_format, MultiMesh.TRANSFORM_3D)
+	assert_eq(direct_multimesh.transform_format, facade_multimesh.transform_format)
+	assert_eq(facade_multimesh.mesh, mesh)
+	assert_eq(direct_multimesh.mesh, facade_multimesh.mesh)
+	assert_eq(facade_multimesh.instance_count, transforms.size())
+	assert_eq(direct_multimesh.instance_count, facade_multimesh.instance_count)
+	for index in transforms.size():
+		assert_eq(facade_multimesh.get_instance_transform(index), transforms[index])
+		assert_eq(direct_multimesh.get_instance_transform(index),
+			facade_multimesh.get_instance_transform(index))
 
 
 ## Waehlt einen Schacht, dessen Graben KOMPLETT in einer Kachel liegt.
@@ -220,6 +255,58 @@ func test_visual_batch_handoff_matches_builder_and_clears_batches() -> void:
 	assert_true(helper_network._gang_sizes.is_empty())
 	assert_true(helper_network._deck_xforms.is_empty())
 	assert_true(helper_network._tube_xforms.is_empty())
+
+
+func test_multimesh_factory_matches_visual_builder_facades() -> void:
+	var facade_root := Node3D.new()
+	add_child_autofree(facade_root)
+	var direct_root := Node3D.new()
+	add_child_autofree(direct_root)
+	var transforms: Array[Transform3D] = [
+		Transform3D(Basis(Vector3.UP, 0.25), Vector3(1.0, 2.0, 3.0)),
+		Transform3D(Basis(Vector3.RIGHT, -0.5), Vector3(-4.0, 5.0, 6.0)),
+	]
+	var mesh := BoxMesh.new()
+	var color := Color(0.17, 0.38, 0.59)
+	var cached_material: StandardMaterial3D = TransitNetworkMaterialFactoryScript._mat(color)
+	TransitNetworkVisualBuilderScript._add_multimesh(
+		facade_root, "ColorBatch", transforms, mesh, color)
+	TransitNetworkMultiMeshBuilderScript.add_multimesh(
+		direct_root, "ColorBatch", transforms, mesh, color)
+	_assert_multimesh_pair_matches(
+		facade_root, direct_root, "ColorBatch", transforms, mesh, cached_material)
+	assert_eq(cached_material.albedo_color, color)
+
+	var material_facade_root := Node3D.new()
+	add_child_autofree(material_facade_root)
+	var material_direct_root := Node3D.new()
+	add_child_autofree(material_direct_root)
+	var material_transforms: Array[Transform3D] = [
+		Transform3D(Basis.IDENTITY, Vector3(7.0, 8.0, 9.0)),
+	]
+	var material_mesh := SphereMesh.new()
+	var explicit_material := StandardMaterial3D.new()
+	TransitNetworkVisualBuilderScript._add_multimesh_mat(
+		material_facade_root, "MaterialBatch", material_transforms,
+		material_mesh, explicit_material)
+	TransitNetworkMultiMeshBuilderScript.add_multimesh_mat(
+		material_direct_root, "MaterialBatch", material_transforms,
+		material_mesh, explicit_material)
+	_assert_multimesh_pair_matches(material_facade_root, material_direct_root,
+		"MaterialBatch", material_transforms, material_mesh, explicit_material)
+
+	var empty_facade_root := Node3D.new()
+	add_child_autofree(empty_facade_root)
+	var empty_direct_root := Node3D.new()
+	add_child_autofree(empty_direct_root)
+	TransitNetworkVisualBuilderScript._add_multimesh_mat(
+		empty_facade_root, "EmptyBatch", [], mesh, explicit_material)
+	TransitNetworkMultiMeshBuilderScript.add_multimesh_mat(
+		empty_direct_root, "EmptyBatch", [], mesh, explicit_material)
+	assert_eq(empty_facade_root.get_child_count(), 0,
+		"leere Batches erzeugen ueber die Fassade keinen Szenenknoten")
+	assert_eq(empty_direct_root.get_child_count(), 0,
+		"leere Batches erzeugen auch im direkten Helper keinen Szenenknoten")
 
 
 func test_arten_aus_dem_datensatz() -> void:
