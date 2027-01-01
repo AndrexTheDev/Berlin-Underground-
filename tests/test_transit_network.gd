@@ -11,6 +11,8 @@ extends GutTest
 
 const TransitNetworkVisualBuilderScript := preload(
 	"res://scripts/world/transit_network_visual_builder.gd")
+const TransitNetworkVisualBatchCoordinatorScript := preload(
+	"res://scripts/world/transit_network_visual_batch_coordinator.gd")
 const TransitNetworkMultiMeshBuilderScript := preload(
 	"res://scripts/world/transit_network_multimesh_builder.gd")
 const TransitNetworkLineVisualBuilderScript := preload(
@@ -262,6 +264,45 @@ func test_visual_batch_handoff_matches_builder_and_clears_batches() -> void:
 	assert_true(helper_network._gang_sizes.is_empty())
 	assert_true(helper_network._deck_xforms.is_empty())
 	assert_true(helper_network._tube_xforms.is_empty())
+
+
+func test_visual_batch_coordinator_preserves_order_and_clears_batches() -> void:
+	var network := _make_visual_batch_network()
+	_seed_visual_batches(network)
+	var batches: Dictionary = {
+		"step_xforms": network._step_xforms,
+		"escalator_xforms": network._escalator_xforms,
+		"lift_xforms": network._lift_xforms,
+		"wall_xforms": network._wall_xforms,
+		"cap_xforms": network._cap_xforms,
+		"gang_xforms": network._gang_xforms,
+		"gang_sizes": network._gang_sizes,
+		"deck_xforms": network._deck_xforms,
+		"tube_xforms": network._tube_xforms,
+		"built_visuals": network._built_visuals,
+		"tunnels_visual": network._tunnels_visual,
+		"platforms_visual": network._platforms_visual,
+	}
+	assert_eq(TransitNetworkVisualBatchCoordinatorScript.build(network._root, batches), 12)
+	var batch_names: Array[String] = []
+	for child: Node in network._root.get_children():
+		batch_names.append(String(child.name))
+	assert_eq(batch_names, [
+		"StairSteps", "EscalatorSteps", "LiftBeacons", "Gang", "ShaftWalls",
+		"AccessMarks", "Tunnel_U2", "Platform_U2",
+	])
+	assert_true(network._step_xforms.is_empty())
+	assert_true(network._escalator_xforms.is_empty())
+	assert_true(network._lift_xforms.is_empty())
+	assert_true(network._wall_xforms.is_empty())
+	assert_true(network._cap_xforms.is_empty())
+	assert_true(network._gang_xforms.is_empty())
+	assert_true(network._gang_sizes.is_empty())
+	assert_true(network._deck_xforms.is_empty())
+	assert_true(network._tube_xforms.is_empty())
+	assert_eq(network._built_visuals, 7)
+	assert_eq(network._tunnels_visual, 2)
+	assert_eq(network._platforms_visual, 3)
 
 
 func test_multimesh_factory_matches_visual_builder_facades() -> void:
