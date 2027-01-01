@@ -7,6 +7,8 @@ const TransitNetworkMaterialFactory := preload(
 	"res://scripts/world/transit_network_material_factory.gd")
 const TransitNetworkMultiMeshBuilder := preload(
 	"res://scripts/world/transit_network_multimesh_builder.gd")
+const TransitNetworkLineVisualBuilder := preload(
+	"res://scripts/world/transit_network_line_visual_builder.gd")
 
 const TUNNEL_DEPTH: float = 9.0
 const TUNNEL_RADIUS: float = 3.6
@@ -107,12 +109,8 @@ static func build(root: Node3D, batches: Dictionary) -> int:
 		"res://assets/models/generated/roads/ubahn_platform_deck.glb",
 		"", Vector3(1.0, 0.35, TUNNEL_RADIUS * 1.4),
 		false, false, true)
-	for line: String in tube_xforms:
-		_add_multimesh(root, "Tunnel_%s" % line, tube_xforms[line], tube_mesh,
-			TransitNetworkMaterialFactory._line_color(line))
-	for line: String in deck_xforms:
-		_add_multimesh(root, "Platform_%s" % line, deck_xforms[line], deck_mesh,
-			Color(0.62, 0.62, 0.60))
+	TransitNetworkLineVisualBuilder.build(root, tube_xforms, deck_xforms,
+		tube_mesh, deck_mesh)
 
 	step_xforms.clear()
 	escalator_xforms.clear()

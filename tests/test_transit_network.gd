@@ -13,6 +13,8 @@ const TransitNetworkVisualBuilderScript := preload(
 	"res://scripts/world/transit_network_visual_builder.gd")
 const TransitNetworkMultiMeshBuilderScript := preload(
 	"res://scripts/world/transit_network_multimesh_builder.gd")
+const TransitNetworkLineVisualBuilderScript := preload(
+	"res://scripts/world/transit_network_line_visual_builder.gd")
 const TransitNetworkMaterialFactoryScript := preload(
 	"res://scripts/world/transit_network_material_factory.gd")
 
@@ -306,6 +308,92 @@ func test_multimesh_factory_matches_visual_builder_facades() -> void:
 		"leere Batches erzeugen ueber die Fassade keinen Szenenknoten")
 	assert_eq(empty_direct_root.get_child_count(), 0,
 		"leere Batches erzeugen auch im direkten Helper keinen Szenenknoten")
+
+
+func test_line_visual_builder_matches_visual_builder_output() -> void:
+	var facade_root := Node3D.new()
+	add_child_autofree(facade_root)
+	var direct_root := Node3D.new()
+	add_child_autofree(direct_root)
+	var tube_u2: Array[Transform3D] = [
+		Transform3D(Basis(Vector3.UP, 0.25), Vector3(1.0, 2.0, 3.0)),
+		Transform3D(Basis.IDENTITY, Vector3(4.0, 5.0, 6.0)),
+	]
+	var tube_u8: Array[Transform3D] = [
+		Transform3D(Basis.IDENTITY, Vector3(-2.0, 1.0, 8.0)),
+	]
+	var deck_u2: Array[Transform3D] = [
+		Transform3D(Basis.IDENTITY, Vector3(7.0, 8.0, 9.0)),
+	]
+	var deck_u8: Array[Transform3D] = [
+		Transform3D(Basis(Vector3.RIGHT, -0.3), Vector3(3.0, 2.0, 1.0)),
+		Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.0)),
+	]
+	var tube_xforms: Dictionary = {"U2": tube_u2, "U8": tube_u8}
+	var deck_xforms: Dictionary = {"U2": deck_u2, "U8": deck_u8}
+	var facade_batches: Dictionary = {
+		"tube_xforms": tube_xforms.duplicate(true),
+		"deck_xforms": deck_xforms.duplicate(true),
+		"built_visuals": 7,
+		"tunnels_visual": 2,
+		"platforms_visual": 3,
+	}
+	assert_eq(TransitNetworkVisualBuilderScript.build(facade_root, facade_batches), 12)
+	assert_true(facade_batches["tube_xforms"].is_empty())
+	assert_true(facade_batches["deck_xforms"].is_empty())
+	assert_eq(facade_root.get_child_count(), 4)
+	var facade_tube := facade_root.get_node_or_null("Tunnel_U2") as MultiMeshInstance3D
+	var facade_deck := facade_root.get_node_or_null("Platform_U2") as MultiMeshInstance3D
+	assert_not_null(facade_tube)
+	assert_not_null(facade_deck)
+	if facade_tube == null or facade_deck == null:
+		return
+	if facade_tube.multimesh == null or facade_deck.multimesh == null:
+		assert_not_null(facade_tube.multimesh)
+		assert_not_null(facade_deck.multimesh)
+		return
+	TransitNetworkLineVisualBuilderScript.build(direct_root, tube_xforms, deck_xforms,
+		facade_tube.multimesh.mesh, facade_deck.multimesh.mesh)
+	assert_eq(direct_root.get_child_count(), facade_root.get_child_count())
+	for batch_name: String in ["Tunnel_U2", "Tunnel_U8", "Platform_U2", "Platform_U8"]:
+		var facade_batch := facade_root.get_node_or_null(batch_name) as MultiMeshInstance3D
+		var direct_batch := direct_root.get_node_or_null(batch_name) as MultiMeshInstance3D
+		assert_not_null(facade_batch)
+		assert_not_null(direct_batch)
+		if facade_batch == null or direct_batch == null:
+			continue
+		assert_eq(facade_batch.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		assert_eq(direct_batch.cast_shadow, facade_batch.cast_shadow)
+		assert_not_null(facade_batch.multimesh)
+		assert_not_null(direct_batch.multimesh)
+		if facade_batch.multimesh == null or direct_batch.multimesh == null:
+			continue
+		assert_not_null(facade_batch.multimesh.mesh)
+		assert_not_null(direct_batch.multimesh.mesh)
+		if facade_batch.multimesh.mesh == null or direct_batch.multimesh.mesh == null:
+			continue
+		var is_tunnel: bool = batch_name.begins_with("Tunnel_")
+		var line: String = batch_name.get_slice("_", 1)
+		var expected_color: Color = TransitNetworkMaterialFactoryScript._line_color(line)
+		var expected_transforms: Array = tube_xforms[line] if is_tunnel else deck_xforms[line]
+		if not is_tunnel:
+			expected_color = Color(0.62, 0.62, 0.60)
+		assert_eq(facade_batch.multimesh.transform_format, MultiMesh.TRANSFORM_3D)
+		assert_eq(direct_batch.multimesh.transform_format, facade_batch.multimesh.transform_format)
+		assert_eq(facade_batch.multimesh.instance_count, expected_transforms.size())
+		assert_eq(direct_batch.multimesh.instance_count, facade_batch.multimesh.instance_count)
+		assert_eq(direct_batch.multimesh.mesh, facade_batch.multimesh.mesh)
+		var facade_material := facade_batch.material_override as StandardMaterial3D
+		var direct_material := direct_batch.material_override as StandardMaterial3D
+		assert_not_null(facade_material)
+		assert_not_null(direct_material)
+		if facade_material == null or direct_material == null:
+			continue
+		assert_eq(facade_material.albedo_color, expected_color)
+		assert_eq(direct_material.albedo_color, expected_color)
+		for index in expected_transforms.size():
+			assert_eq(direct_batch.multimesh.get_instance_transform(index),
+				facade_batch.multimesh.get_instance_transform(index))
 
 
 func test_arten_aus_dem_datensatz() -> void:
