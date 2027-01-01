@@ -5,6 +5,8 @@ extends RefCounted
 
 const TransitNetworkMaterialFactory := preload(
 	"res://scripts/world/transit_network_material_factory.gd")
+const TransitNetworkMultiMeshBuilder := preload(
+	"res://scripts/world/transit_network_multimesh_builder.gd")
 
 const TUNNEL_DEPTH: float = 9.0
 const TUNNEL_RADIUS: float = 3.6
@@ -126,26 +128,12 @@ static func build(root: Node3D, batches: Dictionary) -> int:
 
 static func _add_multimesh(root: Node3D, label: String, xforms: Array,
 		mesh: Mesh, color: Color) -> void:
-	_add_multimesh_mat(root, label, xforms, mesh,
-		TransitNetworkMaterialFactory._mat(color))
+	TransitNetworkMultiMeshBuilder.add_multimesh(root, label, xforms, mesh, color)
 
 
 static func _add_multimesh_mat(root: Node3D, label: String, xforms: Array,
 		mesh: Mesh, mat: Material) -> void:
-	if xforms.is_empty():
-		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = xforms.size()
-	for i in xforms.size():
-		mm.set_instance_transform(i, xforms[i] as Transform3D)
-	var mmi := MultiMeshInstance3D.new()
-	mmi.name = label
-	mmi.multimesh = mm
-	mmi.material_override = mat
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	root.add_child(mmi)
+	TransitNetworkMultiMeshBuilder.add_multimesh_mat(root, label, xforms, mesh, mat)
 
 
 static func _escalator_mat() -> Material:
