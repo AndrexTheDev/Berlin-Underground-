@@ -331,7 +331,21 @@ func test_line_visual_builder_matches_visual_builder_output() -> void:
 	]
 	var tube_xforms: Dictionary = {"U2": tube_u2, "U8": tube_u8}
 	var deck_xforms: Dictionary = {"U2": deck_u2, "U8": deck_u8}
+	var step_xforms: Array[Transform3D] = []
+	var escalator_xforms: Array[Transform3D] = []
+	var lift_xforms: Array[Transform3D] = []
+	var wall_xforms: Array[Transform3D] = []
+	var cap_xforms: Array[Transform3D] = []
+	var gang_xforms: Array[Transform3D] = []
+	var gang_sizes: Array[Vector3] = []
 	var facade_batches: Dictionary = {
+		"step_xforms": step_xforms,
+		"escalator_xforms": escalator_xforms,
+		"lift_xforms": lift_xforms,
+		"wall_xforms": wall_xforms,
+		"cap_xforms": cap_xforms,
+		"gang_xforms": gang_xforms,
+		"gang_sizes": gang_sizes,
 		"tube_xforms": tube_xforms.duplicate(true),
 		"deck_xforms": deck_xforms.duplicate(true),
 		"built_visuals": 7,
