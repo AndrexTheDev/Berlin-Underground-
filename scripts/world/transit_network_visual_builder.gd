@@ -11,13 +11,15 @@ const TransitNetworkLineVisualBuilder := preload(
 	"res://scripts/world/transit_network_line_visual_builder.gd")
 const TransitNetworkGangVisualBuilder := preload(
 	"res://scripts/world/transit_network_gang_visual_builder.gd")
+const TransitNetworkShaftVisualBuilder := preload(
+	"res://scripts/world/transit_network_shaft_visual_builder.gd")
 
-const TUNNEL_DEPTH: float = 9.0
+const TUNNEL_DEPTH: float = TransitNetworkShaftVisualBuilder.TUNNEL_DEPTH
 const TUNNEL_RADIUS: float = 3.6
 const STAIR_RUN: float = 6.0
 const SHAFT_WIDTH: float = 2.8
 const SHAFT_STEP_SLOTS: int = 30
-const MAX_SHAFT_RUN: float = 34.0
+const MAX_SHAFT_RUN: float = TransitNetworkShaftVisualBuilder.MAX_SHAFT_RUN
 const GANG_HEIGHT: float = 2.4
 const GANG_WIDTH: float = 1.8
 const GANG_FUNNEL: float = 1.0
@@ -78,18 +80,7 @@ static func build(root: Node3D, batches: Dictionary) -> int:
 			TransitNetworkMaterialFactory._lift_mat())
 	# Gaenge: EIN MultiMesh. Die Laenge steckt in der Skalierung der Transform.
 	TransitNetworkGangVisualBuilder.build(root, source_gang_xforms, gang_sizes)
-	_add_multimesh(root, "ShaftWalls", wall_xforms,
-		SharedMaterials.load_glb_array_mesh(
-			"res://assets/models/generated/roads/ubahn_shaft_wall.glb",
-			"", Vector3(MAX_SHAFT_RUN, TUNNEL_DEPTH + 0.6, 0.3),
-			false, false, true),
-		Color(0.26, 0.26, 0.28))
-	_add_multimesh(root, "AccessMarks", cap_xforms,
-		SharedMaterials.load_glb_array_mesh(
-			"res://assets/models/generated/roads/ubahn_access_cap.glb",
-			"", Vector3(2.0, 0.10, 2.2),
-			false, false, true),
-		Color(0.95, 0.78, 0.10))
+	TransitNetworkShaftVisualBuilder.build(root, wall_xforms, cap_xforms)
 	# Tunnel und Decks: je Linie ein MultiMesh mit der Linienfarbe.
 	var tube_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
 		"res://assets/models/generated/roads/ubahn_tunnel_tube.glb",
