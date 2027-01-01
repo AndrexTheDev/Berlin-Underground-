@@ -113,6 +113,16 @@ func _assert_shaft_wall_helper_matches_collision_builder(target: Dictionary,
 	TransitNetworkShaftWallCollisionBuilderScript.build_wall_collisions(
 		wall_body, entrance_x, run, depth, end_x, reached, wall_network._last_route)
 	var direct_shapes: Array = wall_body.get_children()
+	var side_wall_body := StaticBody3D.new()
+	TransitNetworkShaftWallCollisionBuilderScript.build_side_wall_collisions(
+		side_wall_body, entrance_x, run, depth, end_x, reached, wall_network._last_route)
+	var end_wall_body := StaticBody3D.new()
+	TransitNetworkShaftWallCollisionBuilderScript.build_end_wall_collision(
+		end_wall_body, end_x, depth, reached)
+	var split_shapes: Array = side_wall_body.get_children()
+	split_shapes.append_array(end_wall_body.get_children())
+	_assert_collision_shape_lists_match(
+		direct_shapes, split_shapes, "%s: direkte Teilbuilder bleiben in Form und Reihenfolge" % description)
 	assert_eq(direct_shapes.size(), expected_count,
 		"%s: Helper baut die erwarteten Seiten-/Stirnwandteile" % description)
 	if target.is_empty():

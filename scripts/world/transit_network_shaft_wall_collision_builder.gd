@@ -3,8 +3,16 @@ extends RefCounted
 ## Baut Seitenwaende und Stirnwand eines Transit-Schachts.
 
 
-## Fuegt die seitlichen Waende und die passende Oeffnung an der Stirnwand hinzu.
+## Koordiniert Seitenwaende und Stirnwand des Schachtkoerpers.
 static func build_wall_collisions(body: StaticBody3D, entrance_x: float,
+		run: float, depth: float, end_x: float, reached: Vector2,
+		route: Array[Vector2]) -> void:
+	build_side_wall_collisions(body, entrance_x, run, depth, end_x, reached, route)
+	build_end_wall_collision(body, end_x, depth, reached)
+
+
+## Baut die seitlichen Waende und oeffnet nur die Seite des ersten Gang-Schenkels.
+static func build_side_wall_collisions(body: StaticBody3D, entrance_x: float,
 		run: float, depth: float, end_x: float, reached: Vector2,
 		route: Array[Vector2]) -> void:
 	# c2) Zwei Waenden links und rechts (mit leichtem Ueberlapp nach oben, damit
@@ -52,6 +60,11 @@ static func build_wall_collisions(body: StaticBody3D, entrance_x: float,
 				-depth * 0.5, side * (TransitNetwork.SHAFT_HALF_WIDTH + 0.15))
 		wall.shape = wall_box
 		body.add_child(wall)
+
+
+## Baut die Stirnwand oder ihren Durchlass am Ende des Gang-Podests.
+static func build_end_wall_collision(body: StaticBody3D, end_x: float,
+		depth: float, reached: Vector2) -> void:
 	# e) Stirnwand am Ende des Podests. Sie bleibt AUCH mit Gang: der Gang geht
 	#    seitlich ab, die Wand faengt den Weg nach +X ab. Ohne sie lief der
 	#    Spieler ueber das Podestende hinaus und fiel neben dem Gang in die
