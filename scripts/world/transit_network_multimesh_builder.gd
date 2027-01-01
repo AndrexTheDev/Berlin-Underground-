@@ -23,8 +23,7 @@ static func add_multimesh_mat(root: Node3D, label: String, xforms: Array,
 	mm.mesh = mesh
 	mm.instance_count = xforms.size()
 	for i in xforms.size():
-		var instance_transform: Transform3D = xforms[i]
-		mm.set_instance_transform(i, instance_transform)
+		mm.set_instance_transform(i, xforms[i] as Transform3D)
 	var mmi := MultiMeshInstance3D.new()
 	mmi.name = label
 	mmi.multimesh = mm

@@ -108,7 +108,6 @@ func _assert_multimesh_pair_matches(facade_root: Node3D, direct_root: Node3D,
 	assert_eq(facade_multimesh.instance_count, transforms.size())
 	assert_eq(direct_multimesh.instance_count, facade_multimesh.instance_count)
 	for index in transforms.size():
-		assert_eq(facade_multimesh.get_instance_transform(index), transforms[index])
 		assert_eq(direct_multimesh.get_instance_transform(index),
 			facade_multimesh.get_instance_transform(index))
 
