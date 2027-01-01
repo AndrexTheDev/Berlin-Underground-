@@ -7,112 +7,36 @@ const TransitNetworkMaterialFactory := preload(
 	"res://scripts/world/transit_network_material_factory.gd")
 const TransitNetworkMultiMeshBuilder := preload(
 	"res://scripts/world/transit_network_multimesh_builder.gd")
+const TransitNetworkVisualBatchCoordinator := preload(
+	"res://scripts/world/transit_network_visual_batch_coordinator.gd")
+const TransitNetworkAccessVisualBuilder := preload(
+	"res://scripts/world/transit_network_access_visual_builder.gd")
 const TransitNetworkLineVisualBuilder := preload(
 	"res://scripts/world/transit_network_line_visual_builder.gd")
+const TransitNetworkShaftVisualBuilder := preload(
+	"res://scripts/world/transit_network_shaft_visual_builder.gd")
 const TransitNetworkGangVisualBuilder := preload(
 	"res://scripts/world/transit_network_gang_visual_builder.gd")
 
-const TUNNEL_DEPTH: float = 9.0
-const TUNNEL_RADIUS: float = 3.6
-const STAIR_RUN: float = 6.0
-const SHAFT_WIDTH: float = 2.8
-const SHAFT_STEP_SLOTS: int = 30
-const MAX_SHAFT_RUN: float = 34.0
-const GANG_HEIGHT: float = 2.4
-const GANG_WIDTH: float = 1.8
-const GANG_FUNNEL: float = 1.0
+const TUNNEL_DEPTH: float = TransitNetworkShaftVisualBuilder.TUNNEL_DEPTH
+const TUNNEL_RADIUS: float = TransitNetworkLineVisualBuilder.TUNNEL_RADIUS
+const STAIR_RUN: float = TransitNetworkAccessVisualBuilder.STAIR_RUN
+const SHAFT_WIDTH: float = TransitNetworkAccessVisualBuilder.SHAFT_WIDTH
+const SHAFT_STEP_SLOTS: int = TransitNetworkAccessVisualBuilder.SHAFT_STEP_SLOTS
+const MAX_SHAFT_RUN: float = TransitNetworkShaftVisualBuilder.MAX_SHAFT_RUN
+const GANG_HEIGHT: float = TransitNetworkGangVisualBuilder.GANG_HEIGHT
+const GANG_WIDTH: float = TransitNetworkGangVisualBuilder.GANG_WIDTH
+const GANG_FUNNEL: float = TransitNetworkGangVisualBuilder.GANG_FUNNEL
 
 ## Uebergibt die gesammelten Batches eines Transitnetzes an den Szenenaufbau.
 static func build_for_network(network: TransitNetwork) -> void:
-	network.built_nodes += build(network._root, {
-		"step_xforms": network._step_xforms,
-		"escalator_xforms": network._escalator_xforms,
-		"lift_xforms": network._lift_xforms,
-		"wall_xforms": network._wall_xforms,
-		"cap_xforms": network._cap_xforms,
-		"gang_xforms": network._gang_xforms,
-		"gang_sizes": network._gang_sizes,
-		"deck_xforms": network._deck_xforms,
-		"tube_xforms": network._tube_xforms,
-		"built_visuals": network._built_visuals,
-		"tunnels_visual": network._tunnels_visual,
-		"platforms_visual": network._platforms_visual,
-	})
-	network._tunnels_visual = 0
-	network._platforms_visual = 0
+	TransitNetworkVisualBatchCoordinator.build_for_network(network)
 
 
 ## Verarbeitet die von TransitNetwork gesammelten Geometrie-Batches und gibt
 ## denselben Sichtknoten-Zaehler zurueck wie bisher.
 static func build(root: Node3D, batches: Dictionary) -> int:
-	var step_xforms: Array[Transform3D] = batches.get("step_xforms", []) as Array[Transform3D]
-	var escalator_xforms: Array[Transform3D] = batches.get("escalator_xforms", []) as Array[Transform3D]
-	var lift_xforms: Array[Transform3D] = batches.get("lift_xforms", []) as Array[Transform3D]
-	var wall_xforms: Array[Transform3D] = batches.get("wall_xforms", []) as Array[Transform3D]
-	var cap_xforms: Array[Transform3D] = batches.get("cap_xforms", []) as Array[Transform3D]
-	var source_gang_xforms: Array[Transform3D] = batches.get("gang_xforms", []) as Array[Transform3D]
-	var gang_sizes: Array[Vector3] = batches.get("gang_sizes", []) as Array[Vector3]
-	var deck_xforms: Dictionary = batches.get("deck_xforms", {}) as Dictionary
-	var tube_xforms: Dictionary = batches.get("tube_xforms", {}) as Dictionary
-	var built_visuals: int = int(batches.get("built_visuals", 0))
-	var tunnels_visual: int = int(batches.get("tunnels_visual", 0))
-	var platforms_visual: int = int(batches.get("platforms_visual", 0))
-
-	# Eine gemeinsame Stufenbreite fuer alle Schaechte: die Tiefen sind
-	# 5 bzw. 9 m, die Stufenzahl 17 bzw. 30. Mit fester Breite ueberlappt die
-	# Sicht leicht — das schadet nicht, spart aber eine zweite MultiMesh.
-	var step_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
-		"res://assets/models/generated/roads/ubahn_stair_step.glb",
-		"", Vector3(STAIR_RUN / float(SHAFT_STEP_SLOTS) + 0.03, 0.24, SHAFT_WIDTH),
-		false, false, true)
-	_add_multimesh(root, "StairSteps", step_xforms, step_mesh,
-		Color(0.34, 0.34, 0.36))
-	if not escalator_xforms.is_empty():
-		var esc_mat: Material = TransitNetworkMaterialFactory._escalator_mat()
-		_add_multimesh_mat(root, "EscalatorSteps", escalator_xforms, step_mesh, esc_mat)
-	if not lift_xforms.is_empty():
-		_add_multimesh_mat(root, "LiftBeacons", lift_xforms,
-			SharedMaterials.load_glb_array_mesh(
-				"res://assets/models/generated/roads/ubahn_access_cap.glb",
-				"", Vector3(0.95, 0.85, 0.95), false, false, true),
-			TransitNetworkMaterialFactory._lift_mat())
-	# Gaenge: EIN MultiMesh. Die Laenge steckt in der Skalierung der Transform.
-	TransitNetworkGangVisualBuilder.build(root, source_gang_xforms, gang_sizes)
-	_add_multimesh(root, "ShaftWalls", wall_xforms,
-		SharedMaterials.load_glb_array_mesh(
-			"res://assets/models/generated/roads/ubahn_shaft_wall.glb",
-			"", Vector3(MAX_SHAFT_RUN, TUNNEL_DEPTH + 0.6, 0.3),
-			false, false, true),
-		Color(0.26, 0.26, 0.28))
-	_add_multimesh(root, "AccessMarks", cap_xforms,
-		SharedMaterials.load_glb_array_mesh(
-			"res://assets/models/generated/roads/ubahn_access_cap.glb",
-			"", Vector3(2.0, 0.10, 2.2),
-			false, false, true),
-		Color(0.95, 0.78, 0.10))
-	# Tunnel und Decks: je Linie ein MultiMesh mit der Linienfarbe.
-	var tube_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
-		"res://assets/models/generated/roads/ubahn_tunnel_tube.glb",
-		"", Vector3(TUNNEL_RADIUS, 1.0, TUNNEL_RADIUS),
-		false, false, true)
-	var deck_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
-		"res://assets/models/generated/roads/ubahn_platform_deck.glb",
-		"", Vector3(1.0, 0.35, TUNNEL_RADIUS * 1.4),
-		false, false, true)
-	TransitNetworkLineVisualBuilder.build(root, tube_xforms, deck_xforms,
-		tube_mesh, deck_mesh)
-
-	step_xforms.clear()
-	escalator_xforms.clear()
-	lift_xforms.clear()
-	source_gang_xforms.clear()
-	gang_sizes.clear()
-	wall_xforms.clear()
-	cap_xforms.clear()
-	deck_xforms.clear()
-	tube_xforms.clear()
-	return built_visuals + tunnels_visual + platforms_visual
-
+	return TransitNetworkVisualBatchCoordinator.build(root, batches)
 
 static func _add_multimesh(root: Node3D, label: String, xforms: Array,
 		mesh: Mesh, color: Color) -> void:

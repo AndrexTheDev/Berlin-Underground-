@@ -48,21 +48,8 @@ static func build_signs(signs_root: Node3D,
 			entry, platforms, access_max_distance)
 		signs.append({"position": pos, "text": text, "kind": kind, "line": line})
 
-	var labels: Array[Label3D] = []
-	var pool: int = mini(pool_size, signs.size())
-	for _i in pool:
-		var label := Label3D.new()
-		label.pixel_size = 0.004
-		label.font_size = 96
-		label.outline_size = 18
-		label.modulate = Color(0.98, 0.86, 0.20)
-		label.outline_modulate = Color(0.05, 0.05, 0.06)
-		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		label.visibility_range_end = sign_range
-		label.visible = false
-		signs_root.add_child(label)
-		labels.append(label)
-	return labels
+	return TransitNetworkSignPoolHelper.build_label_pool(
+		signs_root, signs.size(), pool_size, sign_range)
 
 
 ## Formatiert Linie, Fahrtrichtung und optionale Koordinaten fuer den Bahnsteig.

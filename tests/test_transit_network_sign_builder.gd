@@ -140,6 +140,36 @@ func test_sign_text_helper_keeps_selection_and_fallback_order() -> void:
 	assert_eq(TransitNetworkSignTextHelperScript.kind_label("unknown"), "")
 
 
+func test_sign_pool_helper_builds_bounded_styled_label_pool() -> void:
+	var root := Node3D.new()
+	add_child_autofree(root)
+	var labels: Array[Label3D] = TransitNetworkSignPoolHelperScript.build_label_pool(
+		root, 3, 5, 42.0)
+	assert_eq(labels.size(), 3, "the pool is limited by the number of signs")
+	assert_eq(root.get_child_count(), 3)
+	for label: Label3D in labels:
+		assert_eq(label.get_parent(), root)
+		assert_almost_eq(label.pixel_size, 0.004, 0.000001)
+		assert_eq(label.font_size, 96)
+		assert_eq(label.outline_size, 18)
+		assert_eq(label.modulate, Color(0.98, 0.86, 0.20))
+		assert_eq(label.outline_modulate, Color(0.05, 0.05, 0.06))
+		assert_eq(label.billboard, BaseMaterial3D.BILLBOARD_ENABLED)
+		assert_eq(label.visibility_range_end, 42.0)
+		assert_false(label.visible)
+
+	var limited_root := Node3D.new()
+	add_child_autofree(limited_root)
+	var limited_labels: Array[Label3D] = TransitNetworkSignPoolHelperScript.build_label_pool(
+		limited_root, 3, 1, 28.0)
+	assert_eq(limited_labels.size(), 1, "the pool respects its configured size")
+	var empty_root := Node3D.new()
+	add_child_autofree(empty_root)
+	assert_true(TransitNetworkSignPoolHelperScript.build_label_pool(
+		empty_root, 0, 12, 28.0).is_empty())
+	assert_eq(empty_root.get_child_count(), 0)
+
+
 func test_viewer_position_returns_infinity_without_scene_tree() -> void:
 	var network := TransitNetwork.new()
 	network.enabled = false

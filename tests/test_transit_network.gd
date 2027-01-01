@@ -11,12 +11,18 @@ extends GutTest
 
 const TransitNetworkVisualBuilderScript := preload(
 	"res://scripts/world/transit_network_visual_builder.gd")
+const TransitNetworkVisualBatchCoordinatorScript := preload(
+	"res://scripts/world/transit_network_visual_batch_coordinator.gd")
 const TransitNetworkMultiMeshBuilderScript := preload(
 	"res://scripts/world/transit_network_multimesh_builder.gd")
 const TransitNetworkLineVisualBuilderScript := preload(
 	"res://scripts/world/transit_network_line_visual_builder.gd")
 const TransitNetworkGangVisualBuilderScript := preload(
 	"res://scripts/world/transit_network_gang_visual_builder.gd")
+const TransitNetworkShaftVisualBuilderScript := preload(
+	"res://scripts/world/transit_network_shaft_visual_builder.gd")
+const TransitNetworkAccessVisualBuilderScript := preload(
+	"res://scripts/world/transit_network_access_visual_builder.gd")
 const TransitNetworkMaterialFactoryScript := preload(
 	"res://scripts/world/transit_network_material_factory.gd")
 
@@ -211,14 +217,14 @@ func test_material_factory_preserves_palette_cache_and_facades() -> void:
 	assert_almost_eq(cached_material.roughness, 0.85, 0.001)
 
 
-func test_visual_batch_handoff_matches_builder_and_clears_batches() -> void:
+func test_visual_batch_handoff_matches_coordinator_and_clears_batches() -> void:
 	var facade_network := _make_visual_batch_network()
 	var helper_network := _make_visual_batch_network()
 	_seed_visual_batches(facade_network)
 	_seed_visual_batches(helper_network)
 
 	facade_network._build_multimeshes()
-	TransitNetworkVisualBuilderScript.build_for_network(helper_network)
+	TransitNetworkVisualBatchCoordinatorScript.build_for_network(helper_network)
 
 	var facade_signature: Dictionary = _multimesh_signature(facade_network)
 	var helper_signature: Dictionary = _multimesh_signature(helper_network)
@@ -258,6 +264,65 @@ func test_visual_batch_handoff_matches_builder_and_clears_batches() -> void:
 	assert_true(helper_network._gang_sizes.is_empty())
 	assert_true(helper_network._deck_xforms.is_empty())
 	assert_true(helper_network._tube_xforms.is_empty())
+
+
+func test_visual_batch_coordinator_maps_network_batches() -> void:
+	var network := _make_visual_batch_network()
+	_seed_visual_batches(network)
+	var batches: Dictionary = TransitNetworkVisualBatchCoordinatorScript.batches_for_network(
+		network)
+	assert_eq(batches.size(), 12)
+	assert_eq(batches["step_xforms"], network._step_xforms)
+	assert_eq(batches["escalator_xforms"], network._escalator_xforms)
+	assert_eq(batches["lift_xforms"], network._lift_xforms)
+	assert_eq(batches["wall_xforms"], network._wall_xforms)
+	assert_eq(batches["cap_xforms"], network._cap_xforms)
+	assert_eq(batches["gang_xforms"], network._gang_xforms)
+	assert_eq(batches["gang_sizes"], network._gang_sizes)
+	assert_eq(batches["deck_xforms"], network._deck_xforms)
+	assert_eq(batches["tube_xforms"], network._tube_xforms)
+	assert_eq(batches["built_visuals"], 7)
+	assert_eq(batches["tunnels_visual"], 2)
+	assert_eq(batches["platforms_visual"], 3)
+
+
+func test_visual_batch_coordinator_preserves_order_and_clears_batches() -> void:
+	var network := _make_visual_batch_network()
+	_seed_visual_batches(network)
+	var batches: Dictionary = {
+		"step_xforms": network._step_xforms,
+		"escalator_xforms": network._escalator_xforms,
+		"lift_xforms": network._lift_xforms,
+		"wall_xforms": network._wall_xforms,
+		"cap_xforms": network._cap_xforms,
+		"gang_xforms": network._gang_xforms,
+		"gang_sizes": network._gang_sizes,
+		"deck_xforms": network._deck_xforms,
+		"tube_xforms": network._tube_xforms,
+		"built_visuals": network._built_visuals,
+		"tunnels_visual": network._tunnels_visual,
+		"platforms_visual": network._platforms_visual,
+	}
+	assert_eq(TransitNetworkVisualBatchCoordinatorScript.build(network._root, batches), 12)
+	var batch_names: Array[String] = []
+	for child: Node in network._root.get_children():
+		batch_names.append(String(child.name))
+	assert_eq(batch_names, [
+		"StairSteps", "EscalatorSteps", "LiftBeacons", "Gang", "ShaftWalls",
+		"AccessMarks", "Tunnel_U2", "Platform_U2",
+	])
+	assert_true(network._step_xforms.is_empty())
+	assert_true(network._escalator_xforms.is_empty())
+	assert_true(network._lift_xforms.is_empty())
+	assert_true(network._wall_xforms.is_empty())
+	assert_true(network._cap_xforms.is_empty())
+	assert_true(network._gang_xforms.is_empty())
+	assert_true(network._gang_sizes.is_empty())
+	assert_true(network._deck_xforms.is_empty())
+	assert_true(network._tube_xforms.is_empty())
+	assert_eq(network._built_visuals, 7)
+	assert_eq(network._tunnels_visual, 2)
+	assert_eq(network._platforms_visual, 3)
 
 
 func test_multimesh_factory_matches_visual_builder_facades() -> void:
@@ -310,6 +375,116 @@ func test_multimesh_factory_matches_visual_builder_facades() -> void:
 		"leere Batches erzeugen ueber die Fassade keinen Szenenknoten")
 	assert_eq(empty_direct_root.get_child_count(), 0,
 		"leere Batches erzeugen auch im direkten Helper keinen Szenenknoten")
+
+
+func test_access_visual_builder_matches_visual_builder_output() -> void:
+	var facade_root := Node3D.new()
+	add_child_autofree(facade_root)
+	var direct_root := Node3D.new()
+	add_child_autofree(direct_root)
+	var step_xforms: Array[Transform3D] = [
+		Transform3D(Basis(Vector3.UP, 0.15), Vector3(1.0, 2.0, 3.0)),
+		Transform3D(Basis.IDENTITY, Vector3(-4.0, 5.0, 6.0)),
+	]
+	var escalator_xforms: Array[Transform3D] = [
+		Transform3D(Basis(Vector3.RIGHT, -0.25), Vector3(7.0, 8.0, 9.0)),
+	]
+	var lift_xforms: Array[Transform3D] = [
+		Transform3D(Basis.IDENTITY, Vector3(-2.0, 3.0, -4.0)),
+		Transform3D(Basis(Vector3.FORWARD, 0.4), Vector3(5.0, 6.0, 7.0)),
+	]
+	var facade_step_xforms: Array[Transform3D] = [step_xforms[0], step_xforms[1]]
+	var facade_escalator_xforms: Array[Transform3D] = [escalator_xforms[0]]
+	var facade_lift_xforms: Array[Transform3D] = [lift_xforms[0], lift_xforms[1]]
+	var wall_xforms: Array[Transform3D] = []
+	var cap_xforms: Array[Transform3D] = []
+	var gang_xforms: Array[Transform3D] = []
+	var gang_sizes: Array[Vector3] = []
+	var facade_batches: Dictionary = {
+		"step_xforms": facade_step_xforms,
+		"escalator_xforms": facade_escalator_xforms,
+		"lift_xforms": facade_lift_xforms,
+		"wall_xforms": wall_xforms,
+		"cap_xforms": cap_xforms,
+		"gang_xforms": gang_xforms,
+		"gang_sizes": gang_sizes,
+		"deck_xforms": {},
+		"tube_xforms": {},
+		"built_visuals": 6,
+		"tunnels_visual": 2,
+		"platforms_visual": 4,
+	}
+	assert_eq(TransitNetworkVisualBuilderScript.build(facade_root, facade_batches), 12)
+	assert_true(facade_batches["step_xforms"].is_empty())
+	assert_true(facade_batches["escalator_xforms"].is_empty())
+	assert_true(facade_batches["lift_xforms"].is_empty())
+	assert_eq(facade_root.get_child_count(), 3)
+	assert_eq(TransitNetworkVisualBuilderScript.STAIR_RUN,
+		TransitNetworkAccessVisualBuilderScript.STAIR_RUN)
+	assert_eq(TransitNetworkVisualBuilderScript.SHAFT_WIDTH,
+		TransitNetworkAccessVisualBuilderScript.SHAFT_WIDTH)
+	assert_eq(TransitNetworkVisualBuilderScript.SHAFT_STEP_SLOTS,
+		TransitNetworkAccessVisualBuilderScript.SHAFT_STEP_SLOTS)
+
+	TransitNetworkAccessVisualBuilderScript.build(
+		direct_root, step_xforms, escalator_xforms, lift_xforms)
+	var batch_names: Array[String] = ["StairSteps", "EscalatorSteps", "LiftBeacons"]
+	assert_eq(direct_root.get_child_count(), batch_names.size())
+	for index in batch_names.size():
+		var batch_name: String = batch_names[index]
+		assert_eq(facade_root.get_child(index).name, batch_name)
+		assert_eq(direct_root.get_child(index).name, batch_name)
+		var facade_batch := facade_root.get_node_or_null(batch_name) as MultiMeshInstance3D
+		var direct_batch := direct_root.get_node_or_null(batch_name) as MultiMeshInstance3D
+		assert_not_null(facade_batch)
+		assert_not_null(direct_batch)
+		if facade_batch == null or direct_batch == null:
+			continue
+		assert_eq(facade_batch.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		assert_eq(direct_batch.cast_shadow, facade_batch.cast_shadow)
+		assert_not_null(facade_batch.multimesh)
+		assert_not_null(direct_batch.multimesh)
+		if facade_batch.multimesh == null or direct_batch.multimesh == null:
+			continue
+		assert_not_null(facade_batch.multimesh.mesh)
+		assert_not_null(direct_batch.multimesh.mesh)
+		if facade_batch.multimesh.mesh == null or direct_batch.multimesh.mesh == null:
+			continue
+		var expected_transforms: Array[Transform3D] = []
+		var expected_material: Material = null
+		match batch_name:
+			"StairSteps":
+				expected_transforms = step_xforms
+				expected_material = TransitNetworkMaterialFactoryScript._mat(
+					Color(0.34, 0.34, 0.36))
+			"EscalatorSteps":
+				expected_transforms = escalator_xforms
+				expected_material = TransitNetworkMaterialFactoryScript._escalator_mat()
+			"LiftBeacons":
+				expected_transforms = lift_xforms
+				expected_material = TransitNetworkMaterialFactoryScript._lift_mat()
+		assert_eq(facade_batch.multimesh.transform_format, MultiMesh.TRANSFORM_3D)
+		assert_eq(direct_batch.multimesh.transform_format,
+			facade_batch.multimesh.transform_format)
+		assert_eq(facade_batch.multimesh.instance_count, expected_transforms.size())
+		assert_eq(direct_batch.multimesh.instance_count,
+			facade_batch.multimesh.instance_count)
+		assert_eq(direct_batch.multimesh.mesh, facade_batch.multimesh.mesh)
+		assert_eq(facade_batch.material_override, expected_material)
+		assert_eq(direct_batch.material_override, expected_material)
+		for instance_index in expected_transforms.size():
+			assert_eq(direct_batch.multimesh.get_instance_transform(instance_index),
+				facade_batch.multimesh.get_instance_transform(instance_index))
+
+	var empty_root := Node3D.new()
+	add_child_autofree(empty_root)
+	var empty_step_xforms: Array[Transform3D] = []
+	var empty_escalator_xforms: Array[Transform3D] = []
+	var empty_lift_xforms: Array[Transform3D] = []
+	TransitNetworkAccessVisualBuilderScript.build(empty_root,
+		empty_step_xforms, empty_escalator_xforms, empty_lift_xforms)
+	assert_eq(empty_root.get_child_count(), 0,
+		"leere Zugangsbatches erzeugen keine Szenenknoten")
 
 
 func test_line_visual_builder_matches_visual_builder_output() -> void:
@@ -368,8 +543,9 @@ func test_line_visual_builder_matches_visual_builder_output() -> void:
 		assert_not_null(facade_tube.multimesh)
 		assert_not_null(facade_deck.multimesh)
 		return
-	TransitNetworkLineVisualBuilderScript.build(direct_root, tube_xforms, deck_xforms,
-		facade_tube.multimesh.mesh, facade_deck.multimesh.mesh)
+	assert_eq(TransitNetworkVisualBuilderScript.TUNNEL_RADIUS,
+		TransitNetworkLineVisualBuilderScript.TUNNEL_RADIUS)
+	TransitNetworkLineVisualBuilderScript.build(direct_root, tube_xforms, deck_xforms)
 	assert_eq(direct_root.get_child_count(), facade_root.get_child_count())
 	for batch_name: String in ["Tunnel_U2", "Tunnel_U8", "Platform_U2", "Platform_U8"]:
 		var facade_batch := facade_root.get_node_or_null(batch_name) as MultiMeshInstance3D
@@ -412,7 +588,27 @@ func test_line_visual_builder_matches_visual_builder_output() -> void:
 				facade_batch.multimesh.get_instance_transform(index))
 
 
+func test_line_visual_builder_keeps_empty_batches_empty() -> void:
+	var root := Node3D.new()
+	add_child_autofree(root)
+	TransitNetworkLineVisualBuilderScript.build(root, {}, {})
+	assert_eq(root.get_child_count(), 0,
+		"leere Linienbatches laden ihre Meshes, erzeugen aber keine Szenenknoten")
+
+
 func test_gang_visual_builder_matches_visual_builder_output() -> void:
+	var gang_constant_aliases: Array = [
+		[TransitNetworkGangVisualBuilderScript.GANG_HEIGHT,
+			TransitNetworkVisualBuilderScript.GANG_HEIGHT, TransitNetwork.GANG_HEIGHT, 2.4],
+		[TransitNetworkGangVisualBuilderScript.GANG_WIDTH,
+			TransitNetworkVisualBuilderScript.GANG_WIDTH, TransitNetwork.GANG_WIDTH, 1.8],
+		[TransitNetworkGangVisualBuilderScript.GANG_FUNNEL,
+			TransitNetworkVisualBuilderScript.GANG_FUNNEL, TransitNetwork.GANG_FUNNEL, 1.0],
+	]
+	for aliases: Array in gang_constant_aliases:
+		assert_eq(aliases[0], aliases[3])
+		assert_eq(aliases[1], aliases[0])
+		assert_eq(aliases[2], aliases[0])
 	var facade_root := Node3D.new()
 	add_child_autofree(facade_root)
 	var direct_root := Node3D.new()
@@ -496,6 +692,96 @@ func test_gang_visual_builder_matches_visual_builder_output() -> void:
 		empty_xforms, empty_sizes).is_empty())
 	assert_eq(empty_root.get_child_count(), 0,
 		"leere Gangbatches erzeugen keinen Szenenknoten")
+
+
+func test_shaft_visual_builder_matches_visual_builder_output() -> void:
+	var facade_root := Node3D.new()
+	add_child_autofree(facade_root)
+	var direct_root := Node3D.new()
+	add_child_autofree(direct_root)
+	var wall_xforms: Array[Transform3D] = [
+		Transform3D(Basis(Vector3.UP, 0.2), Vector3(1.0, 2.0, 3.0)),
+	]
+	var cap_xforms: Array[Transform3D] = [
+		Transform3D(Basis.IDENTITY, Vector3(-4.0, 0.0, 5.0)),
+		Transform3D(Basis(Vector3.RIGHT, 0.4), Vector3(6.0, 0.0, -7.0)),
+	]
+	var facade_wall_xforms: Array[Transform3D] = [wall_xforms[0]]
+	var facade_cap_xforms: Array[Transform3D] = [cap_xforms[0], cap_xforms[1]]
+	var step_xforms: Array[Transform3D] = []
+	var escalator_xforms: Array[Transform3D] = []
+	var lift_xforms: Array[Transform3D] = []
+	var gang_xforms: Array[Transform3D] = []
+	var gang_sizes: Array[Vector3] = []
+	var facade_batches: Dictionary = {
+		"step_xforms": step_xforms,
+		"escalator_xforms": escalator_xforms,
+		"lift_xforms": lift_xforms,
+		"wall_xforms": facade_wall_xforms,
+		"cap_xforms": facade_cap_xforms,
+		"gang_xforms": gang_xforms,
+		"gang_sizes": gang_sizes,
+		"deck_xforms": {},
+		"tube_xforms": {},
+		"built_visuals": 4,
+		"tunnels_visual": 3,
+		"platforms_visual": 2,
+	}
+	assert_eq(TransitNetworkVisualBuilderScript.build(facade_root, facade_batches), 9)
+	assert_true(facade_batches["wall_xforms"].is_empty())
+	assert_true(facade_batches["cap_xforms"].is_empty())
+	assert_eq(facade_root.get_child_count(), 2)
+	assert_eq(TransitNetworkVisualBuilderScript.TUNNEL_DEPTH,
+		TransitNetworkShaftVisualBuilderScript.TUNNEL_DEPTH)
+	assert_eq(TransitNetworkVisualBuilderScript.MAX_SHAFT_RUN,
+		TransitNetworkShaftVisualBuilderScript.MAX_SHAFT_RUN)
+	TransitNetworkShaftVisualBuilderScript.build(direct_root, wall_xforms, cap_xforms)
+	assert_eq(direct_root.get_child_count(), facade_root.get_child_count())
+	for batch_name: String in ["ShaftWalls", "AccessMarks"]:
+		var facade_batch := facade_root.get_node_or_null(batch_name) as MultiMeshInstance3D
+		var direct_batch := direct_root.get_node_or_null(batch_name) as MultiMeshInstance3D
+		assert_not_null(facade_batch)
+		assert_not_null(direct_batch)
+		if facade_batch == null or direct_batch == null:
+			continue
+		assert_eq(facade_batch.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		assert_eq(direct_batch.cast_shadow, facade_batch.cast_shadow)
+		assert_not_null(facade_batch.multimesh)
+		assert_not_null(direct_batch.multimesh)
+		if facade_batch.multimesh == null or direct_batch.multimesh == null:
+			continue
+		assert_not_null(facade_batch.multimesh.mesh)
+		assert_not_null(direct_batch.multimesh.mesh)
+		if facade_batch.multimesh.mesh == null or direct_batch.multimesh.mesh == null:
+			continue
+		var expected_count: int
+		var expected_material: StandardMaterial3D
+		if batch_name == "ShaftWalls":
+			expected_count = wall_xforms.size()
+			expected_material = TransitNetworkMaterialFactoryScript._mat(
+				Color(0.26, 0.26, 0.28))
+		else:
+			expected_count = cap_xforms.size()
+			expected_material = TransitNetworkMaterialFactoryScript._mat(
+				Color(0.95, 0.78, 0.10))
+		assert_eq(facade_batch.multimesh.transform_format, MultiMesh.TRANSFORM_3D)
+		assert_eq(direct_batch.multimesh.transform_format, facade_batch.multimesh.transform_format)
+		assert_eq(facade_batch.multimesh.instance_count, expected_count)
+		assert_eq(direct_batch.multimesh.instance_count, facade_batch.multimesh.instance_count)
+		assert_eq(direct_batch.multimesh.mesh, facade_batch.multimesh.mesh)
+		assert_eq(facade_batch.material_override, expected_material)
+		assert_eq(direct_batch.material_override, expected_material)
+		for index in expected_count:
+			assert_eq(direct_batch.multimesh.get_instance_transform(index),
+				facade_batch.multimesh.get_instance_transform(index))
+	var empty_root := Node3D.new()
+	add_child_autofree(empty_root)
+	var empty_wall_xforms: Array[Transform3D] = []
+	var empty_cap_xforms: Array[Transform3D] = []
+	TransitNetworkShaftVisualBuilderScript.build(
+		empty_root, empty_wall_xforms, empty_cap_xforms)
+	assert_eq(empty_root.get_child_count(), 0,
+		"leere Schachtbatches erzeugen keine Szenenknoten")
 
 
 func test_arten_aus_dem_datensatz() -> void:
