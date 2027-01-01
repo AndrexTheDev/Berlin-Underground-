@@ -28,20 +28,8 @@ const GANG_FUNNEL: float = 1.0
 
 ## Uebergibt die gesammelten Batches eines Transitnetzes an den Szenenaufbau.
 static func build_for_network(network: TransitNetwork) -> void:
-	network.built_nodes += build(network._root, {
-		"step_xforms": network._step_xforms,
-		"escalator_xforms": network._escalator_xforms,
-		"lift_xforms": network._lift_xforms,
-		"wall_xforms": network._wall_xforms,
-		"cap_xforms": network._cap_xforms,
-		"gang_xforms": network._gang_xforms,
-		"gang_sizes": network._gang_sizes,
-		"deck_xforms": network._deck_xforms,
-		"tube_xforms": network._tube_xforms,
-		"built_visuals": network._built_visuals,
-		"tunnels_visual": network._tunnels_visual,
-		"platforms_visual": network._platforms_visual,
-	})
+	network.built_nodes += build(network._root,
+		TransitNetworkVisualBatchCoordinator.batches_for_network(network))
 	network._tunnels_visual = 0
 	network._platforms_visual = 0
 

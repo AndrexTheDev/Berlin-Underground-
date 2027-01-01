@@ -266,6 +266,26 @@ func test_visual_batch_handoff_matches_builder_and_clears_batches() -> void:
 	assert_true(helper_network._tube_xforms.is_empty())
 
 
+func test_visual_batch_coordinator_maps_network_batches() -> void:
+	var network := _make_visual_batch_network()
+	_seed_visual_batches(network)
+	var batches: Dictionary = TransitNetworkVisualBatchCoordinatorScript.batches_for_network(
+		network)
+	assert_eq(batches.size(), 12)
+	assert_eq(batches["step_xforms"], network._step_xforms)
+	assert_eq(batches["escalator_xforms"], network._escalator_xforms)
+	assert_eq(batches["lift_xforms"], network._lift_xforms)
+	assert_eq(batches["wall_xforms"], network._wall_xforms)
+	assert_eq(batches["cap_xforms"], network._cap_xforms)
+	assert_eq(batches["gang_xforms"], network._gang_xforms)
+	assert_eq(batches["gang_sizes"], network._gang_sizes)
+	assert_eq(batches["deck_xforms"], network._deck_xforms)
+	assert_eq(batches["tube_xforms"], network._tube_xforms)
+	assert_eq(batches["built_visuals"], 7)
+	assert_eq(batches["tunnels_visual"], 2)
+	assert_eq(batches["platforms_visual"], 3)
+
+
 func test_visual_batch_coordinator_preserves_order_and_clears_batches() -> void:
 	var network := _make_visual_batch_network()
 	_seed_visual_batches(network)

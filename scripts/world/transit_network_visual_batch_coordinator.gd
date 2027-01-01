@@ -1,6 +1,6 @@
 class_name TransitNetworkVisualBatchCoordinator
 extends RefCounted
-## Verarbeitet und leert die gebuendelten Transit-Visual-Batches.
+## Bereitet vor, verarbeitet und leert die gebuendelten Transit-Visual-Batches.
 
 const TransitNetworkAccessVisualBuilder := preload(
 	"res://scripts/world/transit_network_access_visual_builder.gd")
@@ -10,6 +10,24 @@ const TransitNetworkLineVisualBuilder := preload(
 	"res://scripts/world/transit_network_line_visual_builder.gd")
 const TransitNetworkShaftVisualBuilder := preload(
 	"res://scripts/world/transit_network_shaft_visual_builder.gd")
+
+
+## Ueberfuehrt die gesammelten TransitNetwork-Puffer in das Batch-Dictionary.
+static func batches_for_network(network: TransitNetwork) -> Dictionary:
+	return {
+		"step_xforms": network._step_xforms,
+		"escalator_xforms": network._escalator_xforms,
+		"lift_xforms": network._lift_xforms,
+		"wall_xforms": network._wall_xforms,
+		"cap_xforms": network._cap_xforms,
+		"gang_xforms": network._gang_xforms,
+		"gang_sizes": network._gang_sizes,
+		"deck_xforms": network._deck_xforms,
+		"tube_xforms": network._tube_xforms,
+		"built_visuals": network._built_visuals,
+		"tunnels_visual": network._tunnels_visual,
+		"platforms_visual": network._platforms_visual,
+	}
 
 
 ## Baut alle Visual-Batches in der bisherigen Reihenfolge und gibt die
