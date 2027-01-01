@@ -149,7 +149,7 @@ func test_sign_pool_helper_builds_bounded_styled_label_pool() -> void:
 	assert_eq(root.get_child_count(), 3)
 	for label: Label3D in labels:
 		assert_eq(label.get_parent(), root)
-		assert_eq(label.pixel_size, 0.004)
+		assert_almost_eq(label.pixel_size, 0.004, 0.000001)
 		assert_eq(label.font_size, 96)
 		assert_eq(label.outline_size, 18)
 		assert_eq(label.modulate, Color(0.98, 0.86, 0.20))
