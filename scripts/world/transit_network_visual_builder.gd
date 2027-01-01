@@ -17,7 +17,7 @@ const TransitNetworkShaftVisualBuilder := preload(
 	"res://scripts/world/transit_network_shaft_visual_builder.gd")
 
 const TUNNEL_DEPTH: float = TransitNetworkShaftVisualBuilder.TUNNEL_DEPTH
-const TUNNEL_RADIUS: float = 3.6
+const TUNNEL_RADIUS: float = TransitNetworkLineVisualBuilder.TUNNEL_RADIUS
 const STAIR_RUN: float = TransitNetworkAccessVisualBuilder.STAIR_RUN
 const SHAFT_WIDTH: float = TransitNetworkAccessVisualBuilder.SHAFT_WIDTH
 const SHAFT_STEP_SLOTS: int = TransitNetworkAccessVisualBuilder.SHAFT_STEP_SLOTS
@@ -68,16 +68,7 @@ static func build(root: Node3D, batches: Dictionary) -> int:
 	TransitNetworkGangVisualBuilder.build(root, source_gang_xforms, gang_sizes)
 	TransitNetworkShaftVisualBuilder.build(root, wall_xforms, cap_xforms)
 	# Tunnel und Decks: je Linie ein MultiMesh mit der Linienfarbe.
-	var tube_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
-		"res://assets/models/generated/roads/ubahn_tunnel_tube.glb",
-		"", Vector3(TUNNEL_RADIUS, 1.0, TUNNEL_RADIUS),
-		false, false, true)
-	var deck_mesh: ArrayMesh = SharedMaterials.load_glb_array_mesh(
-		"res://assets/models/generated/roads/ubahn_platform_deck.glb",
-		"", Vector3(1.0, 0.35, TUNNEL_RADIUS * 1.4),
-		false, false, true)
-	TransitNetworkLineVisualBuilder.build(root, tube_xforms, deck_xforms,
-		tube_mesh, deck_mesh)
+	TransitNetworkLineVisualBuilder.build(root, tube_xforms, deck_xforms)
 
 	step_xforms.clear()
 	escalator_xforms.clear()

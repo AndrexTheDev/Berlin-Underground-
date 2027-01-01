@@ -482,8 +482,9 @@ func test_line_visual_builder_matches_visual_builder_output() -> void:
 		assert_not_null(facade_tube.multimesh)
 		assert_not_null(facade_deck.multimesh)
 		return
-	TransitNetworkLineVisualBuilderScript.build(direct_root, tube_xforms, deck_xforms,
-		facade_tube.multimesh.mesh, facade_deck.multimesh.mesh)
+	assert_eq(TransitNetworkVisualBuilderScript.TUNNEL_RADIUS,
+		TransitNetworkLineVisualBuilderScript.TUNNEL_RADIUS)
+	TransitNetworkLineVisualBuilderScript.build(direct_root, tube_xforms, deck_xforms)
 	assert_eq(direct_root.get_child_count(), facade_root.get_child_count())
 	for batch_name: String in ["Tunnel_U2", "Tunnel_U8", "Platform_U2", "Platform_U8"]:
 		var facade_batch := facade_root.get_node_or_null(batch_name) as MultiMeshInstance3D
@@ -524,6 +525,14 @@ func test_line_visual_builder_matches_visual_builder_output() -> void:
 		for index in expected_transforms.size():
 			assert_eq(direct_batch.multimesh.get_instance_transform(index),
 				facade_batch.multimesh.get_instance_transform(index))
+
+
+func test_line_visual_builder_keeps_empty_batches_empty() -> void:
+	var root := Node3D.new()
+	add_child_autofree(root)
+	TransitNetworkLineVisualBuilderScript.build(root, {}, {})
+	assert_eq(root.get_child_count(), 0,
+		"leere Linienbatches laden ihre Meshes, erzeugen aber keine Szenenknoten")
 
 
 func test_gang_visual_builder_matches_visual_builder_output() -> void:
