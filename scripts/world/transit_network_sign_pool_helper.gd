@@ -3,6 +3,26 @@ extends RefCounted
 ## Waehlt die Viewer-Position und verteilt die sichtbaren Schilder im Label-Pool.
 
 
+## Erstellt den begrenzten Label3D-Pool mit dem bisherigen Schildstil.
+static func build_label_pool(signs_root: Node3D, sign_count: int,
+		pool_size: int, sign_range: float) -> Array[Label3D]:
+	var labels: Array[Label3D] = []
+	var pool: int = mini(pool_size, sign_count)
+	for _i in pool:
+		var label := Label3D.new()
+		label.pixel_size = 0.004
+		label.font_size = 96
+		label.outline_size = 18
+		label.modulate = Color(0.98, 0.86, 0.20)
+		label.outline_modulate = Color(0.05, 0.05, 0.06)
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.visibility_range_end = sign_range
+		label.visible = false
+		signs_root.add_child(label)
+		labels.append(label)
+	return labels
+
+
 ## Liefert Spielerposition, ersatzweise Kameraposition, fuer die Schilderauswahl.
 static func viewer_position(owner: Node3D) -> Vector3:
 	if not owner.is_inside_tree():
