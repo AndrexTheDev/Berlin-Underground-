@@ -5,6 +5,10 @@ extends RefCounted
 const TransitNetworkMultiMeshBuilder := preload(
 	"res://scripts/world/transit_network_multimesh_builder.gd")
 
+const GANG_HEIGHT: float = 2.4
+const GANG_WIDTH: float = 1.8
+const GANG_FUNNEL: float = 1.0
+
 
 ## Uebernimmt die Laenge jedes Gangs in die jeweilige Instanztransformation.
 static func scaled_transforms(source_gang_xforms: Array[Transform3D],

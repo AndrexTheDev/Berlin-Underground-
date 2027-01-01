@@ -597,6 +597,18 @@ func test_line_visual_builder_keeps_empty_batches_empty() -> void:
 
 
 func test_gang_visual_builder_matches_visual_builder_output() -> void:
+	var gang_constant_aliases: Array = [
+		[TransitNetworkGangVisualBuilderScript.GANG_HEIGHT,
+			TransitNetworkVisualBuilderScript.GANG_HEIGHT, TransitNetwork.GANG_HEIGHT, 2.4],
+		[TransitNetworkGangVisualBuilderScript.GANG_WIDTH,
+			TransitNetworkVisualBuilderScript.GANG_WIDTH, TransitNetwork.GANG_WIDTH, 1.8],
+		[TransitNetworkGangVisualBuilderScript.GANG_FUNNEL,
+			TransitNetworkVisualBuilderScript.GANG_FUNNEL, TransitNetwork.GANG_FUNNEL, 1.0],
+	]
+	for aliases: Array in gang_constant_aliases:
+		assert_eq(aliases[0], aliases[3])
+		assert_eq(aliases[1], aliases[0])
+		assert_eq(aliases[2], aliases[0])
 	var facade_root := Node3D.new()
 	add_child_autofree(facade_root)
 	var direct_root := Node3D.new()
