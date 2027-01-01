@@ -217,14 +217,14 @@ func test_material_factory_preserves_palette_cache_and_facades() -> void:
 	assert_almost_eq(cached_material.roughness, 0.85, 0.001)
 
 
-func test_visual_batch_handoff_matches_builder_and_clears_batches() -> void:
+func test_visual_batch_handoff_matches_coordinator_and_clears_batches() -> void:
 	var facade_network := _make_visual_batch_network()
 	var helper_network := _make_visual_batch_network()
 	_seed_visual_batches(facade_network)
 	_seed_visual_batches(helper_network)
 
 	facade_network._build_multimeshes()
-	TransitNetworkVisualBuilderScript.build_for_network(helper_network)
+	TransitNetworkVisualBatchCoordinatorScript.build_for_network(helper_network)
 
 	var facade_signature: Dictionary = _multimesh_signature(facade_network)
 	var helper_signature: Dictionary = _multimesh_signature(helper_network)

@@ -30,6 +30,14 @@ static func batches_for_network(network: TransitNetwork) -> Dictionary:
 	}
 
 
+## Uebergibt die gesammelten Batches eines Transitnetzes an den Szenenaufbau.
+## Die Netzwerk-Fassade behaelt dabei dieselbe Zaehler-Akkumulation und denselben Reset.
+static func build_for_network(network: TransitNetwork) -> void:
+	network.built_nodes += build(network._root, batches_for_network(network))
+	network._tunnels_visual = 0
+	network._platforms_visual = 0
+
+
 ## Baut alle Visual-Batches in der bisherigen Reihenfolge und gibt die
 ## gesammelten Sichtknoten-Zaehler zurueck.
 static func build(root: Node3D, batches: Dictionary) -> int:
