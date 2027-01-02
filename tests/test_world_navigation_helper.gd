@@ -4,6 +4,8 @@ extends GutTest
 
 const WorldSidewalkTargetHelperScript := preload(
 	"res://scripts/world/world_sidewalk_target_helper.gd")
+const WorldStreetTargetHelperScript := preload(
+	"res://scripts/world/world_street_target_helper.gd")
 
 
 func test_nearest_street_point_facade_avoids_zero_distance() -> void:
@@ -16,11 +18,30 @@ func test_nearest_street_point_facade_avoids_zero_distance() -> void:
 
 func test_street_point_facade_respects_requested_direction() -> void:
 	var here := Vector3(0.0, 0.0, 40.0)
-	var target: Vector3 = WorldBuilder.street_point_near(
-		here, 10.0, 10.0, Vector3(0.0, 0.0, -1.0))
+	var direction := Vector3(0.0, 0.0, -1.0)
+	var target: Vector3 = WorldBuilder.street_point_near(here, 10.0, 10.0, direction)
+	var direct_target: Vector3 = WorldStreetTargetHelperScript.street_point_near(
+		WorldBuilder, here, 10.0, 10.0, direction)
+	assert_eq(target, direct_target,
+		"die Navigations-Fassade liefert den direkten Strassenziel-Helperpunkt")
 	assert_lt(target.z, here.z, "die Navigations-Fassade haelt Richtung -Z ein")
 	assert_true(WorldBuilder.is_street(target.x, target.z),
 		"das Ziel bleibt auf dem gebauten Strassennetz")
+
+
+func test_seeded_street_target_helper_matches_navigation_facade() -> void:
+	var start := Vector3(12.0, 0.0, 26.0)
+	var facade_rng := RandomNumberGenerator.new()
+	var direct_rng := RandomNumberGenerator.new()
+	facade_rng.seed = 31415926
+	direct_rng.seed = 31415926
+	for index in 12:
+		var facade_point: Vector3 = WorldBuilder.street_point_near(
+			start, 6.0, 16.0, Vector3.ZERO, facade_rng)
+		var direct_point: Vector3 = WorldStreetTargetHelperScript.street_point_near(
+			WorldBuilder, start, 6.0, 16.0, Vector3.ZERO, direct_rng)
+		assert_eq(facade_point, direct_point,
+			"seeded street output stays identical at sample %d" % index)
 
 
 func test_sidewalk_facade_returns_walkable_ground_point() -> void:
