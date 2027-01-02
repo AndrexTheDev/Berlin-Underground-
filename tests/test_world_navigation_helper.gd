@@ -2,6 +2,10 @@ extends GutTest
 ## Focused regression coverage for WorldBuilder's delegated street queries.
 
 
+const WorldSidewalkTargetHelperScript := preload(
+	"res://scripts/world/world_sidewalk_target_helper.gd")
+
+
 func test_nearest_street_point_facade_avoids_zero_distance() -> void:
 	# Punkt exakt auf einer Strassenmitte: ein Wanderziel darf nicht am Actor kleben.
 	var on_street := Vector3(0.0, 0.0, 40.0)
@@ -25,10 +29,28 @@ func test_sidewalk_facade_returns_walkable_ground_point() -> void:
 	if street == null:
 		return
 	assert_gt(street.width, 0.0, "gefundenes Strassenobjekt hat eine Breite")
-	var point: Vector3 = WorldBuilder.sidewalk_point_near(
-		Vector3(12.0, 0.0, 26.0), 1, null)
+	var start := Vector3(12.0, 0.0, 26.0)
+	var point: Vector3 = WorldBuilder.sidewalk_point_near(start, 1, null)
+	var direct_point: Vector3 = WorldSidewalkTargetHelperScript.sidewalk_point_near(
+		WorldBuilder, start, 1, null)
+	assert_eq(point, direct_point,
+		"die WorldBuilder-Fassade liefert den direkten Gehweg-Helperpunkt")
 	assert_true(WorldBuilder.is_sidewalk(point.x, point.z), "Punkt liegt auf dem Gehweg")
 	assert_almost_eq(point.y, WorldBuilder.ground_height(point.x, point.z), 0.0001,
 		"Gehwegpunkt liegt auf der realen Bodenhoehe")
 	assert_almost_eq(point.y, WorldBuilder.SIDEWALK_Y, 0.001,
 		"Gehweg bleibt auf seiner Hoehe von 18 cm")
+
+
+func test_seeded_sidewalk_target_helper_matches_navigation_facade() -> void:
+	var start := Vector3(12.0, 0.0, 26.0)
+	var facade_rng := RandomNumberGenerator.new()
+	var direct_rng := RandomNumberGenerator.new()
+	facade_rng.seed = 8675309
+	direct_rng.seed = 8675309
+	for index in 12:
+		var facade_point: Vector3 = WorldBuilder.sidewalk_point_near(start, 0, facade_rng)
+		var direct_point: Vector3 = WorldSidewalkTargetHelperScript.sidewalk_point_near(
+			WorldBuilder, start, 0, direct_rng)
+		assert_eq(facade_point, direct_point,
+			"seeded sidewalk output stays identical at sample %d" % index)
