@@ -8,6 +8,10 @@ const TransitNetworkPlatformGeometryBuilderScript := preload(
 	"res://scripts/world/transit_network_platform_geometry_builder.gd")
 const TransitNetworkPlatformLayoutHelperScript := preload(
 	"res://scripts/world/transit_network_platform_layout_helper.gd")
+const TransitNetworkPlatformRecordBuilderScript := preload(
+	"res://scripts/world/transit_network_platform_record_builder.gd")
+const TransitNetworkPlatformGroupBuilderScript := preload(
+	"res://scripts/world/transit_network_platform_group_builder.gd")
 
 
 func _make_network() -> TransitNetwork:
@@ -75,6 +79,39 @@ func test_builder_groups_tracks_and_keeps_platform_geometry_batches() -> void:
 		"visual collection without collision does not create scene bodies")
 
 
+func test_platform_group_builder_preserves_order_radius_and_depth() -> void:
+	var network := _make_network()
+	var groups: Array = TransitNetworkPlatformGroupBuilderScript.group_platform_stops(
+		network, _fixture_stops())
+
+	assert_eq(groups.size(), 4,
+		"the grouping stage keeps depth-zero platforms until record filtering")
+	var first: Dictionary = groups[0]
+	assert_eq(first["line"], "U2")
+	assert_eq(first["points"], [Vector2.ZERO, Vector2(10.0, 0.0)])
+	assert_eq(first["center"], Vector2(5.0, 0.0),
+		"the group center is updated from the running point average")
+	assert_eq(first["level"], -3, "the deepest track level wins")
+	assert_eq(groups[1]["points"], [Vector2(45.0, 0.0)],
+		"a distant same-line station remains a separate group")
+	assert_eq(groups[2]["line"], "U5", "different lines keep separate groups")
+	assert_eq(groups[3]["line"], "U8")
+	assert_eq(groups[3]["level"], 0,
+		"the later record builder retains responsibility for the depth filter")
+
+	var boundary_stops: Array = [
+		{"kind": "platform", "line": "U2", "x": 0.0, "z": 0.0, "level": -1},
+		{"kind": "platform", "line": "U2", "x": TransitNetwork.GROUP_RADIUS,
+			"z": 0.0, "level": -2},
+	]
+	var boundary_groups: Array = TransitNetworkPlatformGroupBuilderScript.group_platform_stops(
+		network, boundary_stops)
+	assert_eq(boundary_groups.size(), 1,
+		"the exact group-radius boundary remains inclusive")
+	assert_eq(boundary_groups[0]["center"], Vector2(10.0, 0.0))
+	assert_eq(boundary_groups[0]["level"], -2)
+
+
 func test_platform_layout_helper_matches_builder_records() -> void:
 	var layout_network := _make_network()
 	var builder_network := _make_network()
@@ -101,6 +138,47 @@ func test_platform_layout_helper_matches_builder_records() -> void:
 		"der entfernte U2-Punkt bleibt eine eigene Station")
 	assert_eq(records[2]["line"], "U5",
 		"getrennte Linien werden weiterhin getrennt gruppiert")
+
+
+func test_platform_record_builder_preserves_projection_and_order() -> void:
+	var network := _make_network()
+	var groups: Array = [
+		{
+			"line": "U2",
+			"points": [Vector2.ZERO, Vector2(10.0, 0.0)],
+			"center": Vector2(5.0, 0.0),
+			"level": -3,
+		},
+		{
+			"line": "U8",
+			"points": [Vector2(300.0, 300.0)],
+			"center": Vector2(300.0, 300.0),
+			"level": 0,
+		},
+		{
+			"line": "U5",
+			"points": [Vector2(0.0, 120.0), Vector2(2.0, 120.0)],
+			"center": Vector2(1.0, 120.0),
+			"level": -1,
+		},
+	]
+	var records: Array[Dictionary] = TransitNetworkPlatformRecordBuilderScript.build_records(
+		network, groups)
+
+	assert_eq(records.size(), 2, "oberirdische Gruppen ohne Tunnel-Tiefe werden ausgelassen")
+	assert_eq(records[0]["line"], "U2", "gueltige Stationsgruppen behalten ihre Reihenfolge")
+	assert_eq(records[0]["depth"], 9.0)
+	assert_eq(records[0]["axis"], Vector2.RIGHT,
+		"die Achse folgt dem am weitesten entfernten Gleispunkt")
+	assert_eq(records[0]["a"], Vector2(-55.0, 0.0))
+	assert_eq(records[0]["b"], Vector2(65.0, 0.0))
+	assert_eq(records[0]["half_length"], 60.0)
+	assert_eq(records[1]["line"], "U5")
+	assert_eq(records[1]["depth"], 5.0)
+	assert_eq(records[1]["axis"], Vector2.RIGHT,
+		"Gleispunkte unter vier Metern behalten die Standardachse")
+	assert_eq(records[1]["a"], Vector2(-59.0, 120.0))
+	assert_eq(records[1]["b"], Vector2(61.0, 120.0))
 
 
 func test_network_platform_facades_match_helper_output() -> void:

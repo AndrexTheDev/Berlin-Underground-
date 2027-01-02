@@ -3,6 +3,8 @@ extends GutTest
 
 const TransitNetworkGangRouteHelperScript := preload(
 	"res://scripts/world/transit_network_gang_route_helper.gd")
+const TransitNetworkGangRoutePlannerScript := preload(
+	"res://scripts/world/transit_network_gang_route_planner.gd")
 const TransitNetworkGangBuilderScript := preload(
 	"res://scripts/world/transit_network_gang_builder.gd")
 const TransitNetworkGangSegmentBuilderScript := preload(
@@ -11,6 +13,8 @@ const TransitNetworkShaftGeometryBuilderScript := preload(
 	"res://scripts/world/transit_network_shaft_geometry_builder.gd")
 const TransitNetworkShaftCollisionBuilderScript := preload(
 	"res://scripts/world/transit_network_shaft_collision_builder.gd")
+const TransitNetworkShaftApproachCollisionBuilderScript := preload(
+	"res://scripts/world/transit_network_shaft_approach_collision_builder.gd")
 const TransitNetworkShaftWallCollisionBuilderScript := preload(
 	"res://scripts/world/transit_network_shaft_wall_collision_builder.gd")
 const TransitNetworkShaftTargetHelperScript := preload(
@@ -113,6 +117,16 @@ func _assert_shaft_wall_helper_matches_collision_builder(target: Dictionary,
 	TransitNetworkShaftWallCollisionBuilderScript.build_wall_collisions(
 		wall_body, entrance_x, run, depth, end_x, reached, wall_network._last_route)
 	var direct_shapes: Array = wall_body.get_children()
+	var side_wall_body := StaticBody3D.new()
+	TransitNetworkShaftWallCollisionBuilderScript.build_side_wall_collisions(
+		side_wall_body, entrance_x, run, depth, end_x, reached, wall_network._last_route)
+	var end_wall_body := StaticBody3D.new()
+	TransitNetworkShaftWallCollisionBuilderScript.build_end_wall_collision(
+		end_wall_body, end_x, depth, reached)
+	var split_shapes: Array = side_wall_body.get_children()
+	split_shapes.append_array(end_wall_body.get_children())
+	_assert_collision_shape_lists_match(
+		direct_shapes, split_shapes, "%s: direkte Teilbuilder bleiben in Form und Reihenfolge" % description)
 	assert_eq(direct_shapes.size(), expected_count,
 		"%s: Helper baut die erwarteten Seiten-/Stirnwandteile" % description)
 	if target.is_empty():
@@ -363,6 +377,72 @@ func test_shaft_wall_helper_matches_fallback_and_side_opening() -> void:
 			"nur die Wand des ersten Gang-Schenkels bekommt den Durchlass")
 		assert_almost_eq((connected_walls[2].shape as BoxShape3D).size.x, 0.4, 0.001)
 		assert_almost_eq((connected_walls[3].shape as BoxShape3D).size.x, 0.4, 0.001)
+
+
+func test_shaft_approach_collision_builder_matches_shaft_body() -> void:
+	var x: float = 100.0
+	var z: float = 200.0
+	var depth: float = 5.0
+	var run: float = maxf(depth / TransitNetwork.RAMP_SLOPE, 4.0)
+	var entrance_x: float = TransitNetwork.SHAFT_HALF_WIDTH + 0.6
+	var landing_len: float = 2.4
+	var end_x: float = entrance_x + run + landing_len
+	var network := _make_network()
+	var reached: Vector2 = TransitNetworkShaftCollisionBuilderScript.build_shaft_collision(
+		network, x, z, depth, run, entrance_x, landing_len, end_x)
+	assert_eq(reached, Vector2.INF, "der Rampen-Helper-Test verwendet den Schacht-Fallback")
+	var shaft_body := network._root.get_node_or_null("ShaftBody_001") as StaticBody3D
+	assert_not_null(shaft_body, "der Shaft-Builder baut den erwarteten Body")
+	if shaft_body == null:
+		return
+
+	var shaft_shapes: Array = shaft_body.get_children()
+	assert_gte(shaft_shapes.size(), 2, "Rampe und Podest stehen am Anfang des Bodies")
+	if shaft_shapes.size() < 2:
+		return
+	var direct_body := StaticBody3D.new()
+	TransitNetworkShaftApproachCollisionBuilderScript.build_approach_collisions(
+		direct_body, entrance_x, run, depth, landing_len)
+	var expected_shapes: Array = shaft_shapes.slice(0, 2)
+	var direct_shapes: Array = direct_body.get_children()
+	_assert_collision_shape_lists_match(
+		expected_shapes, direct_shapes, "Rampen-Helper behaelt Shape-Typen, Groessen, Transforms und Reihenfolge")
+	assert_eq(direct_shapes.size(), 2, "der Ansatz-Helper baut Rampe vor Podest")
+	if direct_shapes.size() != 2:
+		return
+
+	var ramp := direct_shapes[0] as CollisionShape3D
+	var landing := direct_shapes[1] as CollisionShape3D
+	assert_not_null(ramp)
+	assert_not_null(landing)
+	if ramp == null or landing == null:
+		return
+	var ramp_box := ramp.shape as BoxShape3D
+	var landing_box := landing.shape as BoxShape3D
+	assert_not_null(ramp_box)
+	assert_not_null(landing_box)
+	if ramp_box == null or landing_box == null:
+		return
+
+	var theta: float = atan2(-depth, run)
+	var chord: float = sqrt(run * run + depth * depth) + 0.6
+	var midpoint := Vector2(entrance_x + run * 0.5, -depth * 0.5)
+	var normal := Vector2(-sin(theta), cos(theta))
+	var down := Vector2(cos(theta), sin(theta)) * 0.5
+	assert_almost_eq(ramp_box.size.x, chord + 1.0, 0.0001)
+	assert_almost_eq(ramp_box.size.y, 0.4, 0.0001)
+	assert_almost_eq(ramp_box.size.z, TransitNetwork.SHAFT_WIDTH, 0.0001)
+	assert_almost_eq(ramp.position.x, midpoint.x - normal.x * 0.2 + down.x, 0.0001)
+	assert_almost_eq(ramp.position.y, midpoint.y - normal.y * 0.2 + down.y, 0.0001)
+	assert_almost_eq(ramp.position.z, 0.0, 0.0001)
+	assert_almost_eq(ramp.rotation.z, theta, 0.0001)
+	assert_almost_eq(landing_box.size.x, landing_len + 0.6, 0.0001)
+	assert_almost_eq(landing_box.size.y, 0.4, 0.0001)
+	assert_almost_eq(landing_box.size.z,
+		TransitNetwork.GANG_WIDTH + TransitNetwork.GANG_FUNNEL * 2.0, 0.0001)
+	assert_almost_eq(landing.position.x, entrance_x + run + landing_len * 0.5, 0.0001)
+	assert_almost_eq(landing.position.y, -depth - 0.2, 0.0001)
+	assert_almost_eq(landing.position.z, 0.0, 0.0001)
 
 
 func test_connection_facade_builds_route_and_gang_collision() -> void:
@@ -728,9 +808,47 @@ func test_route_facades_keep_access_clearance_and_direct_route() -> void:
 	var axis_b := Vector2(140.0, 210.0)
 	var route: Array[Vector2] = _network._shortest_gang_route(
 		foot, axis_a, axis_b, 100.0, 200.0, 10.0)
+	var planner_route: Array[Vector2] = TransitNetworkGangRoutePlannerScript.shortest_gang_route(
+		_network, foot, axis_a, axis_b, 100.0, 200.0, 10.0)
 	var helper_route: Array[Vector2] = TransitNetworkGangRouteHelperScript.shortest_gang_route(
 		_network, foot, axis_a, axis_b, 100.0, 200.0, 10.0)
+	assert_eq(route, planner_route,
+		"die Netz-Fassade delegiert an den extrahierten Gangroutenplaner")
 	assert_eq(route, helper_route,
 		"die Kompatibilitaetsfassade liefert dieselbe Helper-Route")
 	assert_eq(helper_route, [foot, Vector2(140.0, 200.0)],
 		"der Helper bewahrt den kuerzesten direkten Gang zur Bahnsteigachse")
+
+
+func test_gang_route_planner_keeps_single_knee_detour() -> void:
+	var self_pos := Vector2(100.0, 200.0)
+	_network._all_shafts.clear()
+	_network._all_shafts.append(self_pos)
+	var foot := self_pos
+	# Das Ziel liegt hinter dem Zugang: die Direktverbindung zeigt nach -x und
+	# bleibt deshalb unzulaessig. Der Planer muss den Ein-Knick-Umweg behalten.
+	var axis_a := Vector2(95.0, 190.0)
+	var axis_b := Vector2(95.0, 210.0)
+	var route: Array[Vector2] = TransitNetworkGangRoutePlannerScript.shortest_gang_route(
+		_network, foot, axis_a, axis_b, self_pos.x, self_pos.y, 10.0)
+	var facade_route: Array[Vector2] = _network._shortest_gang_route(
+		foot, axis_a, axis_b, self_pos.x, self_pos.y, 10.0)
+
+	assert_eq(route, facade_route,
+		"die bestehende Netz-Fassade behaelt den geplanten Umweg")
+	assert_eq(route.size(), 3, "der erreichbare Umweg hat genau einen Knick")
+	if route.size() != 3:
+		return
+	assert_eq(route[0], foot, "die Route startet am Rampenfuss")
+	assert_almost_eq(route[1].x, 110.0, 0.01, "der Knick liegt hinter der Stirnwand")
+	assert_almost_eq(route[1].y, 200.0, 0.01, "der Knick bleibt auf Hoehe des Zugangs")
+	assert_almost_eq(route[2].x, 95.0, 0.01, "die Route erreicht die Bahnsteigachse")
+	assert_almost_eq(route[2].y, 200.0, 0.01, "der Achsentreffer ist der naechste Punkt")
+	var total_length: float = route[0].distance_to(route[1]) \
+		+ route[1].distance_to(route[2])
+	assert_lt(total_length, TransitNetwork.GANG_MAX_LENGTH,
+		"der Ein-Knick-Weg bleibt innerhalb der Ganglaenge")
+	assert_true(_network._route_free(route[0], route[1], self_pos),
+		"der erste Schenkel bleibt frei")
+	assert_true(_network._route_free(route[1], route[2], self_pos),
+		"der zweite Schenkel bleibt frei")
