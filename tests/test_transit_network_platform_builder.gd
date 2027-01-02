@@ -8,6 +8,8 @@ const TransitNetworkPlatformGeometryBuilderScript := preload(
 	"res://scripts/world/transit_network_platform_geometry_builder.gd")
 const TransitNetworkPlatformLayoutHelperScript := preload(
 	"res://scripts/world/transit_network_platform_layout_helper.gd")
+const TransitNetworkPlatformRecordBuilderScript := preload(
+	"res://scripts/world/transit_network_platform_record_builder.gd")
 
 
 func _make_network() -> TransitNetwork:
@@ -101,6 +103,47 @@ func test_platform_layout_helper_matches_builder_records() -> void:
 		"der entfernte U2-Punkt bleibt eine eigene Station")
 	assert_eq(records[2]["line"], "U5",
 		"getrennte Linien werden weiterhin getrennt gruppiert")
+
+
+func test_platform_record_builder_preserves_projection_and_order() -> void:
+	var network := _make_network()
+	var groups: Array = [
+		{
+			"line": "U2",
+			"points": [Vector2.ZERO, Vector2(10.0, 0.0)],
+			"center": Vector2(5.0, 0.0),
+			"level": -3,
+		},
+		{
+			"line": "U8",
+			"points": [Vector2(300.0, 300.0)],
+			"center": Vector2(300.0, 300.0),
+			"level": 0,
+		},
+		{
+			"line": "U5",
+			"points": [Vector2(0.0, 120.0), Vector2(2.0, 120.0)],
+			"center": Vector2(1.0, 120.0),
+			"level": -1,
+		},
+	]
+	var records: Array[Dictionary] = TransitNetworkPlatformRecordBuilderScript.build_records(
+		network, groups)
+
+	assert_eq(records.size(), 2, "oberirdische Gruppen ohne Tunnel-Tiefe werden ausgelassen")
+	assert_eq(records[0]["line"], "U2", "gueltige Stationsgruppen behalten ihre Reihenfolge")
+	assert_eq(records[0]["depth"], 9.0)
+	assert_eq(records[0]["axis"], Vector2.RIGHT,
+		"die Achse folgt dem am weitesten entfernten Gleispunkt")
+	assert_eq(records[0]["a"], Vector2(-55.0, 0.0))
+	assert_eq(records[0]["b"], Vector2(65.0, 0.0))
+	assert_eq(records[0]["half_length"], 60.0)
+	assert_eq(records[1]["line"], "U5")
+	assert_eq(records[1]["depth"], 5.0)
+	assert_eq(records[1]["axis"], Vector2.RIGHT,
+		"Gleispunkte unter vier Metern behalten die Standardachse")
+	assert_eq(records[1]["a"], Vector2(-59.0, 120.0))
+	assert_eq(records[1]["b"], Vector2(61.0, 120.0))
 
 
 func test_network_platform_facades_match_helper_output() -> void:
