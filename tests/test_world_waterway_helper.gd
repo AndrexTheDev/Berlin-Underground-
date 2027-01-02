@@ -3,6 +3,7 @@ extends GutTest
 
 
 const WorldWaterwayHelperScript := preload("res://scripts/world/world_waterway_helper.gd")
+const WorldBridgeDeckBuilderScript := preload("res://scripts/world/world_bridge_deck_builder.gd")
 
 
 func test_river_facades_keep_the_geo_source_of_truth() -> void:
@@ -21,6 +22,9 @@ func test_river_facades_keep_the_geo_source_of_truth() -> void:
 		assert_eq(WorldWaterwayHelperScript.is_river(x, expected_z),
 			WorldBuilder.is_river(x, expected_z),
 			"the helper and WorldBuilder classify the same river point at x=%.0f" % x)
+		assert_eq(WorldBridgeDeckBuilderScript.is_river(x, expected_z),
+			WorldWaterwayHelperScript.is_river(x, expected_z),
+			"the bridge builder keeps the helper's Spree containment")
 		assert_true(WorldBuilder.is_river(x, expected_z),
 			"BerlinGeo's sampled center remains inside the river at x=%.0f" % x)
 
@@ -40,8 +44,14 @@ func test_bridge_facades_keep_deck_geometry_and_river_classification() -> void:
 	var area := Rect2(bridge_x - 4.0, bridge_z - 4.0, 8.0, 8.0)
 	var helper_decks: Array[Rect2] = WorldWaterwayHelperScript.bridge_decks(
 		WorldBuilder, area.position, area.size.x)
+	var direct_decks: Array[Rect2] = WorldBridgeDeckBuilderScript.build_decks(
+		WorldBuilder, area.position, area.size.x, expected_half_width)
 	var facade_decks: Array[Rect2] = WorldBuilder.bridge_decks(area.position, area.size.x)
 	assert_gt(helper_decks.size(), 0, "the known main-street crossing still yields a deck")
+	assert_eq(helper_decks, direct_decks,
+		"the waterway helper delegates the unchanged clipped geometry to the builder")
+	assert_eq(facade_decks, direct_decks,
+		"the WorldBuilder facade returns the direct bridge-builder geometry")
 	assert_eq(facade_decks.size(), helper_decks.size(),
 		"the bridge_decks facade returns the helper's deck count")
 	for index in mini(facade_decks.size(), helper_decks.size()):
