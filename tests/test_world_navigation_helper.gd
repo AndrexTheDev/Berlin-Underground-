@@ -12,8 +12,29 @@ func test_nearest_street_point_facade_avoids_zero_distance() -> void:
 	# Punkt exakt auf einer Strassenmitte: ein Wanderziel darf nicht am Actor kleben.
 	var on_street := Vector3(0.0, 0.0, 40.0)
 	var snapped: Vector3 = WorldBuilder.nearest_street_point(on_street)
+	var direct_point: Vector3 = WorldStreetTargetHelperScript.nearest_street_point(
+		WorldBuilder, on_street)
 	var planar: float = Vector2(snapped.x - on_street.x, snapped.z - on_street.z).length()
+	assert_eq(snapped, direct_point,
+		"die Navigations-Fassade liefert den direkten Strassenpunkt-Helper")
 	assert_gt(planar, 0.5, "Strassenpunkt-Fassade waehlt ein entferntes Ziel")
+
+
+func test_nearest_street_point_helper_matches_navigation_facade() -> void:
+	var positions: Array[Vector3] = [
+		Vector3(0.0, 0.0, 40.0),
+		Vector3(40.0, 0.0, 0.0),
+		Vector3(-80.0, 0.0, 120.0),
+	]
+	var offsets: Array[float] = [0.0, 21.0, -13.0]
+	for index in positions.size():
+		var position: Vector3 = positions[index]
+		var offset: float = offsets[index]
+		var facade_point: Vector3 = WorldBuilder.nearest_street_point(position, offset)
+		var direct_point: Vector3 = WorldStreetTargetHelperScript.nearest_street_point(
+			WorldBuilder, position, offset)
+		assert_eq(facade_point, direct_point,
+			"projection output stays identical at sample %d" % index)
 
 
 func test_street_point_facade_respects_requested_direction() -> void:

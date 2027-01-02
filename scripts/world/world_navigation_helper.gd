@@ -12,27 +12,7 @@ const WorldStreetTargetHelper := preload(
 ## Naechster Strassenpunkt zu einer Position (Navigation, Fahrzeug-Spawns).
 static func nearest_street_point(world: Variant, pos: Vector3,
 		offset_along: float = 0.0) -> Vector3:
-	# Die alte 10x10-Welt hatte Strassen genau auf den Chunkkanten; das ging
-	# nur, weil `CHUNK_SIZE` (=150) und der Strassenabstand dasselbe waren.
-	# Bei 1:1 ist das Hauptnetz 110 m weit und die Chunkkanten liegen bei
-	# Vielfachen von 250 — ein Snap auf die Chunkkante landete gemessen 250 m
-	# neben der Fahrbahn ("alex_first_look liegt 250 m abseits"). Jetzt wird
-	# auf die echte naechste Achse gesnappt.
-	var echte_achse: Vector2 = StreetGrid.nearest_street_point(pos.x, pos.z, world.streets())
-	var snap_x: float = echte_achse.x
-	var snap_z: float = echte_achse.y
-	var dx: float = absf(pos.x - snap_x)
-	var dz: float = absf(pos.z - snap_z)
-	# Liegt die Position bereits auf der Strassenmitte, ist der naechste
-	# Strassenpunkt sie selbst. Dann ein Stueck die Strasse entlang ruecken,
-	# damit das Ergebnis nie die Eingabe ist (sonst hat ein Wanderziel die
-	# Distanz 0 — genau der Fehler, an dem die NPC-KI stand).
-	var lengthwise: float = offset_along if absf(offset_along) > 0.01 else world.STREET_OFFSET_DEFAULT
-	if dx < dz:
-		var z: float = pos.z + lengthwise
-		return Vector3(snap_x, 0.0, clampf(z, -world.WORLD_HALF + world.CHUNK_SIZE, world.WORLD_HALF - world.CHUNK_SIZE))
-	var x: float = pos.x + lengthwise
-	return Vector3(clampf(x, -world.WORLD_HALF + world.CHUNK_SIZE, world.WORLD_HALF - world.CHUNK_SIZE), 0.0, snap_z)
+	return WorldStreetTargetHelper.nearest_street_point(world, pos, offset_along)
 
 
 ## Ein deterministischer oder richtungsgebundener Punkt auf einer Strasse.
