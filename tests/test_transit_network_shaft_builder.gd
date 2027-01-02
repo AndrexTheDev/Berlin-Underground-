@@ -3,6 +3,8 @@ extends GutTest
 
 const TransitNetworkGangRouteHelperScript := preload(
 	"res://scripts/world/transit_network_gang_route_helper.gd")
+const TransitNetworkGangRoutePlannerScript := preload(
+	"res://scripts/world/transit_network_gang_route_planner.gd")
 const TransitNetworkGangBuilderScript := preload(
 	"res://scripts/world/transit_network_gang_builder.gd")
 const TransitNetworkGangSegmentBuilderScript := preload(
@@ -806,9 +808,47 @@ func test_route_facades_keep_access_clearance_and_direct_route() -> void:
 	var axis_b := Vector2(140.0, 210.0)
 	var route: Array[Vector2] = _network._shortest_gang_route(
 		foot, axis_a, axis_b, 100.0, 200.0, 10.0)
+	var planner_route: Array[Vector2] = TransitNetworkGangRoutePlannerScript.shortest_gang_route(
+		_network, foot, axis_a, axis_b, 100.0, 200.0, 10.0)
 	var helper_route: Array[Vector2] = TransitNetworkGangRouteHelperScript.shortest_gang_route(
 		_network, foot, axis_a, axis_b, 100.0, 200.0, 10.0)
+	assert_eq(route, planner_route,
+		"die Netz-Fassade delegiert an den extrahierten Gangroutenplaner")
 	assert_eq(route, helper_route,
 		"die Kompatibilitaetsfassade liefert dieselbe Helper-Route")
 	assert_eq(helper_route, [foot, Vector2(140.0, 200.0)],
 		"der Helper bewahrt den kuerzesten direkten Gang zur Bahnsteigachse")
+
+
+func test_gang_route_planner_keeps_single_knee_detour() -> void:
+	var self_pos := Vector2(100.0, 200.0)
+	_network._all_shafts.clear()
+	_network._all_shafts.append(self_pos)
+	var foot := self_pos
+	# Das Ziel liegt hinter dem Zugang: die Direktverbindung zeigt nach -x und
+	# bleibt deshalb unzulaessig. Der Planer muss den Ein-Knick-Umweg behalten.
+	var axis_a := Vector2(95.0, 190.0)
+	var axis_b := Vector2(95.0, 210.0)
+	var route: Array[Vector2] = TransitNetworkGangRoutePlannerScript.shortest_gang_route(
+		_network, foot, axis_a, axis_b, self_pos.x, self_pos.y, 10.0)
+	var facade_route: Array[Vector2] = _network._shortest_gang_route(
+		foot, axis_a, axis_b, self_pos.x, self_pos.y, 10.0)
+
+	assert_eq(route, facade_route,
+		"die bestehende Netz-Fassade behaelt den geplanten Umweg")
+	assert_eq(route.size(), 3, "der erreichbare Umweg hat genau einen Knick")
+	if route.size() != 3:
+		return
+	assert_eq(route[0], foot, "die Route startet am Rampenfuss")
+	assert_almost_eq(route[1].x, 110.0, 0.01, "der Knick liegt hinter der Stirnwand")
+	assert_almost_eq(route[1].y, 200.0, 0.01, "der Knick bleibt auf Hoehe des Zugangs")
+	assert_almost_eq(route[2].x, 95.0, 0.01, "die Route erreicht die Bahnsteigachse")
+	assert_almost_eq(route[2].y, 200.0, 0.01, "der Achsentreffer ist der naechste Punkt")
+	var total_length: float = route[0].distance_to(route[1]) \
+		+ route[1].distance_to(route[2])
+	assert_lt(total_length, TransitNetwork.GANG_MAX_LENGTH,
+		"der Ein-Knick-Weg bleibt innerhalb der Ganglaenge")
+	assert_true(_network._route_free(route[0], route[1], self_pos),
+		"der erste Schenkel bleibt frei")
+	assert_true(_network._route_free(route[1], route[2], self_pos),
+		"der zweite Schenkel bleibt frei")
